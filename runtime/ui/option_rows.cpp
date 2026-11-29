@@ -343,6 +343,13 @@ bool opt_row_text(const char *id, const char *label, const char *desc, bool on) 
     return step != 0;   // any step flips it
 }
 
+void opt_info(const char *id, UiTextId label, const char *value, const char *desc) {
+    g_own_desc = desc;
+    RowView v = {value, false, false, NULL};
+    row(id, label, label, v);
+    g_own_desc = NULL;
+}
+
 void opt_text_raw(const char *text) {
     ImGui::PushTextWrapPos(0);
     ImGui::TextDisabled("%s", text);

@@ -1,0 +1,30 @@
+# A content pack that adds one standout to the Reclaimers, with a few lines. Test data for tests/sim_cast_check.c
+# and the in-game pack units; our own writing.
+format: sim-online 1
+pack: add-one
+name: One more Reclaimer
+author: xcx-recomp tests
+version: 1.0.0
+
+[standout kestrel-ash]
+name: Kestrel Ash
+division: reclaimer
+kind: roleplayer
+level: 47
+class: #8
+schedule: regular
+body: female
+look: face=3 style=2 hair=3 height=98
+outfit: body="Hoodie"
+skills: #7 #10
+
+[lines kestrel-ash]
+join: Night shift, checking in.
+join friend: There you are. Coffee's cold.
+idle: The city hums louder after midnight.
+target: Scratch one. Who's counting?
+
+[exchange kestrel-oskar-1]
+with: kestrel-ash oskar-vant
+kestrel-ash: You're up late, old man.
+oskar-vant: Somebody has to watch you lot.

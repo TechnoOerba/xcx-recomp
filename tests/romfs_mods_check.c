@@ -28,6 +28,12 @@ int cfg_bool(const char *name) { return !strcmp(name, "XCX_BDAT_MERGE_AUTO") && 
 void cfg_set(const char *name, const char *value) { (void)name; (void)value; }
 int cfg_save(void) { return 1; }
 const char *romfs_mount_name(void) { return "rom"; }
+// simulated online's own text file (sim_text.c): not one this test looks up
+int sim_text_wanted(const char *key) { (void)key; return 0; }
+int sim_text_serve(const char *key, const char *mount, const char *base, char *out, size_t cap) {
+    (void)key; (void)mount; (void)base; (void)out; (void)cap;
+    return 0;
+}
 
 static int checks, failures;
 static void verify(int yes, const char *what) {

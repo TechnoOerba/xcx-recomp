@@ -2355,3 +2355,20 @@ void vk_texture_shutdown(void) {
     if (sinfo) memset(sinfo, 0, sizeof *sinfo << 20);   // no slot is registered: tokens 0
     unlock();
 }
+
+// The nth live 2D texture of this size, any format, with its image, format and storage address: simulated online's
+// notices find the game's face sheets and division logo strip this way (vk_portrait.c). The image belongs to this
+// cache.
+int vk_texture_find_size(unsigned w, unsigned h, int nth, VkImage *img, VkFormat *fmt, uint64_t *addr) {
+    int n = 0, ok = 0;
+    lock();
+    for (uint32_t i = 0; i < by_key.cap && !ok; i++) {
+        const Tex *e = by_key.vals[i];
+        if (!e || e->released || !e->pub.image || e->pub.type != VK_IMAGE_TYPE_2D || e->pub.width != w ||
+            e->pub.height != h || e->pub.layers != 1)
+            continue;
+        if (n++ == nth) *img = e->pub.image, *fmt = e->pub.format, *addr = e->pub.addr, ok = 1;
+    }
+    unlock();
+    return ok;
+}

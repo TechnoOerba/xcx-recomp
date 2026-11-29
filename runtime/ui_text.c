@@ -49,6 +49,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                            "coming into view); mods that change data tables apply after a restart. A save made with a "
                            "mod can lose missions or items it added when the mod is removed.",
     [UI_MODS_KIND_LUA] = "Lua mod. Installing and switching apply at the next start of the game.",
+    [UI_MODS_KIND_PACK] = "Content pack for simulated online's Living Mira: characters and their chat lines. "
+                          "Switching applies at the next start of the game.",
+    [UI_MODS_HAS_PACK] = "It also has a content pack for simulated online's Living Mira, which goes on and off with it "
+                         "and applies at the next start of the game.",
     [UI_MODS_EMPTY] = "No mods yet. When the library has been read, its mods are listed here to install.",
     [UI_MODS_LUA] = "Lua mod settings",
     [UI_MODS_NO_LUA] = "No Lua mods running. Lua mods turned on in the library start with the next start of the game.",
@@ -216,6 +220,68 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                            "the glow, for a clearer picture (above all with HDR on); Strong makes it half again as big, "
                            "Intense twice, a dreamier look; Off removes it. Applies at once.",
     [UI_MENU_BLOOM_ORIGINAL] = "Original", [UI_MENU_BLOOM_SOFT] = "Soft", [UI_MENU_BLOOM_STRONG] = "Strong", [UI_MENU_BLOOM_INTENSE] = "Intense",
+    [UI_MENU_SIM_ONLINE_GROUP] = "Online",
+    [UI_MENU_SIM_ONLINE] = "Online mode",
+    [UI_MENU_SIM_ONLINE_DESC] = "Simulated: online play with no server. Connect to Server (Online in the main "
+                                "menu) joins a squad that lives on this computer, with hourly squad tasks that "
+                                "pay Material Tickets. Off: the game's default, no online play. Co-op (play with "
+                                "real players) and Hybrid (your division simulated, friends and private squads "
+                                "real) are coming with the co-op add-on; until then they run as Simulated. Takes "
+                                "effect at the next start.",
+    [UI_MENU_ONLINE_OFF] = "Off", [UI_MENU_ONLINE_SIMULATED] = "Simulated", [UI_MENU_ONLINE_COOP] = "Co-op",
+    [UI_MENU_ONLINE_HYBRID] = "Hybrid", [UI_MENU_ONLINE_SOON] = "Coming soon",
+    [UI_MENU_SIM_ACTIVITY] = "Squad activity",
+    [UI_MENU_SIM_ACTIVITY_DESC] = "How many of your squad mates are online. It follows this computer's clock: quietest "
+                                  "overnight, busiest in the evening and at weekends. Quiet: a few at night, up to about "
+                                  "14 on weekend evenings. Steady: about 7 to 24. Lively: about 12 at night and often the "
+                                  "full 32 in the evening. Busier squads finish squad tasks faster. Applies at once.",
+    [UI_MENU_SIM_ACTIVITY_QUIET] = "Quiet", [UI_MENU_SIM_ACTIVITY_STEADY] = "Steady",
+    [UI_MENU_SIM_ACTIVITY_LIVELY] = "Lively",
+    [UI_MENU_SIM_ACTIVITY_OFF] = "Online mode is Off.", [UI_MENU_SIM_COOP_NOTE] = "Co-op has real players only.",
+    [UI_MENU_SIM_WORLD] = "Online world",
+    [UI_MENU_SIM_WORLD_DESC] = "Classic: online as it was, where a division is only a badge. Squads mix all divisions "
+                               "and only your own private squad has a passcode. Living Mira: your division is your home. "
+                               "Your squad is mostly BLADEs of your division, division squads have passcodes you can "
+                               "visit with, other divisions recruit in the feed, and BLADEs of your division follow you "
+                               "back more often than others. Takes effect when the game next starts.",
+    [UI_MENU_SIM_WORLD_CLASSIC] = "Classic", [UI_MENU_SIM_WORLD_LIVING] = "Living Mira",
+    [UI_MENU_SIM_PACKS] = "Content packs",
+    [UI_MENU_SIM_PACKS_DESC] = "Packs of characters and chat lines for Living Mira, from the mods folder. Switch them in "
+                               "the Mods tab; they are read at the next start.",
+    [UI_MENU_SIM_PACKS_UNREAD] = "Not read yet",
+    [UI_MENU_SIM_PACKS_NONE] = "None",
+    [UI_MENU_SIM_PACKS_ON] = "%d of %d on",
+    [UI_MENU_SIM_PACK_ON] = "\n%s: on, %d added, %d changed, %d removed",
+    [UI_MENU_SIM_PACK_SKIPPED] = "\n%s: skipped (%s)",
+    [UI_MENU_SIM_PACK_LINES] = "; chat lines: %d, threads: %d",
+    [UI_MENU_SIM_PACK_PROBLEMS] = "; %d problems (see xcx.log)",
+    [UI_CARD_CHAT] = "Squad chat",
+    [UI_CARD_JOINED] = "Joined squad",
+    [UI_CARD_LEFT] = "Left squad",
+    [UI_CARD_FRIEND] = "Friend online",
+    [UI_CARD_ACHIEVEMENT] = "Achievement",
+    [UI_CARD_TASK] = "Squad task",
+    [UI_CARD_NEMESIS] = "Global Nemesis",
+    [UI_CARD_DIVISION] = "Division",
+    [UI_CARD_SQUAD] = "Squad",
+    [UI_CARD_SCOUTED] = "Avatar scouted",
+    [UI_CARD_JOINED_LINE] = "Joined the squad.",
+    [UI_CARD_LEFT_LINE] = "Left the squad.",
+    [UI_CARD_FRIEND_LINE] = "Came online.",
+    [UI_CARD_ACHIEVEMENT_LINE] = "Unlocked an achievement.",
+    [UI_CARD_TASKS_NEW] = "New squad tasks",
+    [UI_CARD_TASKS_NEW_LINE] = "Five new tasks for the squad.",
+    [UI_CARD_TASK_DONE] = "Squad task %d complete",
+    [UI_CARD_TASK_DONE_LINE] = "One more down.",
+    [UI_CARD_TASKS_ALL] = "All squad tasks complete",
+    [UI_CARD_TASKS_ALL_LINE] = "Every task done. Well played, squad.",
+    [UI_CARD_NEM_UP] = "A Global Nemesis appeared",
+    [UI_CARD_NEM_ATTEMPTS] = "Attempts left: %d",
+    [UI_CARD_NEM_RP] = "Global Nemesis weakened",
+    [UI_CARD_NEM_RP_LINE] = "Its RP is down to %d%%. Attempts left: %d",
+    [UI_CARD_NEM_DOWN] = "Global Nemesis defeated",
+    [UI_CARD_NEM_DOWN_LINE] = "The rewards are on their way.",
+    [UI_CARD_LEVEL] = "Lv %d",
     [UI_MENU_GRASS] = "Grass distance",
     [UI_MENU_GRASS_DESC] = "How far from the camera grass loads and is drawn. Original keeps the game's ranges (10 to 90 m "
                            "per grass layer); higher values multiply them, so grass appears further away and its denser "
@@ -548,6 +614,10 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
                            "модель в поле зрения); моды таблиц данных действуют после перезапуска. Сохранение, "
                            "сделанное с модом, может потерять добавленные им задания или предметы после его удаления.",
     [UI_MODS_KIND_LUA] = "Lua-мод. Установка и переключение действуют после следующего запуска игры.",
+    [UI_MODS_KIND_PACK] = "Набор контента для «Живой Миры» в имитации онлайна: персонажи и их реплики в чате. "
+                          "Переключение действует после следующего запуска игры.",
+    [UI_MODS_HAS_PACK] = "В моде есть и набор контента для «Живой Миры» в имитации онлайна: он включается и "
+                         "выключается вместе с модом и действует после следующего запуска игры.",
     [UI_MODS_EMPTY] = "Модов пока нет. Когда библиотека будет прочитана, её моды появятся здесь.",
     [UI_MODS_LUA] = "Настройки Lua-модов",
     [UI_MODS_NO_LUA] = "Lua-моды не запущены. Lua-моды, включённые в библиотеке, запустятся при следующем запуске игры.",
@@ -714,6 +784,69 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
                            "игры; «Мягкое» вдвое слабее, чище (особенно с HDR); «Сильное» в полтора раза ярче, "
                            "«Интенсивное» вдвое; «Выкл.» убирает. Применяется сразу.",
     [UI_MENU_BLOOM_ORIGINAL] = "Как в игре", [UI_MENU_BLOOM_SOFT] = "Мягкое", [UI_MENU_BLOOM_STRONG] = "Сильное", [UI_MENU_BLOOM_INTENSE] = "Интенсивное",
+    [UI_MENU_SIM_ONLINE_GROUP] = "Онлайн",
+    [UI_MENU_SIM_ONLINE] = "Онлайн-режим",
+    [UI_MENU_SIM_ONLINE_DESC] = "«Имитация»: онлайн без сервера, отряд живёт на этом компьютере. «Выкл.»: без "
+                                "онлайна. «Совместная игра» и «Гибрид» появятся с дополнением для совместной "
+                                "игры, пока работают как «Имитация». Вступает в силу после перезапуска.",
+    [UI_MENU_ONLINE_OFF] = "Выкл.", [UI_MENU_ONLINE_SIMULATED] = "Имитация",
+    [UI_MENU_ONLINE_COOP] = "Совместная игра", [UI_MENU_ONLINE_HYBRID] = "Гибрид",
+    [UI_MENU_ONLINE_SOON] = "Скоро",
+    [UI_MENU_SIM_ACTIVITY] = "Активность отряда",
+    [UI_MENU_SIM_ACTIVITY_DESC] = "Сколько товарищей по отряду в сети. Следует часам компьютера: меньше всего ночью, "
+                                  "больше всего вечером и в выходные. «Тихо»: несколько человек ночью, до 14 вечером в "
+                                  "выходные. «Обычно»: примерно от 7 до 24. «Оживлённо»: около 12 ночью и часто все 32 "
+                                  "вечером. Чем больше людей в отряде, тем быстрее выполняются задания отряда. "
+                                  "Применяется сразу.",
+    [UI_MENU_SIM_ACTIVITY_QUIET] = "Тихо", [UI_MENU_SIM_ACTIVITY_STEADY] = "Обычно",
+    [UI_MENU_SIM_ACTIVITY_LIVELY] = "Оживлённо",
+    [UI_MENU_SIM_ACTIVITY_OFF] = "Онлайн-режим выключен.",
+    [UI_MENU_SIM_COOP_NOTE] = "В совместной игре только настоящие игроки.",
+    [UI_MENU_SIM_WORLD] = "Онлайн-мир",
+    [UI_MENU_SIM_WORLD_DESC] = "«Классический»: онлайн как раньше, дивизион — только значок. В отрядах все дивизионы "
+                               "вперемешку, код доступа есть только у вашего личного отряда. «Живая Мира»: ваш дивизион — "
+                               "ваш дом. В отряде в основном BLADE вашего дивизиона, у отрядов дивизионов есть коды "
+                               "доступа, по которым можно зайти в гости, другие дивизионы набирают людей в ленте, а BLADE "
+                               "вашего дивизиона чаще подписываются на вас в ответ. Вступает в силу при следующем запуске "
+                               "игры.",
+    [UI_MENU_SIM_WORLD_CLASSIC] = "Классический", [UI_MENU_SIM_WORLD_LIVING] = "Живая Мира",
+    [UI_MENU_SIM_PACKS] = "Наборы контента",
+    [UI_MENU_SIM_PACKS_DESC] = "Наборы персонажей и реплик для «Живой Миры» из папки модов. Включаются во вкладке "
+                               "«Моды», читаются при следующем запуске.",
+    [UI_MENU_SIM_PACKS_UNREAD] = "Ещё не прочитаны",
+    [UI_MENU_SIM_PACKS_NONE] = "Нет",
+    [UI_MENU_SIM_PACKS_ON] = "Включено: %d из %d",
+    [UI_MENU_SIM_PACK_ON] = "\n%s: включён, добавлено %d, изменено %d, удалено %d",
+    [UI_MENU_SIM_PACK_SKIPPED] = "\n%s: пропущен (%s)",
+    [UI_MENU_SIM_PACK_LINES] = "; чат: реплик %d, бесед %d",
+    [UI_MENU_SIM_PACK_PROBLEMS] = "; проблем: %d (см. xcx.log)",
+    [UI_CARD_CHAT] = "Чат отряда",
+    [UI_CARD_JOINED] = "Новый в отряде",
+    [UI_CARD_LEFT] = "Покинул отряд",
+    [UI_CARD_FRIEND] = "Друг в сети",
+    [UI_CARD_ACHIEVEMENT] = "Достижение",
+    [UI_CARD_TASK] = "Задание отряда",
+    [UI_CARD_NEMESIS] = "Глобальный Немезис",
+    [UI_CARD_DIVISION] = "Подразделение",
+    [UI_CARD_SQUAD] = "Отряд",
+    [UI_CARD_SCOUTED] = "Аватар нанят",
+    [UI_CARD_JOINED_LINE] = "Присоединился к отряду.",
+    [UI_CARD_LEFT_LINE] = "Покинул отряд.",
+    [UI_CARD_FRIEND_LINE] = "В сети.",
+    [UI_CARD_ACHIEVEMENT_LINE] = "Получено достижение.",
+    [UI_CARD_TASKS_NEW] = "Новые задания отряда",
+    [UI_CARD_TASKS_NEW_LINE] = "Пять новых заданий для отряда.",
+    [UI_CARD_TASK_DONE] = "Задание отряда %d выполнено",
+    [UI_CARD_TASK_DONE_LINE] = "Ещё одно готово.",
+    [UI_CARD_TASKS_ALL] = "Все задания отряда выполнены",
+    [UI_CARD_TASKS_ALL_LINE] = "Все задания готовы. Отличная работа, отряд.",
+    [UI_CARD_NEM_UP] = "Появился Глобальный Немезис",
+    [UI_CARD_NEM_ATTEMPTS] = "Осталось попыток: %d",
+    [UI_CARD_NEM_RP] = "Глобальный Немезис ослаб",
+    [UI_CARD_NEM_RP_LINE] = "Его RP упал до %d%%. Осталось попыток: %d",
+    [UI_CARD_NEM_DOWN] = "Глобальный Немезис повержен",
+    [UI_CARD_NEM_DOWN_LINE] = "Награды уже в пути.",
+    [UI_CARD_LEVEL] = "Ур. %d",
     [UI_MENU_GRASS] = "Дальность травы",
     [UI_MENU_GRASS_DESC] = "Как далеко от камеры загружается и рисуется трава. «Как в игре» оставляет дальность игры "
                            "(от 10 до 90 м для каждого слоя травы); большие значения умножают её, и трава появляется "

@@ -1,0 +1,15 @@
+# A total conversion: the whole built-in cast goes, and the pack brings its own. Test data; our own writing.
+format: sim-online 1
+pack: total
+
+[remove]
+all
+
+[standout first-light]
+name: First Light
+division: pathfinder
+kind: regular
+level: 55
+class: #3
+schedule: regular
+body: male

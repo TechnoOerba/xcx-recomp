@@ -555,7 +555,7 @@ static int is_table(const char *key) { return !strncmp(key, "bdat/", 5) && ends(
 
 // The host path of the mod file for key (lowercase, no leading '/'), copied to out; 0 when no enabled mod has it.
 // mount (the RomFS mount name; NULL when only asking whether a mod has the file) lets a data table be merged.
-static int lookup(const char *key, char *out, size_t cap, const char *mount) {
+static int lookup_mods(const char *key, char *out, size_t cap, const char *mount) {
     if (mount && out && is_table(key)) note_table(key, mount);   // the game reading a data table
     plat_mutex_lock_shared(&lock);
     ModFile *f = find(key);
@@ -620,6 +620,26 @@ static int lookup(const char *key, char *out, size_t cap, const char *mount) {
     return served != NULL;
 }
 
+// lookup_mods, except for the text file simulated online puts its own lines in (sim_text.c): made once per run from the
+// copy the game would otherwise read (a mod's or the mods' merge, else the game's own) and served in its place.
+static int lookup(const char *key, char *out, size_t cap, const char *mount) {
+    if (!sim_text_wanted(key)) return lookup_mods(key, out, cap, mount);
+    if (!mount || !out) return 1;   // asked only whether a file stands in for the game's: ours does
+    static PlatMutex sim_lock = PLAT_MUTEX_INIT;
+    static char served[ROMFS_MOD_PATH_CAP];
+    static int state;   // 0 not made yet, 1 made, -1 failed (the usual copy is served)
+    plat_mutex_lock(&sim_lock);
+    if (!state) {
+        char base[ROMFS_MOD_PATH_CAP];
+        int has = lookup_mods(key, base, sizeof base, mount);
+        state = sim_text_serve(key, mount, has ? base : NULL, served, sizeof served) ? 1 : -1;
+    }
+    int ok = state > 0 && strlen(served) < cap;
+    if (ok) strcpy(out, served);
+    plat_mutex_unlock(&sim_lock);
+    return ok ? 1 : lookup_mods(key, out, cap, mount);
+}
+
 // key from a game path: drops a "<mount>:" prefix and leading slashes, lowercases.
 static int make_key(const char *path, char *key, size_t cap) {
     const char *colon = strchr(path, ':');
@@ -675,7 +695,7 @@ uint64_t romfs_mod_declines(uint64_t list, uint64_t path) {
         __atomic_store_n(&in_world, 1, __ATOMIC_RELAXED);
         if (__atomic_exchange_n(&at_title, 0, __ATOMIC_RELAXED)) __atomic_add_fetch(&world_loads, 1, __ATOMIC_RELAXED);
     }
-    if (!__atomic_load_n(&nfiles, __ATOMIC_RELAXED)) return list;
+    if (!__atomic_load_n(&nfiles, __ATOMIC_RELAXED) && !sim_text_wanted(one)) return list;   // no mods: only our text
     if (is_table(one)) {
         // A data table is claimed only once there is a file to serve for it: the merge (or the reuse of one made
         // before) runs here, before the game is told to open its rom:/ path. When nothing can be served (the profile
@@ -696,14 +716,16 @@ uint64_t romfs_mod_declines(uint64_t list, uint64_t path) {
 
 int romfs_mod_file(const char *path, char *out, size_t cap) {
     maybe_reload();
-    if (!__atomic_load_n(&nfiles, __ATOMIC_RELAXED) || !path) return 0;
+    if (!path) return 0;
     char key[1024], mount[64] = "";
     const char *colon = strchr(path, ':');
     if (colon && (size_t)(colon - path) < sizeof mount) {
         memcpy(mount, path, (size_t)(colon - path));
         mount[colon - path] = 0;
     }
-    return make_key(path, key, sizeof key) && lookup(key, out, cap, *mount ? mount : NULL);
+    if (!make_key(path, key, sizeof key)) return 0;
+    if (!__atomic_load_n(&nfiles, __ATOMIC_RELAXED) && !sim_text_wanted(key)) return 0;   // no mods: only our text
+    return lookup(key, out, cap, *mount ? mount : NULL);
 }
 
 // ---- switching, for the F1 menu (runtime/mod_library.c) ------------------------------------------------------------------------------------------

@@ -1,0 +1,2097 @@
+# The built-in scout registry (runtime/sim_registry.c): frozen avatars the BLADE Scout Console lists next to the
+# squad BLADEs. Our own content, generated from our
+# design data; edit that, not this file. Format: content packs, sim-online 1. Keys are forever.
+format: sim-online 1
+
+[registry alt-00]
+name: LarchVane95
+level: 2
+class: #7
+body: female
+division: 4
+gear: starter
+augments: none
+reward: none
+hint: lowlevel
+
+[registry alt-01]
+name: Horatio
+level: 6
+class: #7
+body: male
+division: 6
+gear: starter
+augments: none
+reward: none
+
+[registry alt-02]
+name: Squalltalon
+level: 1
+class: #12
+body: male
+division: 8
+gear: starter
+augments: none
+reward: none
+hint: lowlevel
+
+[registry alt-03]
+name: Genoveva
+level: 6
+class: #12
+body: female
+division: 3
+gear: starter
+augments: none
+reward: none
+
+[registry alt-04]
+name: CopperKite89
+level: 7
+class: #2
+body: female
+division: 6
+gear: starter
+augments: none
+reward: none
+
+[registry alt-05]
+name: hearth_skiff94
+level: 1
+class: #7
+body: female
+division: 3
+gear: starter
+augments: none
+reward: none
+hint: lowlevel
+
+[registry alt-06]
+name: Warpmantle
+level: 4
+class: #12
+body: male
+division: 3
+gear: starter
+augments: none
+reward: none
+
+[registry alt-07]
+name: KeelQuarry02
+level: 6
+class: #2
+body: female
+division: 3
+gear: starter
+augments: none
+reward: none
+
+[registry alt-08]
+name: Brinejolt02
+level: 8
+class: #7
+body: female
+division: 4
+gear: starter
+augments: none
+reward: none
+
+[registry alt-09]
+name: warpforge92
+level: 6
+class: #2
+body: male
+division: 1
+gear: starter
+augments: none
+reward: none
+
+[registry alt-10]
+name: Glintvigil
+level: 1
+class: #1
+body: male
+division: 3
+gear: starter
+augments: none
+reward: none
+
+[registry alt-11]
+name: HearthJolt
+level: 1
+class: #7
+body: male
+division: 8
+gear: starter
+augments: none
+reward: none
+
+[registry alt-12]
+name: Pewtervigil
+level: 1
+class: #1
+body: male
+division: 1
+gear: starter
+augments: none
+reward: none
+
+[registry alt-13]
+name: Copperjolt11
+level: 1
+class: #1
+body: male
+division: 8
+gear: starter
+augments: none
+reward: none
+
+[registry alt-14]
+name: Rurik.f
+level: 1
+class: #12
+body: male
+division: 3
+gear: starter
+augments: none
+reward: none
+
+[registry alt-15]
+name: Agathe
+level: 2
+class: #1
+body: female
+division: 5
+gear: starter
+augments: none
+reward: none
+
+[registry alt-16]
+name: gloam_vigil02
+level: 4
+class: #1
+body: male
+division: 4
+gear: starter
+augments: none
+reward: none
+
+[registry alt-17]
+name: Selim.p
+level: 1
+class: #1
+body: male
+division: 6
+gear: starter
+augments: none
+reward: none
+
+[registry alt-18]
+name: Gloamhatch01
+level: 3
+class: #1
+body: male
+division: 5
+gear: starter
+augments: none
+reward: none
+
+[registry alt-19]
+name: Brinequarry46
+level: 7
+class: #12
+body: female
+division: 3
+gear: starter
+augments: none
+reward: none
+
+[registry early-00]
+name: Rocio Wojcik
+level: 9
+class: #12
+body: female
+division: 5
+augments: none
+
+[registry early-01]
+name: Viggo
+level: 10
+class: #15
+body: male
+division: 6
+augments: none
+
+[registry early-02]
+name: Begonya
+level: 9
+class: #7
+body: female
+division: 3
+augments: none
+
+[registry early-03]
+name: Ulric
+level: 13
+class: #2
+body: male
+division: 4
+augments: none
+
+[registry early-04]
+name: Vapor_kite
+level: 14
+class: #12
+body: female
+division: 5
+augments: none
+
+[registry early-05]
+name: Cobaltskiff
+level: 12
+class: #8
+body: male
+division: 8
+augments: none
+
+[registry early-06]
+name: Armando_V
+level: 8
+class: #1
+body: male
+division: 3
+augments: none
+
+[registry early-07]
+name: Dzidzo
+level: 8
+class: #1
+body: female
+division: 7
+augments: none
+
+[registry early-08]
+name: Merrick.e
+level: 9
+class: #12
+body: male
+division: 8
+augments: none
+
+[registry early-09]
+name: Zuleika
+level: 13
+class: #3
+body: female
+division: 4
+augments: none
+
+[registry lv16-00]
+name: Morwenna
+level: 16
+class: #1
+body: female
+division: 6
+augments: light 2
+
+[registry lv16-01]
+name: amberbeacon
+level: 17
+class: #2
+body: male
+division: 6
+augments: light 2
+
+[registry lv16-02]
+name: Yaroslav
+level: 22
+class: #7
+body: male
+division: 4
+augments: light 3
+
+[registry lv16-03]
+name: Maximo
+level: 18
+class: #12
+body: male
+division: 1
+augments: light 3
+
+[registry lv16-04]
+name: Evander
+level: 18
+class: #3
+body: male
+division: 2
+augments: light 3
+
+[registry lv16-05]
+name: Galina
+level: 19
+class: #5
+body: female
+division: 3
+augments: light 3
+
+[registry lv16-06]
+name: nimbus.hatch
+level: 25
+class: #8
+body: female
+division: 5
+augments: light 4
+
+[registry lv16-07]
+name: Caetano
+level: 18
+class: #10
+body: male
+division: 1
+augments: light 3
+
+[registry lv16-08]
+name: Saul
+level: 29
+class: #13
+body: male
+division: 1
+augments: light 4
+
+[registry lv16-09]
+name: IonWake
+level: 28
+class: #15
+body: female
+division: 6
+augments: light 4
+
+[registry lv16-10]
+name: Ciaran Barcelo
+level: 23
+class: #1
+body: male
+division: 3
+augments: light 3
+
+[registry lv16-11]
+name: Keelhatch
+level: 25
+class: #2
+body: female
+division: 6
+augments: light 4
+
+[registry lv16-12]
+name: hearthrover
+level: 16
+class: #7
+body: female
+division: 1
+augments: light 2
+
+[registry lv16-13]
+name: Philippa
+level: 26
+class: #12
+body: female
+division: 5
+augments: light 4
+
+[registry lv16-14]
+name: Haloreaver
+level: 23
+class: #3
+body: male
+division: 7
+augments: light 3
+
+[registry lv16-15]
+name: Darragh
+level: 27
+class: #5
+body: male
+division: 5
+augments: light 4
+
+[registry lv16-16]
+name: WarpWisp
+level: 26
+class: #8
+body: female
+division: 8
+augments: light 4
+
+[registry lv16-17]
+name: Zephyrhatch
+level: 22
+class: #10
+body: female
+division: 5
+augments: light 3
+
+[registry lv16-18]
+name: Vaporspoke89
+level: 26
+class: #13
+body: male
+division: 3
+augments: light 4
+
+[registry lv16-19]
+name: haloanchor
+level: 21
+class: #15
+body: male
+division: 1
+augments: light 3
+
+[registry lv16-20]
+name: Alcyone.k
+level: 16
+class: #1
+body: female
+division: 5
+augments: light 2
+
+[registry lv16-21]
+name: KestrelVane
+level: 22
+class: #2
+body: female
+division: 7
+augments: light 3
+
+[registry lv16-22]
+name: Dariusz_K
+level: 25
+class: #7
+body: male
+division: 2
+augments: light 4
+
+[registry lv16-23]
+name: Rangi
+level: 25
+class: #12
+body: male
+division: 2
+augments: light 4
+
+[registry lv16-24]
+name: Abelard
+level: 23
+class: #3
+body: male
+division: 5
+augments: light 3
+
+[registry lv16-25]
+name: Zephyryarrow
+level: 25
+class: #5
+body: female
+division: 3
+augments: light 4
+
+[registry lv16-26]
+name: marrow.tinder
+level: 24
+class: #8
+body: female
+division: 5
+augments: light 4
+
+[registry lv16-27]
+name: N. Gallardo
+level: 19
+class: #10
+body: male
+division: 6
+augments: light 3
+
+[registry lv16-28]
+name: onyx_talon
+level: 16
+class: #13
+body: male
+division: 1
+augments: light 2
+
+[registry lv16-29]
+name: Melisande
+level: 16
+class: #15
+body: female
+division: 4
+augments: light 2
+
+[registry lv31-00]
+name: Gulnara
+level: 41
+class: #3
+body: female
+division: 3
+augments: light 6
+
+[registry lv31-01]
+name: larch_shard
+level: 45
+class: #5
+body: male
+division: 2
+augments: steady 7
+
+[registry lv31-02]
+name: Tidalspoke
+level: 40
+class: #8
+body: male
+division: 3
+augments: steady 6
+
+[registry lv31-03]
+name: MacarioGo
+level: 34
+class: #10
+body: male
+division: 4
+augments: light 5
+
+[registry lv31-04]
+name: Lothar
+level: 35
+class: #13
+body: male
+division: 3
+augments: light 5
+
+[registry lv31-05]
+name: cobalt.kite
+level: 41
+class: #15
+body: female
+division: 4
+augments: light 6
+
+[registry lv31-06]
+name: umbra_forge
+level: 41
+class: #4
+body: female
+division: 4
+augments: light 6
+
+[registry lv31-07]
+name: Abdiel Gallardo
+level: 38
+class: #6
+body: male
+division: 8
+augments: steady 6
+
+[registry lv31-08]
+name: Ambertalon
+level: 42
+class: #9
+body: female
+division: 2
+augments: light 7
+
+[registry lv31-09]
+name: mythskiff
+level: 46
+class: #11
+body: female
+division: 5
+augments: steady 7
+
+[registry lv31-10]
+name: Efrain
+level: 31
+class: #14
+body: male
+division: 4
+augments: light 5
+
+[registry lv31-11]
+name: Mehwish_J
+level: 39
+class: #16
+body: female
+division: 3
+augments: light 6
+
+[registry lv31-12]
+name: Esteban
+level: 35
+class: #3
+body: male
+division: 4
+augments: light 5
+
+[registry lv31-13]
+name: Minna Beaumont
+level: 46
+class: #5
+body: female
+division: 6
+augments: light 7
+
+[registry lv31-14]
+name: Jaroslava
+level: 31
+class: #8
+body: female
+division: 3
+augments: light 5
+
+[registry lv31-15]
+name: Akosua_E
+level: 47
+class: #10
+body: female
+division: 5
+augments: light 7
+
+[registry lv31-16]
+name: Esperanza
+level: 36
+class: #13
+body: female
+division: 7
+augments: light 6
+
+[registry lv31-17]
+name: BrineWake
+level: 42
+class: #15
+body: male
+division: 1
+augments: light 7
+
+[registry lv31-18]
+name: Aurelie
+level: 44
+class: #4
+body: female
+division: 7
+augments: light 7
+
+[registry lv31-19]
+name: Yaretzi
+level: 37
+class: #6
+body: female
+division: 2
+augments: steady 6
+
+[registry lv31-20]
+name: ionglide
+level: 40
+class: #9
+body: female
+division: 4
+augments: steady 6
+
+[registry lv31-21]
+name: slate_notch
+level: 41
+class: #11
+body: female
+division: 4
+augments: steady 6
+
+[registry lv31-22]
+name: Basalt_mantle
+level: 48
+class: #14
+body: male
+division: 4
+augments: steady 8
+
+[registry lv31-23]
+name: Slateglide
+level: 37
+class: #16
+body: female
+division: 1
+augments: steady 6
+
+[registry lv31-24]
+name: Kestrel_skiff
+level: 46
+class: #3
+body: female
+division: 3
+augments: light 7
+
+[registry lv31-25]
+name: NilufarGG
+level: 45
+class: #5
+body: female
+division: 3
+augments: light 7
+
+[registry lv31-26]
+name: Oisin
+level: 42
+class: #8
+body: male
+division: 5
+augments: light 7
+
+[registry lv31-27]
+name: Nikolai
+level: 36
+class: #10
+body: male
+division: 4
+augments: steady 6
+
+[registry lv31-28]
+name: Eldar
+level: 31
+class: #13
+body: male
+division: 1
+augments: light 5
+
+[registry lv31-29]
+name: Candela Wojcik
+level: 47
+class: #15
+body: female
+division: 3
+augments: steady 7
+
+[registry lv31-30]
+name: Rhosyn
+level: 47
+class: #4
+body: female
+division: 8
+augments: steady 7
+
+[registry lv31-31]
+name: halonotch
+level: 37
+class: #6
+body: female
+division: 2
+augments: light 6
+
+[registry lv31-32]
+name: SlateAnchor04
+level: 37
+class: #9
+body: male
+division: 1
+augments: light 6
+
+[registry lv31-33]
+name: Ebo Szabo
+level: 48
+class: #11
+body: male
+division: 8
+augments: light 8
+
+[registry lv31-34]
+name: Fionnuala
+level: 40
+class: #14
+body: female
+division: 5
+augments: light 6
+
+[registry lv31-35]
+name: Zdenka
+level: 38
+class: #16
+body: female
+division: 5
+augments: light 6
+
+[registry lv51-00]
+name: Marrowbrand04
+level: 56
+class: #1
+body: female
+division: 4
+augments: steady 9
+
+[registry lv51-01]
+name: Olamide
+level: 58
+class: #3
+body: female
+division: 4
+augments: steady 9
+
+[registry lv51-02]
+name: E. Okonjo
+level: 70
+class: #5
+body: female
+division: 8
+augments: steady 11
+
+[registry lv51-03]
+name: obsidianskiff
+level: 52
+class: #8
+body: male
+division: 2
+augments: steady 8
+
+[registry lv51-04]
+name: Leilani Albescu
+level: 54
+class: #10
+body: female
+division: 3
+augments: steady 9
+
+[registry lv51-05]
+name: Bolat
+level: 56
+class: #13
+body: male
+division: 6
+augments: steady 9
+
+[registry lv51-06]
+name: DeltaMantle
+level: 67
+class: #15
+body: female
+division: 1
+augments: steady 11
+
+[registry lv51-07]
+name: CopperWisp
+level: 58
+class: #4
+body: male
+division: 4
+augments: steady 9
+
+[registry lv51-08]
+name: Brendan
+level: 52
+class: #6
+body: male
+division: 6
+augments: steady 8
+
+[registry lv51-09]
+name: Dorotea Orlov
+level: 64
+class: #9
+body: female
+division: 6
+augments: steady 10
+
+[registry lv51-10]
+name: F. Amundsen
+level: 56
+class: #11
+body: male
+division: 6
+augments: steady 9
+
+[registry lv51-11]
+name: Keziah
+level: 55
+class: #14
+body: female
+division: 4
+augments: steady 9
+
+[registry lv51-12]
+name: J. Bhattacharya
+level: 55
+class: #16
+body: male
+division: 4
+augments: steady 9
+
+[registry lv51-13]
+name: zephyr.marsh00
+level: 66
+class: #1
+body: male
+division: 1
+augments: steady 11
+
+[registry lv51-14]
+name: Karolina Okonjo
+level: 62
+class: #3
+body: female
+division: 3
+augments: steady 10
+
+[registry lv51-15]
+name: Asel
+level: 55
+class: #5
+body: female
+division: 5
+augments: steady 9
+
+[registry lv51-16]
+name: Cathal
+level: 68
+class: #8
+body: male
+division: 8
+augments: steady 11
+
+[registry lv51-17]
+name: OnyxReaver
+level: 65
+class: #10
+body: male
+division: 4
+augments: steady 10
+
+[registry lv51-18]
+name: Larch_wisp
+level: 70
+class: #13
+body: male
+division: 3
+augments: steady 11
+
+[registry lv51-19]
+name: VesperAnchor
+level: 51
+class: #15
+body: male
+division: 8
+augments: steady 8
+
+[registry lv51-20]
+name: Hanna Rasmussen
+level: 52
+class: #4
+body: female
+division: 6
+augments: steady 8
+
+[registry lv51-21]
+name: tidalmantle
+level: 69
+class: #6
+body: female
+division: 7
+augments: steady 11
+
+[registry lv51-22]
+name: WraithGaze
+level: 59
+class: #9
+body: female
+division: 1
+augments: steady 9
+
+[registry lv51-23]
+name: J. Ostrowski
+level: 51
+class: #11
+body: female
+division: 1
+augments: steady 8
+
+[registry lv51-24]
+name: Cobalt_glide
+level: 61
+class: #14
+body: male
+division: 7
+augments: steady 10
+
+[registry lv51-25]
+name: Milagros
+level: 61
+class: #16
+body: female
+division: 3
+augments: steady 10
+
+[registry lv51-26]
+name: KeelKite
+level: 60
+class: #1
+body: male
+division: 3
+augments: steady 10
+
+[registry lv51-27]
+name: Ebele
+level: 59
+class: #3
+body: female
+division: 7
+augments: steady 9
+
+[registry lv51-28]
+name: glint_rover
+level: 59
+class: #5
+body: female
+division: 8
+augments: steady 9
+
+[registry lv51-29]
+name: Catalina
+level: 59
+class: #8
+body: female
+division: 5
+augments: steady 9
+
+[registry lv51-30]
+name: Perpetua
+level: 56
+class: #10
+body: female
+division: 3
+augments: steady 9
+
+[registry lv51-31]
+name: slate.tinder
+level: 58
+class: #13
+body: female
+division: 2
+augments: steady 9
+
+[registry lv51-32]
+name: squallanchor
+level: 56
+class: #15
+body: male
+division: 2
+augments: steady 9
+
+[registry lv51-33]
+name: Wraithwake
+level: 57
+class: #4
+body: female
+division: 7
+augments: steady 9
+
+[registry lv51-34]
+name: Ayelet
+level: 61
+class: #6
+body: female
+division: 4
+augments: steady 10
+
+[registry lv51-35]
+name: Anselm Lockhart
+level: 63
+class: #9
+body: male
+division: 4
+augments: steady 10
+
+[registry lv51-36]
+name: Y. Jablonski
+level: 67
+class: #11
+body: female
+division: 4
+augments: steady 11
+
+[registry lv51-37]
+name: Obsidian_talon
+level: 54
+class: #14
+body: male
+division: 4
+augments: steady 9
+
+[registry lv51-38]
+name: Egil
+level: 52
+class: #16
+body: male
+division: 7
+augments: steady 8
+
+[registry lv51-39]
+name: Slategaze
+level: 59
+class: #1
+body: male
+division: 1
+augments: steady 9
+
+[registry lv71-00]
+name: Ugo Rasmussen
+level: 77
+class: #1
+body: male
+division: 4
+augments: geared 12
+
+[registry lv71-01]
+name: Rashid
+level: 74
+class: #3
+body: male
+division: 4
+augments: steady 12
+
+[registry lv71-02]
+name: Signy Amundsen
+level: 86
+class: #5
+body: female
+division: 2
+augments: steady 14
+
+[registry lv71-03]
+name: Eira Yamamoto
+level: 84
+class: #8
+body: female
+division: 2
+augments: steady 14
+
+[registry lv71-04]
+name: Malak
+level: 93
+class: #10
+body: female
+division: 5
+augments: steady 15
+
+[registry lv71-05]
+name: Emeraude
+level: 88
+class: #13
+body: female
+division: 6
+augments: steady 14
+
+[registry lv71-06]
+name: obsidian_gallop
+level: 98
+class: #15
+body: female
+division: 7
+augments: steady 16
+
+[registry lv71-07]
+name: PewterGlide
+level: 76
+class: #4
+body: male
+division: 5
+augments: steady 12
+
+[registry lv71-08]
+name: Feargal
+level: 94
+class: #6
+body: male
+division: 2
+augments: steady 15
+
+[registry lv71-09]
+name: Basma Macharia
+level: 75
+class: #9
+body: female
+division: 8
+augments: steady 12
+
+[registry lv71-10]
+name: Alpay
+level: 82
+class: #11
+body: male
+division: 5
+augments: geared 13
+
+[registry lv71-11]
+name: UmbraAnchor
+level: 90
+class: #14
+body: male
+division: 4
+augments: geared 15
+
+[registry lv71-12]
+name: Tarnmarsh49
+level: 90
+class: #16
+body: female
+division: 3
+augments: steady 15
+
+[registry lv71-13]
+name: Kirsikka
+level: 84
+class: #1
+body: female
+division: 8
+augments: steady 14
+
+[registry lv71-14]
+name: Laszlo Lindgren
+level: 80
+class: #3
+body: male
+division: 1
+augments: steady 13
+
+[registry lv71-15]
+name: Liesl_D
+level: 97
+class: #5
+body: female
+division: 8
+augments: steady 16
+
+[registry lv71-16]
+name: Amaia
+level: 85
+class: #8
+body: female
+division: 7
+augments: steady 14
+
+[registry lv71-17]
+name: Matteo
+level: 88
+class: #10
+body: male
+division: 4
+augments: steady 14
+
+[registry lv71-18]
+name: AmberAnchor
+level: 86
+class: #13
+body: female
+division: 2
+augments: steady 14
+
+[registry lv71-19]
+name: P. Petrakis
+level: 76
+class: #15
+body: female
+division: 5
+augments: steady 12
+
+[registry lv71-20]
+name: Lucinda
+level: 91
+class: #4
+body: female
+division: 3
+augments: steady 15
+
+[registry lv71-21]
+name: Gwenllian
+level: 72
+class: #6
+body: female
+division: 7
+augments: steady 12
+
+[registry lv71-22]
+name: SlateForge
+level: 75
+class: #9
+body: male
+division: 8
+augments: geared 12
+
+[registry lv71-23]
+name: ioncairn
+level: 95
+class: #11
+body: male
+division: 3
+augments: steady 15
+
+[registry lv71-24]
+name: Jaromir
+level: 81
+class: #14
+body: male
+division: 2
+augments: steady 13
+
+[registry lv71-25]
+name: Cachi
+level: 98
+class: #16
+body: female
+division: 8
+augments: geared 16
+
+[registry lv71-26]
+name: Lucjan
+level: 83
+class: #1
+body: male
+division: 5
+augments: steady 13
+
+[registry lv71-27]
+name: Ilona Iwasaki
+level: 88
+class: #3
+body: female
+division: 4
+augments: geared 14
+
+[registry lv71-28]
+name: Ambrose
+level: 86
+class: #5
+body: male
+division: 4
+augments: steady 14
+
+[registry lv71-29]
+name: Veronika
+level: 80
+class: #8
+body: female
+division: 3
+augments: steady 13
+
+[registry lv71-30]
+name: Yolotli
+level: 87
+class: #10
+body: female
+division: 8
+augments: steady 14
+
+[registry lv71-31]
+name: Auberon
+level: 87
+class: #13
+body: male
+division: 2
+augments: steady 14
+
+[registry lv71-32]
+name: Merewyn
+level: 88
+class: #15
+body: female
+division: 6
+augments: steady 14
+
+[registry lv71-33]
+name: W. Ekstrom
+level: 83
+class: #4
+body: male
+division: 7
+augments: steady 13
+
+[registry lv71-34]
+name: Romilly Agnelli
+level: 76
+class: #6
+body: female
+division: 2
+augments: steady 12
+
+[registry lv71-35]
+name: Fathomyarrow04
+level: 76
+class: #9
+body: female
+division: 1
+augments: geared 12
+
+[registry lv71-36]
+name: Bettina
+level: 92
+class: #11
+body: female
+division: 1
+augments: steady 15
+
+[registry lv71-37]
+name: O. Eastwick
+level: 84
+class: #14
+body: female
+division: 6
+augments: steady 14
+
+[registry lv71-38]
+name: Basalthatch34
+level: 77
+class: #16
+body: female
+division: 5
+augments: steady 12
+
+[registry lv71-39]
+name: RolandoXD
+level: 94
+class: #1
+body: male
+division: 6
+augments: steady 15
+
+[registry lv99-00]
+name: Olavo Valdivia
+level: 99
+class: #1
+body: male
+division: 5
+augments: steady 16
+
+[registry lv99-01]
+name: Cillian
+level: 99
+class: #2
+body: male
+division: 7
+augments: steady 13
+
+[registry lv99-02]
+name: warp_spoke
+level: 99
+class: #7
+body: female
+division: 1
+augments: geared 12
+
+[registry lv99-03]
+name: Bruno
+level: 99
+class: #12
+body: male
+division: 3
+augments: full 20
+
+[registry lv99-04]
+name: Lachlan
+level: 99
+class: #3
+body: male
+division: 5
+augments: geared 14
+
+[registry lv99-05]
+name: G. Bergkamp
+level: 99
+class: #5
+body: male
+division: 4
+augments: geared 12
+
+[registry lv99-06]
+name: Tsvetana
+level: 99
+class: #8
+body: female
+division: 5
+augments: steady 12
+
+[registry lv99-07]
+name: Daria Cieslak
+level: 99
+class: #10
+body: female
+division: 1
+augments: full 18
+
+[registry lv99-08]
+name: Abebi Grimaldi
+level: 99
+class: #13
+body: female
+division: 4
+augments: geared 16
+
+[registry lv99-09]
+name: nimbuscairn
+level: 99
+class: #15
+body: female
+division: 5
+augments: steady 12
+
+[registry lv99-10]
+name: Radek
+level: 99
+class: #4
+body: male
+division: 3
+augments: steady 14
+
+[registry lv99-11]
+name: Ragnhild
+level: 99
+class: #6
+body: female
+division: 5
+augments: full 19
+
+[registry lv99-12]
+name: GloamWisp
+level: 99
+class: #9
+body: female
+division: 5
+augments: geared 12
+
+[registry lv99-13]
+name: mythyarrow
+level: 99
+class: #11
+body: female
+division: 2
+augments: steady 15
+
+[registry lv99-14]
+name: Nerea
+level: 99
+class: #14
+body: female
+division: 8
+augments: geared 12
+
+[registry lv99-15]
+name: Warpspire
+level: 99
+class: #16
+body: female
+division: 2
+augments: full 20
+
+[registry lv99-16]
+name: Etain Petrakis
+level: 99
+class: #1
+body: female
+division: 8
+augments: geared 12
+
+[registry lv99-17]
+name: Oren
+level: 99
+class: #2
+body: male
+division: 5
+augments: steady 14
+
+[registry lv99-18]
+name: gloamforge
+level: 99
+class: #7
+body: male
+division: 2
+augments: geared 16
+
+[registry lv99-19]
+name: Nimbusvane85
+level: 99
+class: #12
+body: female
+division: 5
+augments: full 20
+
+[registry lv99-20]
+name: amberyarrow
+level: 99
+class: #3
+body: male
+division: 6
+augments: steady 16
+
+[registry lv99-21]
+name: Glinttinder
+level: 99
+class: #5
+body: male
+division: 2
+augments: geared 16
+
+[registry lv99-22]
+name: Teodoro Agnelli
+level: 99
+class: #8
+body: male
+division: 7
+augments: steady 15
+
+[registry lv99-23]
+name: Ademola.h
+level: 99
+class: #10
+body: male
+division: 4
+augments: full 18
+
+[registry lv99-24]
+name: Quirina
+level: 99
+class: #13
+body: female
+division: 3
+augments: steady 13
+
+[registry lv99-25]
+name: Cobaltgaze
+level: 99
+class: #15
+body: male
+division: 6
+augments: steady 14
+
+[registry lv99-26]
+name: Dunya Aldana
+level: 99
+class: #4
+body: female
+division: 4
+augments: geared 16
+
+[registry lv99-27]
+name: C. Rautio
+level: 99
+class: #6
+body: male
+division: 1
+augments: full 20
+
+[registry lv99-28]
+name: Wairimu
+level: 99
+class: #9
+body: female
+division: 3
+augments: geared 16
+
+[registry lv99-29]
+name: kestrelbeacon38
+level: 99
+class: #11
+body: female
+division: 4
+augments: steady 16
+
+[registry lv99-30]
+name: Halima Grimaldi
+level: 99
+class: #14
+body: female
+division: 1
+augments: geared 12
+
+[registry lv99-31]
+name: kestrelskiff
+level: 99
+class: #16
+body: female
+division: 6
+augments: full 18
+
+[registry lv99-32]
+name: Bernadette
+level: 99
+class: #1
+body: female
+division: 2
+augments: steady 14
+
+[registry lv99-33]
+name: Fergus Beaumont
+level: 99
+class: #2
+body: male
+division: 3
+augments: geared 14
+
+[registry lv99-34]
+name: Jacinta
+level: 99
+class: #7
+body: female
+division: 3
+augments: steady 13
+
+[registry lv99-35]
+name: Arkadiusz
+level: 99
+class: #12
+body: male
+division: 8
+augments: full 19
+
+[registry lv99-36]
+name: tarnanchor
+level: 99
+class: #3
+body: female
+division: 4
+augments: steady 15
+
+[registry lv99-37]
+name: Katja
+level: 99
+class: #5
+body: female
+division: 7
+augments: geared 13
+
+[registry lv99-38]
+name: Nimbusgaze12
+level: 99
+class: #8
+body: male
+division: 6
+augments: geared 13
+
+[registry lv99-39]
+name: Niccolo
+level: 99
+class: #10
+body: male
+division: 4
+augments: full 18
+
+[registry lv99-40]
+name: Kerensa
+level: 99
+class: #13
+body: female
+division: 5
+augments: steady 15
+
+[registry lv99-41]
+name: hollow_notch
+level: 99
+class: #15
+body: female
+division: 6
+augments: geared 13
+
+[registry lv99-42]
+name: fathom.wake96
+level: 99
+class: #4
+body: female
+division: 2
+augments: steady 16
+
+[registry lv99-43]
+name: Milos_A
+level: 99
+class: #6
+body: male
+division: 3
+augments: full 20
+
+[registry lv99-44]
+name: Bodhan Macharia
+level: 99
+class: #9
+body: male
+division: 1
+augments: geared 12
+
+[registry lv99-45]
+name: Eilif_S
+level: 99
+class: #11
+body: male
+division: 7
+augments: steady 15
+
+[registry lv99-46]
+name: ObsidianBrand
+level: 99
+class: #14
+body: female
+division: 2
+augments: steady 14
+
+[registry lv99-47]
+name: marrowvane
+level: 99
+class: #16
+body: female
+division: 7
+augments: full 20
+
+[registry farmer-1]
+name: tidalreaver
+level: 99
+class: #4
+body: male
+division: 7
+augments: exp
+hint: exp_farmer
+
+[registry farmer-2]
+name: delta_talon
+level: 99
+class: #9
+body: female
+division: 8
+augments: exp
+reward: precious 15
+hint: exp_farmer
+
+[registry farmer-3]
+name: Faiza
+level: 99
+class: #14
+body: female
+division: 5
+augments: exp-treasure
+hint: exp_farmer
+
+[registry farmer-4]
+name: H. Marchetti
+level: 99
+class: #6
+body: male
+division: 3
+augments: exp
+reward: precious 15
+hint: exp_farmer
+
+[registry farmer-5]
+name: Jostein
+level: 99
+class: #11
+body: male
+division: 6
+augments: exp
+hint: exp_farmer
+
+[registry farmer-6]
+name: Brinekite
+level: 99
+class: #16
+body: female
+division: 5
+augments: exp
+hint: exp_farmer
+
+[registry farmer-7]
+name: Amarante
+level: 60
+class: #13
+body: female
+division: 7
+augments: exp
+hint: exp_farmer
+
+[registry farmer-8]
+name: Ionreaver
+level: 80
+class: #15
+body: female
+division: 6
+augments: exp
+hint: exp_farmer
+
+[registry bonjelium-1]
+name: Mstislav
+level: 99
+class: #4
+body: male
+division: 7
+augments: geared 18
+reward: precious 15
+hint: bonjelium
+
+[registry bonjelium-2]
+name: Ursula
+level: 99
+class: #11
+body: female
+division: 6
+augments: geared 18
+reward: precious 15
+hint: bonjelium
+
+[registry bonjelium-3]
+name: Glintkite
+level: 99
+class: #16
+body: female
+division: 2
+augments: geared 18
+reward: precious 15
+hint: bonjelium
+
+[registry bonjelium-4]
+name: Benedikt
+level: 99
+class: #6
+body: male
+division: 7
+augments: geared 18
+reward: precious 15
+hint: bonjelium
+
+[registry bonjelium-5]
+name: Mathias.h
+level: 99
+class: #14
+body: male
+division: 3
+augments: geared 18
+reward: precious 15
+hint: bonjelium
+
+[registry precious-1]
+name: zephyrgallop
+level: 99
+class: #9
+body: male
+division: 4
+augments: geared 16
+reward: precious 14
+
+[registry precious-2]
+name: ChiamakaGo
+level: 99
+class: #4
+body: female
+division: 1
+augments: geared 16
+reward: precious 13
+
+[registry precious-3]
+name: Solenne
+level: 99
+class: #16
+body: female
+division: 3
+augments: geared 16
+reward: precious 12
+
+[registry precious-4]
+name: vapor_notch
+level: 99
+class: #11
+body: male
+division: 7
+augments: geared 16
+reward: precious 11
+
+[registry precious-5]
+name: Haldis
+level: 99
+class: #14
+body: female
+division: 3
+augments: geared 16
+reward: precious 10
+
+[registry treasure-1]
+name: KeanuGo
+level: 35
+class: #8
+body: male
+division: 3
+augments: treasure 5
+hint: treasure
+
+[registry treasure-2]
+name: Cobaltjolt
+level: 50
+class: #10
+body: male
+division: 7
+augments: treasure 8
+hint: treasure
+
+[registry treasure-3]
+name: Tindra_R
+level: 70
+class: #9
+body: female
+division: 1
+augments: treasure 11
+hint: treasure
+
+[registry treasure-4]
+name: Lourdes
+level: 99
+class: #9
+body: female
+division: 8
+augments: treasure 20
+hint: treasure
+
+[registry timeattack-1]
+name: Keel_gallop
+level: 99
+class: #4
+body: female
+division: 4
+augments: full 20
+hint: timeattack
+
+[registry timeattack-2]
+name: SiobhanGo
+level: 99
+class: #16
+body: female
+division: 5
+augments: full 20
+reward: precious 9
+hint: timeattack
+
+[registry timeattack-3]
+name: LarchTinder
+level: 99
+class: #9
+body: male
+division: 4
+augments: full 20
+hint: timeattack
+
+[registry support-1]
+name: KestrelAnchor
+level: 99
+class: #6
+body: male
+division: 1
+augments: tank 20
+
+[registry support-2]
+name: Sindre
+level: 99
+class: #11
+body: male
+division: 5
+augments: healer 20
+reward: precious 15
+
+[registry support-3]
+name: Wraith_beacon99
+level: 99
+class: #14
+body: female
+division: 5
+augments: healer 18

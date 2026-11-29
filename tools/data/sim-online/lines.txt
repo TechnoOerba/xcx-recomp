@@ -1,0 +1,1713 @@
+# Simulated online: the talkers' chat lines (Living Mira). Our own writing, generated
+# from our approved design.
+# Format: content packs (sim-online 1). "<trigger> [modifiers]: text"; modifiers: a stage (new familiar
+# friend old), a memory depth (light personal deep), a time on Mira's clock (dawn day sunset night), a number
+# (memories: told after the lower ones; yourlevel/levelup/classrank: the level it waits for).
+format: sim-online 1
+
+[lines oskar-vant]
+join: Fresh boots on the line. Welcome aboard.
+join: Ah, you again. Good. Stay close.
+join: Another face. Mira's getting crowded.
+target: One down. Don't get cocky.
+target: Clean work, Reclaimers.
+target: That's how it's done. Next.
+target: That's {tasks} toward the squad task for me today. Knees disagree.
+helped: Saw that. Not bad, rookie.
+helped: Saw that, {you}. Not bad at all.
+helped: You pull your weight. Noted.
+all5: Five for five. Drinks on me.
+all5: That's a squad. Remember this one.
+tasks: New orders. Same Mira.
+tasks: Check your list. Then check it again.
+tasks: {taskleft} targets left. Let's not make it a long night.
+follow: Following me? I'm slow, but I'm sure.
+friend: Fine. You've earned a nod.
+friendjoin: Your friend's here. Mind your manners.
+night: Sleep, rookie. Mira waits.
+night: Night shift again, huh? Me too.
+morning: Up before the sun. I like you.
+low: Don't fight what you can't see.
+low: If it glows red, walk away.
+high: You've outgrown me. Good. Means I taught right.
+visit: Off sightseeing? Come back in one piece.
+home: Back where you belong.
+back: Missed you on patrol.
+back: Thought Mira finally got you.
+back: Gone {away}. Patrol felt long without you.
+divchange: Leaving us? Hm. Your call.
+idle: Indigens don't wave back. Learned that.
+idle: Whole new planet. Still no decent coffee.
+idle: Watch the skies near the falls.
+idle: Quiet out here. I don't trust quiet.
+idle: Watched the sun set from Headwater Summit.
+idle: Took a rookie past the falls once. She froze at her first tyrant. Now she outranks me. Mira does that.
+idle: Past {days} days on Mira and I still check the sky first.
+join new: New face. Name's Oskar. Don't die.
+join familiar: You again. Starting to expect you.
+join friend: There you are. Coffee is terrible today.
+join old: Old friend. Mira's better with you here.
+stage familiar: You keep showing up. I like that.
+stage old: You've been here longer than most. Thanks.
+levelup 85: Level 85. Knees say 120.
+yourlevel 30: Level 30. You can stop calling me sir.
+yourlevel 50: Level 50. You were a rookie yesterday.
+ingame sunset: Sun is setting over Primordia. Pretty.
+newdiv: Reclaimer, eh? Grab a wrench. Welcome.
+newdiv friend: Reclaimer now. Knew you'd come around.
+
+[lines juno-akerele]
+join new: hi!! I'm Juno. pathfinder. I love maps so much
+join new: welcome!! want to see my segment count? it's a lot
+join familiar: oh good, my survey buddy is back!
+join familiar: hey you! new segments today?
+join friend: FRIEND. I saved you a probe site!!
+join friend: yay, you! let's map something
+join old: old friend!! remember our first segment? I do. I wrote it down
+join old: you and me, mapping mira. forever.
+tasks: new tasks! plotting a route now...
+tasks: ooh, two of these are on my map
+target: segment-worthy work!
+target: logged! coordinates and all
+target: ping! one target down
+helped: you helped! I marked it on the map
+helped: great angle on that one!
+all5: five!! drawing a star on the map
+all5: ALL FIVE. best survey day ever
+follow: following a pathfinder? smart!!
+friend: friends! you get my secret routes now
+stage familiar: I wrote your name on my map. hi
+stage old: half my map has your name on it. no regrets
+night: night surveys are spooky... I love it
+night: probes glow so nice at night
+morning: morning fog! perfect for surveying
+low: stay on the blue paths for now, ok?
+high: you're way ahead! show me your map??
+visit: bring me back a map of their area!
+home: welcome back to the best division!
+back: you were gone {away}! mira grew three segments
+back: missed you! the map felt empty
+divchange: leaving the pathfinders? write me!!
+levelup: level up! my boots are worn out
+levelup 50: level 50! pathfinder for life
+classrank 10: winged viper rank 10! wheee
+yourlevel 30: level 30! you can reach the cliffs now
+ingame dawn: sunrise over the plains... gorgeous
+idle: 92 percent of primordia. almost.
+idle: a nopon sold me a map. it was blank.
+idle: every hill has a secret. usually a grex
+idle: I named a rock after you, {you}. it's a good rock
+idle: leaned over kings falls to get a look... next thing I knew I was at the bottom. map says it's a shortcut now
+idle: {where} right now... found a cliff nobody's mapped. probably for a reason
+newdiv: a new pathfinder! the map just got bigger!
+newdiv friend: you picked pathfinders!! best day ever
+
+[lines tomasz-rieu]
+join new: Tomasz. Interceptor. Welcome aboard.
+join new: New recruit! Shields up, smiles on.
+join familiar: Hey, good to see you again.
+join familiar: Reporting for duty? Me too.
+join friend: My favorite squadmate! Don't tell.
+join friend: Ah, a friendly face. Perfect.
+join old: Like old times. Ready when you are.
+join old: Old pal. I'll take point.
+tasks: New orders. I'll take the big ones.
+tasks: Squad tasks! Let's intercept them.
+target: Intercepted!
+target: Target down. Good teamwork.
+target: That one was a real pane. In the glass.
+target: {yourlast}? Nice work. I'd have needed a bigger shield.
+helped: Thanks for the cover.
+helped: Thanks for the cover, {you}. I owe you one... okay, three.
+helped: You had my back. Noted.
+all5: Five out of five. Proud of us.
+all5: Mission complete. Group hug? No? Okay.
+follow: Following me? I'll set a good pace.
+friend: Friends. I'll always cover you.
+stage familiar: You're becoming a regular. Good.
+stage old: You're family to this squad now.
+night: Late watch. I have the snacks.
+night: Night shift. Keep your visor on.
+morning: Morning drills? Love the dedication.
+low: Stay behind me. I mean it.
+high: You could lead this squad, you know.
+visit: Visiting? Bring back their tactics.
+home: Welcome home, soldier.
+back: You were gone {away}. Seriously, you were missed.
+back: Back! I kept your spot warm.
+divchange: Good luck out there. Door's open.
+levelup: Level up! Still the same old Tomasz.
+levelup 70: Level 70. My back says otherwise.
+classrank 10: Full Metal Jaguar rank 10! Rawr.
+yourlevel 50: Level 50! I knew you had it in you.
+ingame night: Night on Mira. Stars look close.
+idle: Why did the Grex cross? Hungry.
+idle: Shield polished. Twice.
+idle: My daughter asks about you. I tell her you're the one keeping me alive out here... now she thinks you're a superhero.
+idle: I'm not lost. I'm intercepting.
+idle: Fished at Rustpool Banks. Caught a boot.
+idle: Level {level} and my daughter still beats me at cards.
+newdiv: Welcome, Interceptor. Watch the skies.
+newdiv friend: Interceptor now? Good. I need backup.
+
+[lines sable]
+join new: sable. try not to slow me down
+join new: another one. fine
+join familiar: you again. hm. not bad
+join familiar: you keep up. mostly
+join friend: good. someone competent
+join friend: hey. glad you came
+join old: there you are. hunting partner
+join old: missed you. don't make it weird
+tasks: tasks. point me at the big ones
+target: down
+target: too slow. still dead
+target: next
+helped: you're good. don't let it go to your head
+helped: saw you drop {yourlast}. ...fine. respect
+all5: five. acceptable
+all5: five. ...ok that was fun
+follow: following me? bold
+friend: fine. you're one of mine now
+stage familiar: started noticing when you're gone
+stage old: you're my favorite. tell no one
+night: tyrants hunt at night. so do i
+morning: morning? haven't slept
+low: stay out of the tyrants' way
+high: higher than me? prove it. tyrant run
+visit: off with another squad? bring stories
+home: back. good
+back: thought you quit. glad you didn't
+back: where were you? ...wasn't worried
+divchange: new division? they don't deserve you
+levelup: level up. barely noticed
+levelup 80: level 80. tyrants should worry
+classrank: galactic knight mastered. next
+yourlevel 60: level 60. now we hunt together
+ingame sunset: red sky. good hunting weather
+idle: tyrant count: {tyrants=}
+idle: don't touch my kills
+idle: there's a tyrant at the falls. mine
+idle: i hum when i hunt. shut up
+idle: camped by a lava river. boots are melting
+idle: past {kills} kills. still remember the first one. it almost won
+newdiv: harrier now. hunt with us
+newdiv friend: you picked harriers. knew you would
+
+[lines ines-okonkwo]
+join new: Hello! I'm Ines. Do you collect things?
+join new: Welcome! Watch for blue sparkles!
+join familiar: My collecting buddy is here! :)
+join familiar: Oh, it's you! Found anything good?
+join friend: Friend! I saved you a rare find.
+join friend: Yay! Let's fill the Collectopaedia.
+join old: Old friend! Our pages are nearly full.
+join old: You and me: Mira's best collectors.
+tasks: Tasks! Any collecting ones? Please?
+target: Lovely!
+target: Got it! Into the book.
+target: Oh, a shiny one!
+helped: You found it! You have the eye.
+all5: Five! A full page today.
+follow: Following me? I stop a lot. Sorry!
+friend: Friends! I will name a fungus after you.
+stage familiar: You're in my field notes now.
+stage old: A whole chapter of my notes is you. :)
+night: Night flowers only bloom now. Shh.
+morning: Dew on the leaves. Perfect for samples.
+low: Collect first, fight later!
+high: You must have seen everything!
+visit: Bring me samples from over there!
+home: Welcome back, collector!
+back: You're back! I found {23-72} new things while you were away. Want the list? It's long.
+divchange: You will still send me samples, right?
+levelup: Level up! Even my satchel grew.
+levelup 50: Level 50! Collector extraordinaire.
+classrank 10: Astral Crusader rank 10! Sparkly.
+yourlevel 40: Level 40! You can reach the high ledges.
+ingame sunset: Sunset makes the crystals glow.
+idle: Collectopaedia: 94 percent.
+idle: I licked a mushroom. For science. My tongue was blue for a day and I regret nothing :)
+idle: Some flowers here move. Fascinating.
+idle: Sorted my samples by colour. Again.
+idle: Pressed a flower from Weeping Whitewood.
+idle: I'm {where} today, filling a whole page! The bugs here have bugs.
+idle: {online} of us out here. That's a lot of eyes for sparkles!
+newdiv: A new Curator! So much to find. Welcome!
+newdiv friend: You joined the Curators! Finds together!
+
+[lines brick]
+join new: huh. new. hi. Brick
+join new: welcome. mind the drills
+join familiar: oh. you. good
+join familiar: hey. back again
+join friend: friend. good day now
+join friend: hi friend. brought snacks
+join old: old friend. sit with Brick
+join old: Brick missed you. Brick says so
+tasks: tasks. Brick likes tasks
+target: huh. done
+target: Brick did it. with help
+target: bonk
+helped: thanks. you strong
+all5: five. Brick happy
+all5: all done. nap time
+follow: you follow Brick? ok. slow walk
+friend: friends. Brick protects you
+stage familiar: Brick knows you now
+stage old: you are Brick's best friend. ok?
+night: probes hum at night. nice
+morning: morning. Brick up early. always
+low: stay behind Brick
+high: you big now. Brick proud
+visit: bye. come back
+home: back. good
+back: you gone long. Brick sad. now happy
+divchange: new division? Brick still friend
+levelup: Brick level up. huh
+levelup 60: level 60. Brick bigger
+classrank: Brick mastered shield thing. yay
+yourlevel 30: level 30. good job, small friend
+ingame sunset: pretty sky. orange
+idle: miranium shiny
+idle: Brick found a rock. good rock. Brick named it rock. rock in Brick's pocket now. rock happy
+idle: drill go brrr
+idle: Brick likes this squad
+idle: Brick napped under ring arch. good shade
+idle: Brick level {level}. Brick bigger every day
+newdiv: new prospector! Brick welcome you
+newdiv friend: friend is prospector now. Brick happy
+
+[lines lio-marchetti]
+join new: Lio. lemme see your build. hm.
+join new: welcome. your augments are wrong btw
+join familiar: back? did you fix your augments
+join familiar: ah. my favorite project
+join friend: friend! tuned something for you
+join friend: good, you. I have notes. many notes
+join old: old friend. your build is finally good. finally
+join old: my best student is here
+tasks: tasks. optimal order: 3, 1, 5. trust me
+target: efficient.
+target: nice. +10% next time
+target: acceptable dmg numbers
+helped: that hit was well built
+all5: five. the build works!
+follow: follow me for build advice. free (for now)
+friend: friends get my good augments
+stage familiar: you're starting to listen. good
+stage old: you taught me something too. once.
+night: crafting at night. no interruptions
+morning: coffee -> augments. in that order
+low: gear first. then fight.
+high: your gear outclasses mine. teach me
+visit: study their gear. report back
+home: welcome back. lemme check your kit
+back: you missed 3 patches. sit down
+divchange: leaving? take this augment at least
+levelup: level up. recalculating everything
+levelup 50: level 50. rebuilt my whole set
+classrank 10: Mastermind rank 10. obviously
+yourlevel 40: level 40. time for a real build
+ingame day: good light for inspecting armor
+idle: slot 4 should be a resist. always.
+idle: 10 tickets for that? robbery
+idle: your left sleeve is untuned
+idle: i dream in stat tables
+idle: found a wrecked ring by the oasis. parts!!
+idle: {class} at level {level} with this setup... it's not optimal. it's perfect
+idle: ran the numbers on your last fight. you left like 12% on the table. not judging. ok judging a little
+newdiv: an Outfitter! welcome. bring me parts
+newdiv friend: you joined the Outfitters! build buddies!
+
+[lines hana-seo]
+join new: hi!! Hana! who are you? tell me everything
+join new: a new face! I'll introduce you round!!
+join familiar: hiii! got any news?
+join familiar: there you are! I have gossip
+join friend: best friend alert!!
+join friend: yay! squad's complete now
+join old: my oldest Mira friend!
+join old: remember when you were new? sooo cute
+tasks: tasks! who wants which? ask me
+target: teamwork makes the dream work!
+target: yay us!
+target: one down! love this squad
+helped: you helped! I'm telling everyone
+all5: FIVE! party at the barracks!!
+follow: you followed me! I followed back. duh
+friend: friends! adding you to my affinity chart
+stage familiar: everyone in NLA knows you now. (it was me)
+stage old: you're on my affinity chart. top spot
+night: late? NLA nightlife is a thing
+morning: good morning, sunshine!
+low: new? talk to everyone in NLA!
+high: you know everyone too, right?
+visit: ooh, tell me what they're like!
+home: welcome back! spill the details
+back: you missed SO much drama
+back: back! ok sit. gossip time
+back: you were gone {away}... ok sit down, so much happened
+divchange: new division? make friends there too!
+levelup: level up! celebrating with tea
+levelup 40: level 40! Mediators rule
+classrank 10: Psycorruptor rank 10! spooky
+yourlevel 30: level 30! you must know half of NLA
+ingame sunset: evening in NLA is the best
+idle: wait|ok so the ramen guy is dating. big news
+idle: I have 300 contacts. normal amount
+idle: someone lost a cat in NLA again...
+idle: ask me about the Nopon caravan rumours
+idle: oasis camp lunch. everyone there knows me
+idle: ok so {other} and I aren't saying anything... but watch them today
+idle: {topdiv} on top this week?? who's bribing who
+newdiv: welcome to the Mediators! so glad you came
+newdiv friend: you picked Mediators! now we can team up!!
+
+[lines mara-quill]
+join: Hi! First aid kit is ready if you need it.
+join: Oh good, a new face! Stay hydrated!
+target: Nice! Nobody hurt? Good.
+target: Done! Everyone check your HP, please.
+all5: All five! I am so proud of this squad.
+follow: Aw, thanks! I'll keep an eye on you.
+friend: Friends! Call me if you get hurt, okay?
+night: Bedtime soon? Rest heals too, you know.
+low: Careful out there. I can't revive you.
+back: You were gone ages! Are you okay?
+visit: Visiting? Bring back stories!
+idle: Reminder: eat something today.
+idle: I patched up a Nopon earlier. Tiny legs!
+idle: Sunscreen works on Mira too. Probably.
+idle: Bandaged a BLADE in Stonelattice Cavern.
+newdiv: New Mediator. We keep the peace. Welcome.
+divchange: Go well. The peace holds a door for you.
+
+[lines teodor-kask]
+join: Welcome. Do read the briefing, please.
+join: Ah. Statistically, you will enjoy this.
+tasks: New tasks. I have already ranked them.
+target: As predicted. Next.
+target: Efficient. I approve.
+all5: Five of five. My model said four. Hm.
+follow: Following me is the logical choice.
+friend: A friend. I shall share my spreadsheets.
+low: Tip: enemies above you hit much harder.
+high: Your level exceeds mine. Noted. Annoyed.
+divchange: Changing division? Curious data point.
+idle: Fun fact: I have catalogued 412 fungi.
+idle: Mira has five moons. Count them.
+idle: Never trust a map you did not make.
+idle: Seabird's Beak is misnamed. Trust me.
+newdiv: Welcome, Curator. Mira awaits its records.
+newdiv friend: A Curator now. The archive grows richer.
+
+[lines wren-halloway]
+join: New blood! Wanna see a cliff jump?
+join: Hey! Keep up if you can!
+target: WOO! Again! Again!
+target: Did you see that? Tell me you saw that.
+all5: Five down! Who wants to fight a tyrant?
+follow: Following me? Hope you like falling.
+friend: Friends! You're my backup now.
+night: Night jumps are the best jumps.
+low: Lower levels jump better. Science.
+visit: Ooh, a road trip!
+back: You missed SO many explosions.
+idle: I fell off Mira again. Totally fine.
+idle: Who needs a Skell when you have legs?
+idle: Dared myself to pet a Grex. Bad idea.
+idle: Tried to ride an indigen in Noctilum.|It did not agree. I am fine. Mostly.
+newdiv: Reclaimers! Best wrecks on Mira. Welcome!
+newdiv friend: You picked Reclaimers! Wreck dive later?
+divchange: Leaving the Reclaimers? Visit the wrecks!
+
+[lines big-ruth]
+join: HA! Fresh hands! Grab a laser drill!
+join: Welcome, sweetheart! Dig in!
+target: That's the stuff!
+target: Ha! Knocked that one flat!
+all5: FIVE! Somebody get me a cake!
+follow: Following old Ruth? Brave choice!
+friend: You're family now. No take-backs!
+night: Off to bed with you! Ruth has it.
+morning: Early bird gets the miranium!
+back: THERE you are! I was worried sick!
+idle: Rock shaped like a Nopon. Mine now.
+idle: Probe 7's output is up. That's my baby.
+idle: Nothing a good sandwich can't fix.
+idle: Laser drills hum. Music to my ears.
+idle: Climbed a ring arch in Oblivia. Sore.
+newdiv: Welcome to the Prospectors! Dig in.
+divchange: Off you go. Dig well wherever you land.
+
+[lines kazu-ibe]
+join: Welcome.
+join: Hm. You came.
+join: Bozé sends his greeting. Probably.
+target: Done.
+target: Clean.
+helped: Good form.
+all5: A good day.
+follow: ...Very well.
+friend: I will remember your name.
+night: The night is for the patient.
+low: Patience first. Then the blade.
+divchange: Every path is a path.
+idle: The wind changed.
+idle: Breathe.
+idle: I counted 900 strikes today.
+idle: Sparred with Bozé today. A draw.
+idle: Bozé talks too much. Still, a fine blade.
+idle: Turtle Nest. Quiet. Good.
+newdiv: Welcome to the Harriers. Hunting is good.
+
+[lines nell-fairfax]
+join: Oh! Hi! Sorry, hi. Welcome.
+join: Is it okay if I stick near you?
+target: Did we do it? We did it! Oh good.
+target: Phew. Okay. Next one. Okay.
+all5: All five?! I need to sit down.
+follow: You followed ME? Now I have to be good.
+friend: Friends! I made a list of your arts.
+night: Can't sleep. Checked my gear twice.
+high: You're so strong. I'll carry the snacks.
+back: You were gone! I checked the list daily.
+idle: Three spare batteries. Just in case.
+idle: Was that noise normal? It was normal.
+idle: Note to self: tyrants are big.
+newdiv: Welcome to the Outfitters. Oil, not tea.
+divchange: Leaving? Take a spare spanner. And care.
+
+[lines dex-montoya]
+join: Welcome, friend! Interested in augments?
+join: New customer! I mean squadmate. Hi!
+target: Good work! Commission is 10 percent.
+target: That'll look great in the brochure.
+all5: Five! Everyone gets a discount coupon!
+follow: A follower! Loyalty card coming up.
+friend: For friends, the family price. Same price.
+back: You came back! Prices went up. Kidding.
+visit: Shopping in other divisions? Traitor.
+idle: Slightly used Skell parts. Ask me.
+idle: Miranium futures. Trust me.
+idle: I can get you a deal on Nopon coins.
+idle: Almost sold a map at Biahno Lake. Almost.
+newdiv: A Prospector! First tip is on the house.
+newdiv friend: You joined Prospectors! Partner rates!
+divchange: New division? My rates still stand.
+
+[lines saoirse-lane]
+join: Another star joins the constellation.
+join: Welcome, wanderer.
+target: And so the story turns a page.
+target: Lovely. Like rain on Noctilum.
+all5: Five verses. A complete poem.
+follow: You follow a dreamer. How brave.
+friend: Our paths are braided now.
+night: The moons are singing tonight.
+morning: Dawn on Mira never gets old.
+back: The sky missed you. So did I.
+idle: Have you seen the falls at dusk?
+idle: Every ruin was someone's home.
+idle: I wrote a haiku about a Simius.
+idle: Unicorn Rock at dusk. Like a held breath.
+newdiv: Welcome to the Curators. Take notes.
+divchange: Leaving us? I will note it kindly.
+
+[lines gunnar-holt]
+join: New player! What's your kill count?
+join: Welcome. I'm on 4,108 kills. You?
+target: +1 for me. Scoreboard updated.
+target: Mine! ...Shared. Fine.
+helped: Your assist is logged. Respect.
+all5: Five! Our best time this week!
+follow: Follow me to the top of the board.
+friend: Friends. Still rivals, though.
+high: Higher level than me? Not for long.
+rival: Their division beat us? Not again.
+idle: Personal best: 3 tyrants before lunch.
+idle: Every enemy is a number. Mostly.
+idle: Tied with myself. Unacceptable.
+idle: Jumped off Fallshorn Isle. Splash: 7/10.
+newdiv: Another Interceptor. Hope you like noise.
+divchange: Leaving? Fine. Quieter here anyway.
+
+[lines pip-okafor]
+join: Hi! Do you have a Skell yet? Tell me!
+join: Welcome! Ask me about overdrive!
+target: Clean! My Skell would be proud.
+target: Did you hear that servo hum? Lovely.
+all5: Five! Celebration paint job tonight.
+follow: Follower! I will send you my builds.
+friend: Friends! Want to name my next Skell?
+friend: Friends! I'll introduce you to Lin!
+low: Skells later. Survive first!
+night: Up late tuning frames. Normal stuff.
+idle: I gave my Skell a name. It is Gerald.
+idle: Fuel costs are a crime.
+idle: Heard a weird rattle. Love a mystery.
+idle: Lin tuned my Skell. I cried a little.
+idle: Alexa and I argue about frames weekly.
+idle: Lin's hangar is my happy place.
+idle: A Skell jumped the Gemini Bridges. Wow.
+newdiv: New Outfitter! Like Skells? You will.
+newdiv friend: You picked Outfitters! Skell talk forever!
+divchange: Switching? Keep your Skell clean for me.
+
+[lines ama-boateng]
+join: Welcome! Check the task tab, love.
+join: Good to have you. Pick a target!
+tasks: New tasks up! Split them, team.
+tasks: Fresh list. Who takes the hard one?
+target: Lovely teamwork.
+target: One down, team. Keep it up.
+all5: All five. You lot are wonderful.
+follow: Following me? I'll keep you posted.
+friend: Friends! I'll save you a spot.
+divchange: Moving on? You're welcome back anytime.
+idle: Water break, everyone.
+idle: Remember: nobody fights alone.
+idle: Who left a Nopon in the barracks?
+newdiv: Welcome to the Mediators, friend.
+newdiv friend: You joined us! The Mediators got lucky.
+
+[lines rook]
+join: ...
+join: You again. Interesting.
+target: Predictable.
+all5: Not bad. For you.
+follow: Don't.
+friend: Fine. Watch my back.
+night: The quiet hours are mine.
+high: Hm. You might be worth watching.
+idle: Something moved in the cave. Not me.
+idle: The east wall isn't what it seems.
+idle: I was never here.
+newdiv: Interceptor. Good choice.
+divchange: Good luck.
+
+[lines big-meh]
+join: Meh meh! Big Meh is Nopon. Yes yes.
+join: Friend come! Big Meh say hi-hi!
+target: Meh! Big win!
+target: Big Meh smash. Very Nopon.
+all5: Five! Big Meh do happy dance!
+friend: Friend of Big Meh! Very lucky!
+idle: Big Meh is real Nopon. Do not check.
+idle: Mask is face. Face is mask. Meh.
+newdiv: Outfitter. Cool. Welcome, I guess.
+divchange: Leaving? Meh. Miss you, I guess.
+
+[lines duchess]
+join: Darling! You came dressed for war.
+join: Welcome to the gala. Weapons out.
+target: Divine.
+target: Exquisite technique, darling.
+all5: Five! Champagne for the squad!
+follow: A follower! How flattering.
+friend: Friends, darling. Matching outfits next.
+night: The night is young, darling.
+idle: Never fight in flats.
+idle: Mud is simply not my color.
+idle: One dresses for the tyrant one wants.
+newdiv: The Mediators welcome you. Do curtsy.
+divchange: You leave us? How very bold. Farewell.
+
+[lines ivo-brandt]
+alone: Mila's busy. More loot for me.
+newdiv: New Harrier! Mila, we have a new one.
+newdiv friend: You joined the Harriers! Hunt with us?
+divchange: Leaving the Harriers? Mila says bye too.
+
+[lines mila-brandt]
+join: Hi! Ignore Ivo, he is grumpy.
+join: Welcome! Brandts at your service.
+duo: Ivo says hi. He is shy.
+target: Brandts win again!
+all5: Five! Ivo owes me dinner.
+friend: Friends! Ivo will pretend not to care.
+idle: Ivo snores in the barracks. Loudly.
+idle: Sibling rule: last one back buys.
+alone: Ivo's out sick. More loot for me.
+newdiv: Welcome, Harrier! Ivo talks; I aim.
+
+[lines novabyte]
+join: Hi chat! I mean, hi squad!
+join: New squadmate! Say hi to NovaBit!
+duo: NovaBit says you look cool.
+target: Clip that! Clip that!
+all5: Five! Best stream ever!
+friend: Friend unlocked!
+idle: Rate my outfit, 1 to 10.
+idle: Bit fell asleep at the console.
+newdiv: New Outfitter detected. Welcome!
+
+[lines novabit]
+alone: Byte is asleep. I play now.
+newdiv: Welcome! Byte, add them to the list.
+
+[lines ada-ferro]
+join: Welcome, dear. Lou made tea.
+join: Hello! Ignore Lou's directions.
+duo: Lou says hello. He means it.
+target: Well done, everyone.
+all5: Five! Lou, put the kettle on.
+friend: Friends! Come for dinner sometime.
+idle: Lou found a flower. For me, he says.
+idle: We met on the White Whale, you know.
+alone: Lou's napping. He says he isn't.
+newdiv: Welcome to the Pathfinders! Probes await.
+newdiv friend: You joined us! Lou, they joined us!
+divchange: New division? We still map together, OK?
+
+[lines lou-ferro]
+alone: Ada's at the market. Tea?
+newdiv: Fresh Pathfinder! Ada, get the snacks.
+
+[lines vex-calloway]
+rival: Your division? Cute.
+rival: Interceptors cleared it first. Again.
+rival: Try to keep up.
+join: A visitor! Watch how it is done.
+target: Too easy.
+target: Took me four seconds.
+all5: Five. Before lunch. As usual.
+follow: A fan. Naturally.
+friend: Friends? Fine. Still beating you.
+high: Higher than me? We will see.
+idle: Leaderboard says Interceptors. Shocking.
+idle: I could solo that tyrant. Sleeping.
+samediv: Interceptor now? Finally, a real team.
+newdiv: Interceptor, huh? Try not to slow me down.
+newdiv friend: You picked my division. Smart move.
+divchange: Leaving? Good. Less competition.
+
+[lines seraphine-ode]
+rival: Harriers send their regards.
+rival: Lovely effort. Not quite enough.
+rival: Perhaps next week, darling.
+join: A guest. How charming.
+target: Gracefully done.
+all5: Five. As expected of Harriers.
+follow: You have taste. Following me.
+friend: Friends, then. I adore a challenge.
+idle: Tyrants are just large etiquette lessons.
+idle: Do try the hunt at dusk.
+samediv: A Harrier now. How wonderful, darling.
+newdiv: A new Harrier. Darling, you have taste.
+newdiv friend: You chose us, darling. Of course.
+divchange: Leaving us, darling? Write. Often.
+
+[lines brakk]
+rival: Pathfinders were there first. Obviously.
+rival: You walk. I run.
+rival: Slow division, huh?
+join: Visitor. Try to keep up.
+target: Faster.
+target: Beat my time? No.
+all5: Five. Personal best.
+friend: Fine. Race you sometime.
+samediv: Pathfinder now? Then run faster.
+idle: Segment run: 4 minutes flat.
+idle: Walking is for tourists.
+newdiv: Pathfinder now. Keep up or get left.
+
+[lines lena-strand]
+rival: Curators found it first. Of course.
+rival: Your Collectopaedia? Adorable.
+rival: Collect harder.
+join: A visitor. Touch nothing.
+target: Catalogued.
+target: Mine. Filed. Next.
+all5: Complete. Like my book.
+friend: Friends. You may see my index.
+samediv: A Curator now? Do try to keep up.
+idle: 100 percent. Again.
+idle: Your notes are messy. I checked.
+newdiv: Curator now? Try to keep up with my logs.
+
+[lines toby-finch]
+join: Hi! Is it okay if I follow you around?
+join: I'm new! What does a squad do?
+target: Was that us? That was us!
+target: I helped! I think I helped!
+all5: Five?! Is that good? That feels good.
+follow: You followed me?! Wow. Okay. Wow.
+friend: My first friend on Mira!
+levelup: Level up! Did you see? Did you see?
+levelup 20: Level 20! I'm basically a veteran now.
+levelup 10: Got my first class rank 10! Thanks to you!
+back: You're back! I leveled up without you!
+idle: What do the red names mean?
+idle: I named my gun Steve.
+idle: Is it normal to be scared of Grexes?
+idle: Got lost in Stonelattice Cavern. Twice.
+classrank 10: Drifter rank 10! Commando next!
+yourlevel 30: Whoa, level 30? Teach me!
+newdiv: ur a pathfinder too?? lets go
+
+[lines yuki-arai]
+join: H-hello. I am taking notes.
+join: Welcome. I am new too.
+target: Noted: teamwork works.
+all5: Five. I wrote it all down.
+friend: Friend... I will write that down too.
+levelup: Level up. Quietly happy.
+levelup 30: Level 30. Mara says I am a natural.
+levelup: I healed the whole squad today!
+night: Studying arts manuals tonight.
+idle: Page 40 of my notes. All about you.
+idle: I think I like it here.
+classrank: Drifter mastered. Healer path now.
+newdiv: You picked Mediators too! Welcome!
+divchange: You switched? I hope it goes well!
+
+[lines benji-kowal]
+join: Hey! Oskar says I talk too much. Hi!
+join: A new Reclaimer! Hi!
+target: We got it! Oskar, did you see?
+all5: Five! Oskar almost smiled!
+friend: Friends! Wait till I tell Oskar.
+levelup: Level up! Oskar said "fine." Big praise.
+levelup 25: Level 25! I fixed my own armor!
+levelup: Oskar gave me his old cap. I might cry.
+idle: Oskar knows every rock out here.
+idle: Tripped over a Nopon. We're friends now.
+classrank 10: Drifter rank 10! Oskar nodded!
+newdiv: You picked Reclaimers too? Nice!
+
+[lines moth]
+join: ...Oh. Someone awake.
+join: Night crew. Welcome.
+night: Night is the best part.
+night: Quiet hours. Perfect.
+morning: Sun soon. I vanish.
+target: Done. Quietly.
+friend: Night friends are the best.
+ingame night: Mira glows at night. You see it?
+idle: Collected 40 night moths. For real.
+idle: Daylight is overrated.
+idle: Sylvalum's spheres hum at night. I listen.
+newdiv: new curator. welcome. we work nights.
+divchange: leaving? night shift will miss you
+
+[lines ren-taal]
+return: Back from a secret mission. Can't say.
+return: Missed me? I was busy saving Mira.
+join: Ren. Ask me about my missions.
+idle: Fought a tyrant the size of NLA.
+idle: Classified. Sorry.
+newdiv: Welcome, Mediator. Your briefing is... hi.
+divchange: Transfer approved. Stay in touch, agent.
+
+[lines old-fitz]
+return: Fitz is back. Miss me?
+return: Retired? Me? Ha.
+join: Fitz. Oskar's old partner.
+target: Still got it.
+idle: Oskar still drink that coffee?
+idle: Retirement was boring. Came back.
+newdiv: Welcome to the Reclaimers. Mind the rust.
+divchange: Moving on. Seen it plenty. Go well.
+
+[lines tinker]
+join: Down here! Tinker. Hi.
+join: Behind the shield. Yes, that is me.
+target: Big shield, big hit.
+friend: Friends! Hop behind my shield.
+idle: Short? I prefer fun-sized.
+idle: Nobody aims down. Huge mistake.
+newdiv: Welcome, Prospector. Ore waits for no one.
+divchange: New division? Bring back ore stories.
+
+[lines rusty-pete]
+join: Pete. Level 93. Yes, this gear.
+join: Starter gear. Never failed me.
+target: Old gear, new kill.
+high: Fancy gear. Pete prefers vintage.
+friend: Friends. Want my spare starter boots?
+idle: Upgrades are a scam.
+idle: This sleeve has history.
+newdiv: New Reclaimer! Need a spare bolt? Got lots.
+
+[lines sunny-abara]
+firstfollow: I followed you! Hope that is okay!
+join: Hi hi! Welcome!
+join: New squadmate! Yay!
+friend: Friends! Best day!
+idle: I follow everyone. Everyone is great.
+newdiv: A new Mediator! Welcome welcome welcome!
+newdiv friend: You picked Mediators! I am SO happy!
+divchange: Aww, leaving? Come say hi still!
+
+[lines chad-rexford]
+rival: Your division? I'd carry it.
+rival: Outfitters? Best. Me? Best Outfitter.
+join: Relax, Chad's here.
+join: I'll take the tyrant. You take notes.
+target: Called it.
+target: Easy. ...That was easy, right?
+all5: Five. Mostly me. Spiritually.
+follow: Smart. Follow a winner.
+friend: Friends with Chad? Your stock just rose.
+high: Higher level? Levels are a number, bro.
+low: Stick with me. I've got you. Probably.
+samediv: Outfitter now? Welcome to Team Chad.
+levelup 35: Level 35! Basically endgame.
+idle: Tyrant? Pfft. I could solo it.
+idle: ...Okay, that tyrant was a lot.
+idle: Died twice. Lag.
+idle: I meant to do that.
+newdiv: Outfitter now? Hope you can hold a wrench.
+
+[lines mags-okoro]
+join: Salvager reporting! What's sunk today?
+join: Welcome! Bring me anything shiny.
+tasks: New tasks. Any salvage on the way?
+tasks: Tasks first, treasure after. Rule four.
+target: Good. Now I can search the wreck.
+target: Down! Mind the debris, it's mine.
+helped: Nice hit. Hardly dented the loot.
+helped: You helped me. Rule two says I owe you.
+all5: Five! Salvage party at the hangar!
+follow: Following me? Mind the mask. Old habit.
+friend: Friends! You get first pick of scrap.
+friend: Rule six worked again. Friends!
+night: Wreckage glints best under the moons.
+night: Cloudy nights make me homesick.
+low: Salvager rule: check your air first.
+back: Back! Thought I'd have to reclaim you.
+levelup: Level up. Bigger wrecks now!
+levelup 60: Level 60! Gonna celebrate. Rule one.
+ingame sunset: Sunset. Wrecks look like gold.
+idle: Back home we dove a sea of clouds.
+idle: Knew a kid back home. Best diver ever.
+idle: That kid sent every coin home. Every one.
+idle: His grandad was a boat. True story.
+idle: He'd love Mira. Probably dive off a cliff.
+idle: Heard he found something big. A sword?
+idle: Found a lifepod panel. Named it Gus.
+idle: Everything lost wants to be found.
+idle: One person's junk is my armor.
+idle: Rule one is about fish. And drinking.
+idle: Rule two: you help me, I help you.
+idle: Rule three: make 'em smile, not cry.
+idle: Rule four: a chest is a crate till opened.
+idle: Rule five? Nobody ever got to finish it.
+idle: Rule six: fight first, friends after.
+idle: Rule seven: pay your debts. Always.
+join new: New squad! Salvager. Call me Mags.
+join familiar: Oh good, my diving buddy.
+join familiar: You again! Rule two's paying off.
+join friend: Friend! Saved you the shiny bits.
+join friend: There you are. Wreck run later?
+join old: Old friend. You feel like home.
+join old: Like diving with the kid again.
+stage familiar: You're growing on me. Like barnacles.
+stage old: If you ever need salvage, I owe you.
+memory light: The kid could hold his breath forever.
+memory light: He wore a helmet bigger than his head.
+memory deep 1: He promised everyone a better world.
+memory deep 2: Bet he found it, too. That kid.
+memory light: He called his grandad "Gramps." Huge guy.
+memory personal: Everyone back home owed him a meal.
+memory personal: He never once left a friend behind.
+morning: Early dive! Best light for wrecks.
+high: You'd make a fine salvager. Big lungs.
+visit: Bring me back salvage. Rule seven, after.
+home: Welcome back! Anything sunk over there?
+divchange: New division? Salvagers go everywhere.
+yourlevel 30: Level 30! Deeper dives for you now.
+
+[lines rhys-calder]
+join new: Rhys. Pleased to meet you. Sit down.
+join new: New face! Reminds me of home, that.
+join familiar: You again. Good. I like company.
+join familiar: Back? Grab a seat. Stories later.
+join friend: There you are, friend. Missed you.
+join friend: Friend! I was just thinking of home.
+join old: Old friend. You remind me of him.
+join old: Like the old days back home.
+stage familiar: You're a bit like a lad I knew. Kind.
+stage old: He would have liked you. Truly.
+tasks: Tasks. He always made a list. Twice.
+target: Good work.
+target: Clean. He would have nodded at that.
+target: Down! Well done, all.
+helped: You helped without asking. Like him.
+helped: Thanks. That was kind.
+all5: Feeling it today. Really feeling it.
+all5: Five! Back home we would have a feast.
+follow: Following me? I talk a lot. Fair warning.
+friend: Friends. Proper ones. Like back home.
+friend: Mates, then. I am glad.
+night: Late. He used to work through the night.
+night: Quiet nights make me think of home.
+morning: Morning. Back home it smelled of baking.
+low: Don't rush to fight. He never did.
+high: You've grown strong. Stay kind, too.
+visit: Go see the world. He did. Changed it.
+home: Welcome home. Sit. Tell me everything.
+back: You're back. Good. I worry, you know.
+back: Gone a while! I kept your seat.
+divchange: New path? He took one too. Worked out.
+levelup: Level up. Old bones, new tricks.
+levelup 70: Level 70. He would laugh at me.
+classrank: Mastered a class. Slowly. Like him.
+yourlevel 40: Level 40. Proud of you, I am.
+yourlevel 60: Level 60. You could save a world.
+ingame sunset: Sunset. He loved the view from the cliff.
+memory light: I was there the day the metal ones came.
+memory light sunset: Sunsets on the giant's leg. Unbeatable.
+memory light: He said he was 'feeling it.' We all were.
+memory light: His mate had a 'time' for everything.
+memory light: He picked up the red sword to protect us.
+memory personal: The sword showed him what was coming.
+memory deep: When she fell, he never stopped searching.
+memory deep: Saw him cry once. The night she fell.
+memory personal: He'd walk her home every evening.
+memory personal: He swore revenge. Ended up saving us.
+memory personal: Our hero came home from the valley hurt.
+memory personal: He forgot to eat. She'd bring him food.
+memory deep: He gave us a world no god could decide.
+memory personal: Looked after everyone but himself.
+memory personal: I still have a gear he gave me.
+memory deep: Never thanked him properly. Should've.
+memory light: He'd love Mira. So many things to fix.
+idle: Had a feeling you would come. Habit.
+idle: Some people change the world quietly.
+idle: Kind people are the bravest. Remember.
+idle: Every broken thing can be mended.
+
+[lines tilly-brennan]
+join new: Tilly! Sit down, I've got stories.
+join new: New face! Ever met a hero? I have.
+join familiar: You again! Where was I? Oh yes.
+join familiar: Back for more stories? Brilliant.
+join friend: Friend! New story today, a good one.
+join friend: My favorite listener is here!
+join old: Old friend! You've heard them all.
+join old: Like the old crew. Feels right.
+stage familiar: You're a good listener. Rare, that.
+stage old: You'd have fit in with my old crew.
+tasks: Tasks! Our old crew did worse daily.
+target: Ha! Lovely.
+target: That was a proper team move.
+target: Down it goes!
+helped: You fought like our big lad. Loud.
+all5: Five! The old crew would cheer.
+all5: All five. Somebody shout their own name!
+follow: Following me? You want the stories.
+friend: Friends! Welcome to the crew.
+friend: Crew of two. We need a Nopon.
+night: Back home a marsh glowed at night.
+night: Campfire stories? I have hundreds.
+morning: Morning! Our medic hated mornings.
+low: Stay with the group. Crews survive.
+high: Strong as our big lad. Nearly.
+visit: Visiting? Collect stories for me.
+home: Back! Tell me everything.
+back: You vanished! Like our princess did once.
+divchange: New crew? Make it a good one.
+levelup: Level up! Story time is free.
+levelup 65: Level 65! The old crew would laugh.
+classrank: Mastered a class. Took me ages.
+yourlevel 50: Level 50! Hero stuff now.
+ingame sunset: Sunset. Reminds me of a sea on a giant.
+memory light: First sight of that great plain. Chills.
+memory light: Still hum the tune from that big plain.
+memory light night: The marsh glowed at night. Like stars.
+memory light: Big lad: 'My time!' Every single fight.
+memory light: Our Nopon hero had eleven kids. ELEVEN.
+memory personal: Our swordsman had one good arm. Still won.
+memory deep 1: We climbed a giant. All the way up.
+memory light: The princess's city floated. Floated!
+memory personal: Her people had wings on their heads.
+memory light: Our medic healed you by shooting you.
+memory light: A Nopon village up in the trees. Cozy.
+memory light: We camped in a fallen giant's arm.
+memory personal 2: Then the other giant. All metal.
+memory personal: Our crew's friendship chart was huge.
+memory light: Wait. You have Nopon here too?
+memory light: Why are Nopon everywhere? Who allowed it?
+memory light: Same Nopon? Different Nopon? Same hat.
+idle: Asked a Nopon here about home. Shrugged.
+idle: Every Nopon says "meh." Every one.
+idle: Wrote a song about our crew. Badly.
+idle: I'd follow that crew anywhere. Still.
+
+[lines nico-arden]
+join new: Nico. Explorer. Got a map? Nice.
+join new: Welcome! Seen any titans? No? Shame.
+join familiar: You again! Adventure buddy.
+join familiar: Back! Good. I need a lookout.
+join friend: Friend! Let me tell you about my crew.
+join friend: There you are. Let us go explore.
+join old: Old friend. Best crew since the old one.
+join old: You'd fit right in back home.
+stage familiar: You're steady. Like a titan's back.
+stage old: You're crew now. Don't argue.
+tasks: New tasks. Like old bounties. Fun.
+target: Nice! Clean as a cloud.
+target: Down! The crew would cheer.
+target: Got it!
+helped: Good team-up. Very partner-like.
+all5: Five! Party time. Not a pun.
+all5: All five! Somebody strike a pose.
+follow: Following me? Adventure follows me.
+friend: Friends! Want a partner? I mean crew.
+friend: Crew! Welcome aboard.
+night: No clouds here at night. Odd.
+night: Miss the glow of the old world.
+morning: Morning. Back home the sea was clouds.
+low: Stick close. Every hero starts small.
+high: Strong! Our prince would be jealous.
+visit: Exploring? That's my line.
+home: Welcome back, explorer.
+back: You vanished! Sank in the clouds?
+divchange: New division? New adventure.
+levelup: Level up! Crew would throw a feast.
+levelup 70: Level 70! Titan-sized.
+classrank: Mastered a class. Strike a pose!
+yourlevel 40: Level 40! You could ride a titan now.
+ingame sunset: Sunset. Like the clouds at dusk.
+memory light: Grass plains on a giant's back. Gorgeous.
+memory light: That green plain's tune? Still in my head.
+memory light: We cracked crystals all night. No luck.
+memory light: A merchant city run by Nopon. Of course.
+memory light night: A jungle inside a giant. Glowing at night.
+memory light: The snowy kingdom. Our prince's home.
+memory light: Our prince's eye was 'sealed.' Sure.
+memory light: His full title took a minute to say.
+memory light: Our Nopon genius built a robot girl.
+memory light: She got three upgrades. Each one cuter.
+memory personal: Our healer hid what she was. We knew.
+memory personal 1: Our leader's partner was two people.
+memory personal 2: One was fire. The other was light.
+memory personal: Her partner set things alight. Elegantly.
+memory deep 3: We sailed to the tree at the world's top.
+memory deep 4: Paradise was real. Sort of.
+memory light: Wait. Nopon here too? Small universe.
+idle: A Nopon here makes gadgets too. Uncanny.
+idle: Posed like our prince. Nobody clapped.
+idle: I still owe our healer an apology.
+idle: Some crews are forever.
+
+[lines arlo-venn]
+join new: Arlo. Pleased to meet you. Truly.
+join new: Welcome. Every new face is a gift.
+join familiar: You came back. That matters to me.
+join familiar: Good to see you again.
+join friend: Friend. I hoped you would come.
+join friend: There you are. Sit a while.
+join old: Old friend. Every day with you counts.
+join old: Still here. Still grateful.
+stage familiar: I'm glad you keep coming back.
+stage old: You're part of my story now.
+tasks: New tasks. Let us do them together.
+target: Done. Rest easy.
+target: Well fought.
+target: Gently does it. Down.
+helped: Thank you. Truly.
+all5: All five. A good day to be alive.
+all5: Five. I will remember today.
+follow: You follow me? I am honoured.
+friend: Friends. That word means a lot to me.
+friend: Friends. Let us live long ones.
+night: Night. I hum an old tune when it is late.
+night: The stars feel close tonight.
+morning: Another morning. Never waste one.
+low: Take your time. Life is not a race.
+high: You've come far. Be proud.
+visit: Go well. Come back safe.
+home: Welcome home.
+back: You are back. I worried a little.
+back: You returned. Thank you.
+divchange: A new path. I hope it is kind to you.
+levelup: Level up. Another step forward.
+levelup 70: Level 70. Never thought I would.
+classrank: Mastered a class. Quietly proud.
+yourlevel 50: Level 50. You grew up so fast.
+ingame sunset: The sun sets. Someone plays a tune.
+memory light 5: A boy played the flute for the fallen.
+memory light night 6: Their light rose like lanterns.
+memory light: Flame clocks. We fought to keep them lit.
+memory light: We counted terms, not birthdays.
+memory light: Homecoming was the best end we knew.
+memory personal: He played one for my squad once.
+memory personal 1: A girl from the other side played too.
+memory deep 2: Their two flutes, together. I wept.
+memory deep: She had months left. He fought anyway.
+memory deep 3: First time I saw an old person? I cried.
+memory deep 4: Then I saw a baby. Cried again.
+memory personal: Masked ones ruled us. Always smiling.
+memory deep: He chose tomorrow over a frozen forever.
+memory light: His tune still plays in my head.
+memory light: I learned three notes of it. Badly.
+memory light: I still look up when I hear a flute.
+idle: Hummed the old tune today. Felt right.
+idle: Every life deserves a send-off.
+idle: Live a long one. Promise me.
+idle: I carve a notch for every good day.
+
+[lines kaito-rowe]
+join new: Kaito. Soldier. Former. Hi.
+join new: New face. Welcome to the line.
+join familiar: You again. Good. I like regulars.
+join familiar: Back? Glad. Watch my left.
+join friend: Friend. Fall in, we have work.
+join friend: Good, you. Let us go.
+join old: Old friend. Like the crew again.
+join old: Back to back, like always.
+stage familiar: You're dependable. Soldiers notice.
+stage old: You'd have made the crew. Both sides.
+tasks: Orders. Let us split them.
+tasks: New tasks. Easier than a war.
+target: Down. Next.
+target: Clean.
+target: That one fought well. So did we.
+helped: Thanks. You fight like family.
+all5: Five. Nobody had to fall. Good.
+all5: All five. Better than any war.
+follow: Following me? I march fast.
+friend: Friends. Across any line.
+friend: Friends. Both sides of me agree.
+night: Night watch. Old habit.
+night: Ten years, they told us. I am past it.
+morning: Morning. Every one is a bonus now.
+low: Stay in formation. Live long.
+high: You're strong. Use it to protect.
+visit: Visiting the other side? Be kind.
+home: Back at your post. Good.
+back: You came back. Not everyone does.
+divchange: Switching sides? I did too. Worth it.
+levelup: Level up. Every day past ten counts.
+levelup 65: Level 65. Never meant to see this.
+classrank: Class mastered. Like old drills.
+yourlevel 50: Level 50. You would outrank me now.
+ingame sunset: Sunset. We used to count them.
+memory light: Six of us. Three from each side.
+memory personal: Two of us could merge into a giant.
+memory personal: Our big lad and tiny girl, merged. Ha.
+memory light: She was small. Her hammer was not.
+memory light: Our healer's tongue? Sharper than swords.
+memory light: Our tactician's paper birds. Deadly.
+memory light: The Nopon kid fixed things. For a fee.
+memory light: His partner cooked. Best food in the war.
+memory personal: Camp nights. Cooking, laughing. Best.
+memory light day: That gray sky. That field tune. Still.
+memory deep: We found a city where people grew old.
+memory deep: Learned to live past ten. Hardest lesson.
+memory personal: Masks everywhere. Behind them, people.
+memory personal: Our leaders played flutes. Both of them.
+memory light: I'm past ten now. Every day's a gift.
+memory light: Nopon here too? They really get around.
+idle: I count my days. Happily.
+idle: Mira is quiet. I like quiet now.
+idle: Never thought I would retire. Ha.
+idle: Both sides of me love this place.
+
+[exchange mila-brandt-ivo-brandt-1]
+with: mila-brandt ivo-brandt
+mila-brandt: Ivo, you missed. Again.
+ivo-brandt: Mila, I let you win.
+
+[exchange mila-brandt-ivo-brandt-2]
+with: mila-brandt ivo-brandt
+mila-brandt: Still two levels ahead, brother.
+ivo-brandt: Two levels. Temporary.
+
+[exchange novabyte-novabit-3]
+with: novabyte novabit
+novabyte: Bit, you are muted again.
+novabit: Unmuted. Hi.
+
+[exchange novabyte-novabit-4]
+with: novabyte novabit
+novabyte: Bit, stop looting my kills.
+novabit: Your kills? Shared loot, Byte.
+
+[exchange ada-ferro-lou-ferro-5]
+with: ada-ferro lou-ferro
+ada-ferro: Lou, the probe is NORTH.
+lou-ferro: The probe is south, dear.
+
+[exchange ada-ferro-lou-ferro-6]
+with: ada-ferro lou-ferro
+ada-ferro: Thirty years and he still gets lost.
+lou-ferro: I was never lost. I was exploring.
+
+[exchange benji-kowal-oskar-vant-7]
+with: benji-kowal oskar-vant
+benji-kowal: Oskar, I hit it first!
+oskar-vant: You hit a rock, kid.
+
+[exchange benji-kowal-oskar-vant-8]
+with: benji-kowal oskar-vant
+benji-kowal: Oskar, look! New armor!
+oskar-vant: It's on backwards. Proud of you.
+
+[exchange gunnar-holt-vex-calloway-9]
+with: gunnar-holt vex-calloway
+gunnar-holt: Scoreboard says I win, Vex.
+vex-calloway: Your scoreboard is wrong.
+
+[exchange big-ruth-rook-10]
+with: big-ruth rook
+big-ruth: ROOK! Say hello, sweetheart!
+rook: ...Hello.
+
+[exchange old-fitz-oskar-vant-11]
+with: old-fitz oskar-vant
+old-fitz: Oskar! Still drinking that sludge?
+oskar-vant: Fitz. Thought you retired.
+
+[exchange chad-rexford-vex-calloway-12]
+with: chad-rexford vex-calloway
+chad-rexford: I could take Vex. Easy.
+vex-calloway: Who?
+
+[exchange mara-quill-nell-fairfax-13]
+with: mara-quill nell-fairfax
+mara-quill: Nell, did you eat today?
+nell-fairfax: Three spare snacks. Just in case.
+
+[exchange teodor-kask-wren-halloway-14]
+with: teodor-kask wren-halloway
+teodor-kask: Technically, that was inefficient.
+wren-halloway: Technically, it was AWESOME.
+
+[exchange mags-okoro-rusty-pete-15]
+with: mags-okoro rusty-pete
+mags-okoro: Pete, that's MY scrap pile.
+rusty-pete: Vintage, Mags. Not scrap.
+
+[exchange mags-okoro-rusty-pete-16]
+with: mags-okoro rusty-pete
+mags-okoro: Pete, you still owe me that bolt.
+rusty-pete: Rule seven, Mags. I owe you a bolt.
+
+[exchange tilly-brennan-nico-arden-17]
+with: tilly-brennan nico-arden
+tilly-brennan: Wait, you had Nopon too?
+nico-arden: Everyone has Nopon. It is a rule.
+
+[exchange nico-arden-mags-okoro-18]
+with: nico-arden mags-okoro
+nico-arden: Mags, same island? Small universe.
+mags-okoro: Rule two. Explorers help salvagers.
+
+[exchange kaito-rowe-arlo-venn-19]
+with: kaito-rowe arlo-venn
+kaito-rowe: Arlo, you still hum that tune?
+arlo-venn: Every night. It keeps them close.
+
+[exchange rhys-calder-tilly-brennan-20]
+with: rhys-calder tilly-brennan
+rhys-calder: Tilly, did I tell you about the lad?
+tilly-brennan: Forty times. Tell it again.
+
+[exchange kaito-rowe-nico-arden-21]
+with: kaito-rowe nico-arden
+kaito-rowe: Your Nopon fixed things too?
+nico-arden: Built a whole robot girl. Yours?
+
+[exchange tilly-brennan-big-meh-22]
+with: tilly-brennan big-meh
+tilly-brennan: Big Meh, are you a real Nopon?
+big-meh: Meh! Very real. Do not check.
+
+[exchange rhys-calder-tilly-brennan-23]
+with: rhys-calder tilly-brennan
+rhys-calder: Tilly, tell them about the big lad.
+tilly-brennan: Which time? He shouted every time.
+
+[exchange rhys-calder-tilly-brennan-24]
+with: rhys-calder tilly-brennan
+rhys-calder: You and your stories, Tilly. Go on, then.
+tilly-brennan: Only if you stop interrupting, Rhys.
+
+[exchange mags-okoro-nico-arden-25]
+with: mags-okoro nico-arden
+mags-okoro: Nico, remember the kid's grandad?
+nico-arden: Hard to forget a grandad you can ride.
+
+[exchange mags-okoro-nico-arden-26]
+with: mags-okoro nico-arden
+mags-okoro: Rule four, Nico. Open the crate.
+nico-arden: It's just a crate till then. I know.
+
+[exchange arlo-venn-kaito-rowe-27]
+with: arlo-venn kaito-rowe
+arlo-venn: Kaito, did you hear the flute back then?
+kaito-rowe: Every soldier did. Both sides.
+
+[exchange arlo-venn-kaito-rowe-28]
+with: arlo-venn kaito-rowe
+arlo-venn: Past ten years, both of us.
+kaito-rowe: Every day's a bonus, Arlo.
+
+[exchange rhys-calder-mags-okoro-29]
+with: rhys-calder mags-okoro
+rhys-calder: Mags, your kid saw the future too?
+mags-okoro: No. But he never gave up on it.
+
+[exchange rhys-calder-arlo-venn-30]
+with: rhys-calder arlo-venn
+rhys-calder: Arlo, the lad I knew fought fate too.
+arlo-venn: Then they would have been friends.
+
+[exchange rhys-calder-nico-arden-31]
+with: rhys-calder nico-arden
+rhys-calder: Nico, did your crew have visions?
+nico-arden: We had a prince who thought he did.
+
+[exchange rhys-calder-kaito-rowe-32]
+with: rhys-calder kaito-rowe
+rhys-calder: Two giants back home. You had two sides?
+kaito-rowe: Two sides, two flutes. Fair trade.
+
+[exchange tilly-brennan-mags-okoro-33]
+with: tilly-brennan mags-okoro
+tilly-brennan: Mags, any of your rules about Nopon?
+mags-okoro: No. But there should be.
+
+[exchange tilly-brennan-arlo-venn-34]
+with: tilly-brennan arlo-venn
+tilly-brennan: Arlo, play us something?
+arlo-venn: Three notes. That's all I know.
+
+[exchange tilly-brennan-kaito-rowe-35]
+with: tilly-brennan kaito-rowe
+tilly-brennan: Kaito, your crew had a Nopon kid?
+kaito-rowe: A genius. Yours had eleven kids?
+
+[exchange mags-okoro-arlo-venn-36]
+with: mags-okoro arlo-venn
+mags-okoro: Arlo, that tune sounds like home.
+arlo-venn: Then it is doing its job.
+
+[exchange mags-okoro-kaito-rowe-37]
+with: mags-okoro kaito-rowe
+mags-okoro: Kaito, rule seven: pay your debts.
+kaito-rowe: Paid in full. Ten years, then some.
+
+[exchange nico-arden-arlo-venn-38]
+with: nico-arden arlo-venn
+nico-arden: Arlo, a sea of clouds would suit you.
+arlo-venn: Calm and endless. I would like that.
+
+[thread cavern-lost]
+open toby-finch: How do I get out of Stonelattice Cavern?
+reply oskar-vant: Same way you got in. Slowly.
+reply mara-quill: Follow the light, hon. You've got this.
+reply vex-calloway: You don't. You live there now.
+reply any: Open your map. The exits are marked.
+
+[thread skell-when]
+open yuki-arai: When do we get Skells? Asking for me.
+reply pip-okafor: Soon! Then you'll never walk again.
+reply oskar-vant: When you've earned one. Not before.
+reply chad-rexford: Got mine first try. Easy.
+reply benji-kowal: Still waiting too. Solidarity.
+reply any: Keep doing story missions. It comes.
+
+[thread affinity]
+open benji-kowal: What does the Affinity Chart even do?
+reply hana-seo: Shows who likes who. Gossip, basically.
+reply teodor-kask: It tracks relationships. Read it.
+reply any: Opens up missions. Worth filling in.
+
+[thread level-80]
+open toby-finch: Why is everything out here level 80?
+reply sable: Because you went where you shouldn't.
+reply oskar-vant: Red names mean go home. Remember it.
+reply big-ruth: Ha! Welcome to Mira, kid!
+reply any: Stay on the roads till you're bigger.
+
+[thread healer-tips]
+open yuki-arai: How do I heal people better? Tips?
+reply mara-quill: Stay close, watch the HP bars, smile!
+reply ama-boateng: Call it out before you heal. Helps us.
+reply any: Soul voices. Learn them. Trust me.
+
+[thread best-division]
+open any: Honest question. Which division is best?
+reply juno-akerele: Pathfinders. Obviously.
+reply tomasz-rieu: Interceptors keep you alive. Just saying.
+reply brick: Prospector. Brick biased.
+reply vex-calloway: Whichever one I'm in.
+reply ines-okonkwo: Curators! We have the best stuff.
+
+[thread solo-tasks]
+open gunnar-holt: Third squad task in a row I did alone.
+reply ama-boateng: Not alone! We just... arrived late.
+reply kazu-ibe: Hm.
+reply tomasz-rieu: And we appreciate it. Truly.
+reply chad-rexford: Skill issue.
+reply any: I got two of those. Counts, right?
+
+[thread augment-sold]
+open nell-fairfax: Sold my best augment by accident. Again.
+reply lio-marchetti: Send me your build. I'll fix it.
+reply mara-quill: Oh no! Are you okay though?
+reply dex-montoya: I may have one. Slightly used.
+reply any: Happens to everyone. Mostly everyone.
+
+[thread prices]
+open dex-montoya: Prices in NLA are criminal. Criminal!
+reply hana-seo: Says the guy selling mystery boxes.
+reply ines-okonkwo: I just sell what I find. Works fine.
+reply teodor-kask: Supply and demand, Dex.
+reply any: You could just... not buy stuff.
+
+[thread skell-stairs]
+open any: Who keeps parking Skells on the stairs?
+reply pip-okafor: ...Not me. Probably not me.
+reply wren-halloway: Guilty. Great jump-off spot though.
+reply ama-boateng: Everyone, please park in the hangar.
+reply oskar-vant: Earth's gone. Bad parking survived.
+
+[thread fell-again]
+open any: Fell off a cliff. Again. Mira hates me.
+reply wren-halloway: Mira loves you. That's how it shows.
+reply mara-quill: Are you hurt? Sit still, I'm coming.
+reply oskar-vant: Look down before you walk. Every time.
+reply any: Same. Three times today.
+
+[thread violet-sky]
+open saoirse-lane: Did anyone else see the sky turn violet?
+reply teodor-kask: Light scattering. Nothing mystical.
+reply mara-quill: I did! So pretty!
+reply kazu-ibe: Yes.
+reply any: Missed it. Was looking at my map.
+
+[thread kings-falls]
+open wren-halloway: Who wants to jump off Kings Falls with me?
+reply juno-akerele: Done it. By accident. Don't.
+reply mara-quill: Please don't. I'm out of bandages.
+reply big-ruth: COUNT ME IN!
+reply oskar-vant: No.
+
+[thread carry]
+open chad-rexford: Anyone need a carry? I'm basically 60.
+reply vex-calloway: You're 34, Chad.
+reply benji-kowal: Yes please!
+reply seraphine-ode: Darling, no.
+reply any: I'm good. Thanks though?
+
+[thread fog]
+open rook: The fog in Noctilum is watching.
+reply teodor-kask: Fog doesn't watch. It condenses.
+reply toby-finch: ...Wait, is it?
+reply kazu-ibe: It is.
+reply any: Cool. Cool cool cool.
+
+[thread party]
+open hana-seo: Who's coming to the BLADE party tonight?
+reply mara-quill: Me! I'll bring snacks.
+reply sable: Pass.
+reply tomasz-rieu: I'm bringing my famous puns.
+reply any: Party? Nobody tells me anything.
+
+[thread asleep]
+when: night
+open moth: Why's everyone asleep? Mira is right here.
+reply oskar-vant: Go to bed. That's an order.
+reply sable: Night hunts are better. Agreed.
+reply any: Some of us have work tomorrow, Moth.
+
+[thread fast-travel]
+open toby-finch: Is there a faster way than walking?
+reply juno-akerele: Fast travel to any landmark on your map!
+reply wren-halloway: Jumping off things. Fastest way down.
+reply oskar-vant: Walk it once. Then fast travel.
+reply any: Map, pick a landmark, done.
+
+[thread probes]
+open yuki-arai: What do the data probes actually do?
+reply juno-akerele: Map the area! And they earn money.
+reply brick: Mining probe make miranium. Brick love.
+reply dex-montoya: Probes are an investment. Ask me how.
+reply any: Money, miranium, fast travel. Plant them.
+
+[thread divisions-what]
+open toby-finch: What do divisions even do?
+reply ama-boateng: Each has a job. Find the one you like.
+reply hana-seo: Mediators help people. Best one.
+reply vex-calloway: Interceptors win. Others watch.
+reply any: Your division's tasks earn you rewards.
+
+[thread overdrive]
+open toby-finch: What's Overdrive? Everyone yells about it.
+reply sable: Your arts, faster. Hit hard, then harder.
+reply mara-quill: Heals faster too! Love it.
+reply any: Save 3000 TP, then go wild.
+
+[thread soul-voice]
+open yuki-arai: Why does my party keep shouting at me?
+reply ama-boateng: Soul voices! Answer them, they heal.
+reply kazu-ibe: Listen. Then act.
+reply any: That's soul voice. Answer it with arts.
+
+[thread salvage]
+open benji-kowal: What's a salvage point for?
+reply oskar-vant: Wreckage from the ship. Reclaim it.
+reply wren-halloway: Shiny boxes from the sea! Free stuff.
+reply any: Tickets in, loot out. Try one.
+
+[thread credits]
+open yuki-arai: How do people have so many credits?
+reply dex-montoya: Business. Ask me about my business.
+reply juno-akerele: Probes! Plant them everywhere.
+reply teodor-kask: Probe combos. Learn them.
+reply any: Sell what you don't use.
+
+[thread beginner-weapon]
+open any: Which weapon should a beginner use?
+reply lio-marchetti: Whatever you'll upgrade. Then upgrade it.
+reply sable: Something big.
+reply mara-quill: One that keeps you far from danger!
+reply any: The one you have fun with. Really.
+
+[thread huge-thing]
+open toby-finch: There's a huge thing near the lake. Help?
+reply sable: Name? Level? I'm on my way.
+reply oskar-vant: Walk away. Slowly.
+reply big-ruth: HOW huge? Asking for fun.
+reply any: Don't poke it. That's my advice.
+
+[thread rain]
+open saoirse-lane: Rain on the plains. Everything shines.
+reply sable: Rain brings out the big ones. Careful.
+reply toby-finch: Wait, the weather matters?
+reply teodor-kask: Weather changes what's out there. Yes.
+reply any: I just get soggy.
+
+[thread night-things]
+when: night
+open moth: Things come out at night you never see.
+reply sable: Night hunts. Best hunts.
+reply toby-finch: ...That's terrifying.
+reply rook: Some of them see you first.
+
+[thread first-skell]
+open benji-kowal: Got my Skell license!! LET'S GO
+reply oskar-vant: Proud of you, kid. Don't crash it.
+reply pip-okafor: Welcome to the best day of your life!
+reply tomasz-rieu: Watch the fuel gauge. Trust me.
+reply any: Congrats! Now go fly into a mountain.
+
+[thread skell-wrecked]
+open pip-okafor: Wrecked my Skell. Insurance, save me.
+reply lio-marchetti: How? Never mind. Send me the frame.
+reply oskar-vant: Insurance runs out. Drive like it.
+reply chad-rexford: Never wrecked mine. Just saying.
+reply any: Moment of silence for the Skell.
+
+[thread noctilum-maze]
+open any: Noctilum is a maze. Who designed this?
+reply juno-akerele: It's beautiful! Follow the river.
+reply rook: Nobody. That's the point.
+reply ines-okonkwo: More places to find things!
+reply any: Climb a big root. Look around.
+
+[thread miranium-full]
+open brick: Miranium full. Brick sad.
+reply dex-montoya: I'll take it off your hands. Cheap.
+reply lio-marchetti: Spend it on research. Upgrade stuff.
+reply tomasz-rieu: Brick, buddy. Spend some.
+reply any: Plant more storage probes.
+
+[thread last-item]
+open ines-okonkwo: One item left in my collection. ONE.
+reply teodor-kask: Which one? I likely know where.
+reply lena-strand: I finished mine yesterday.
+reply mara-quill: You'll find it! I believe in you.
+reply any: It's always the last one. Always.
+
+[thread too-easy]
+open chad-rexford: These squad tasks are too easy for me.
+reply vex-calloway: Then why is your count zero, Chad?
+reply gunnar-holt: Then do more of them. I'm counting.
+reply any: Great, you can do mine.
+
+[thread counter-skip]
+open any: Did the squad task counter just skip?
+reply gunnar-holt: No. I've been counting. It's right.
+reply teodor-kask: Counters update in batches. It's fine.
+reply any: Mine does that too.
+
+[thread bitten]
+open lio-marchetti: Something in Noctilum bit me. Twice.
+reply mara-quill: Let me see. Hold still.
+reply ines-okonkwo: What did it look like? I need one.
+reply any: Probably deserved it.
+
+[thread snacks]
+open big-ruth: Who ate my snacks in the barracks?!
+reply benji-kowal: ...They were just sitting there.
+reply tomasz-rieu: I can neither confirm nor deny.
+reply rook: Snacks vanish. Like people.
+reply any: Wasn't me. Check the Nopon.
+
+[thread tyrant-hunt]
+open any: Anyone up for a tyrant hunt?
+reply sable: Always. Point me at it.
+reply kazu-ibe: I'll come.
+reply mara-quill: I'll bring the bandages.
+reply nell-fairfax: Is it a big one? How big?
+reply seraphine-ode: Harriers have already started, darling.
+
+[thread best-food]
+open hana-seo: Best food in NLA? Go.
+reply big-ruth: Anything with a lot of it!
+reply dex-montoya: My stall. Opening any day now.
+reply tomasz-rieu: My kitchen. Bad puns included.
+reply any: Commercial District. Follow your nose.
+
+[thread fashion]
+open duchess: Fashion first, darling. Stats second.
+reply lio-marchetti: Stats first. Always stats first.
+reply big-meh: Agreed. Mask stays on.
+reply any: Fashion slots exist for a reason.
+
+[thread highest-point]
+open wren-halloway: Highest point on Mira? For science.
+reply juno-akerele: Somewhere in Cauldros. Don't.
+reply mara-quill: For science means for injury.
+reply oskar-vant: No. Same answer as last time.
+
+[thread just-vibing]
+open any: Long day. Anyone else just vibing?
+reply saoirse-lane: Vibing is an art. I approve.
+reply hana-seo: Always. Come sit with us.
+reply kazu-ibe: Resting. Good.
+reply any: Same. Just watching the sky.
+
+[thread nopon-hats]
+open any: Why is there a Nopon selling hats here?
+reply ines-okonkwo: Nopon sell everything. I love them.
+reply dex-montoya: Competition. I don't love them.
+reply rook: Ask what's under the hat.
+reply any: Nopon everywhere. Just accept it.
+
+[thread ahead]
+open gunnar-holt: Our division is ahead this week. Barely.
+reply vex-calloway: Barely. Remember that word.
+reply ama-boateng: Great job, everyone! Keep it up!
+reply any: Ahead? We have a scoreboard?
+
+[thread five-moons]
+open saoirse-lane: Five moons tonight. I counted twice.
+reply teodor-kask: Told you. Five.
+reply toby-finch: Wait, five? I only saw two.
+reply any: Pretty. Weird, but pretty.
+
+[thread sunset-spot]
+open any: Best sunset spot on Mira? Go.
+reply oskar-vant: Headwater Summit. Don't tell anyone.
+reply saoirse-lane: Unicorn Rock. I wrote a poem there.
+reply juno-akerele: Every spot! But the falls, mostly.
+reply any: From the roof of the barracks.

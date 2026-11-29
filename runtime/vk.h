@@ -365,6 +365,17 @@ uint32_t vk_texture_slots_gen(void);
 // its storage address is created, dropped, released or taken back into use. Unlocked; read it before the lookup it
 // guards (a lookup may create an entry). 0 when the slot was never registered: nothing is kept under 0.
 uint64_t vk_texture_slot_token(int id);
+// The nth live 2D texture of w x h, any format (simulated online's notices find the game's face sheets and division
+// logo strip this way, vk_portrait.c). The image stays the cache's: use it in the frame that found it, or keep a view
+// only while it is the same image.
+int vk_texture_find_size(unsigned w, unsigned h, int nth, VkImage *img, VkFormat *fmt, uint64_t *addr);
+// Simulated online's notice portraits (vk_portrait.c), present thread: the uv rect (u0 v0 u1 v1) of BLADE who's
+// portrait in our sheet, 1 once built (asks for it: built at the next vk_portrait_record); the sheet's view.
+int vk_portrait_cell(int who, float uv[4]);
+VkImageView vk_portrait_view(void);
+VkImageView vk_logo_view(void);   // our copy of the game's division logo strip, once it was loaded (else NULL)
+void vk_portrait_record(VkCommandBuffer cb);   // gfx_present.c, before the overlay's render pass
+void vk_portrait_release(void);
 void vk_sampler_dlss_bias(float bias);              // texture LOD bias added for DLSS upscaling (material samplers)
 // Forced anisotropic filtering: the max anisotropy of a mipmapped, linearly minified sampler, 0 for the game's own.
 // The slots' cached samplers are looked up again, so the next draws use the new level.

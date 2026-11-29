@@ -56,6 +56,10 @@ uint8_t *bdat_merge(const BdatInput *base, const BdatInput *mods, int n, size_t 
 // count of tables whose rebuilt bytes differ from the file's own, or -1 when data isn't a file it reads.
 int bdat_rewrite_check(const uint8_t *data, size_t size);
 
+// The game's own copy of RomFS file key from its archive, unpacked (malloc'd, size in *n); NULL with the reason in
+// why. mount: the RomFS mount. For runtime/sim_text.c.
+uint8_t *bdat_game_copy(const char *mount, const char *key, size_t *n, char *why, size_t cap);
+
 // One enabled mod's files for a data table: its full copy (host path, or NULL) and its bdat-toolset JSON tables.
 typedef struct {
     const char *id;

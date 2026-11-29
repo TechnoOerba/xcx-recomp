@@ -321,6 +321,161 @@ uint64_t perf_last_frame(uint64_t *interval_ns, uint64_t *pace_ns);   // perf.c:
 void rt_crowd_init(void);                                  // after rt_patches_init: XCX_CROWD_DISTANCE (crowd.c)
 void rt_crowd_update(void);                                // at every present: applies a changed crowd distance
 int rt_crowd_available(void);                              // the crowd patch set exists (the 2.0.0 update)
+void sim_online_init(void);                                // sim_online.c: before hostfn_seal
+int rt_world_loaded(void);   // romfs_mods.c: 1 in the world after the title screen; 0 at the title and before either
+int sim_online_joined(void);                                // sim_online.c: the player is in a squad
+int sim_online_available(void);                             // this build has the sim_online patch set (2.0.0)
+int sim_online_active(void);                                // the set is on (the Simulated online switch)
+int sim_living(void);                                       // sim_online.c: Online world is Living Mira (not Classic)
+// Who owns each Online option (sim_online.c): the Online row's mode fills
+// a table of owners; the game's own code, us (the simulation), or an external add-on such as co-op.
+enum { ONLINE_OFF, ONLINE_SIMULATED, ONLINE_COOP, ONLINE_HYBRID };
+enum { OWN_GAME, OWN_SIM, OWN_EXT };
+enum { OPT_CONNECT, OPT_QUICK, OPT_FRIENDS, OPT_CREATE, OPT_PASSCODE, OPT_MEMBERS, OPT_SOCIAL, OPT_FEED, OPT_TASKS,
+       OPT_NEMESIS, OPT_SCOUT, OPT_COUNT };
+int online_mode(void);                                      // the mode in effect this run (ONLINE_*)
+int online_owner(int opt);                                  // OWN_* of an OPT_* option
+int sim_owns(int opt);                                      // we answer that option this run
+int online_coop_available(void);                            // a co-op add-on is present (none in this build yet)
+enum { SESSION_NONE, SESSION_SIM, SESSION_EXT };
+int online_session(void);                                   // who holds the squad session now (SESSION_*)
+void online_ext_session(int on);                            // an external owner's session began (1) or ended (0)
+int sim_online_connected(void);                              // sim_online.c: logged in (Connect to Server) or in a squad
+void sim_online_poll(void);                                 // every controller read: the switch, leaving
+// Global Nemesis (sim_nemesis.c)
+void squad_local_pay_tickets(Cpu *c, unsigned n, const char *why);   // squad_local.c: Material Tickets, the game's own call
+void sim_nemesis_init(void);                                // at start: the squad screen's Nemesis patches follow the owner
+void sim_nemesis_poll(Cpu *c);                              // every controller read: the schedule, the pool, the game's holder
+int sim_nemesis_status(int *rp_left_pct, int *attempts);   // sim_nemesis.c: up, its RP left (%), your attempts left
+int sim_nemesis_up(int64_t t);                               // a Nemesis is up (not fallen) at t
+void sim_nemesis_attempt(uint64_t amount);                  // the player finished an attempt that took this much RP off
+uint64_t sim_nemesis_rank_value(int id);                    // Rankings' Nemesis board: a BLADE's RP over all events (-1: yours); 0 when not ours
+double sim_roster_crowd(int64_t t, int setting);            // sim_roster.c: the expected squad size at t (setting -1: current)
+int sim_roster_activity(void);                              // sim_roster.c: Squad activity now (0 quiet, 1 steady, 2 lively)
+int sim_notice(Cpu *c, unsigned msg, const char *name);         // sim_online.c: a top-left notice of the game's
+int sim_notice_from(Cpu *c, unsigned msg, const char *name, int who);   // ... with BLADE who's portrait (-1: none)
+void sim_notice_test(Cpu *c);                               // test knob XCX_SIM_NOTICE
+void sim_notice_queue(unsigned msg, const char *name);      // the feed: post this notice when its turn comes
+void sim_notice_queue_from(unsigned msg, const char *name, int who);   // ... about BLADE who of the pool (its portrait)
+void sim_notice_queue_num(unsigned msg, uint64_t num);      // ... with the notice's number (Global Nemesis: attempts left)
+void sim_notice_pump(Cpu *c);                               // every controller read: the next notice, if due
+int sim_portrait(int who, int *frame, float c1[4], float c2[4]);   // sim_online.c: BLADE who's notice portrait
+                                                              // (atlas cell, two colors); 0 until made (asks for it)
+void sim_roster_feed(void);                                 // sim_roster.c: squad mates joining, leaving, achievements
+int sim_roster_online_now(void);                            // sim_roster.c: squad mates online at this moment
+int sim_roster_squad(const char **names, int *divs, int *ids, int cap);   // sim_roster.c: the squad now
+void sim_roster_look_key(int id, uint64_t *key, int *sex_hint);
+int sim_roster_member(int id, const char **name, int *div);   // sim_roster.c: a BLADE of the pool by index
+void sim_roster_follows(const int *ids, int n);             // sim_roster.c: the followed BLADEs now (follow-backs)
+int sim_roster_is_friend(int id);                           // sim_roster.c: followed and followed back
+int sim_roster_is_followed(int id);                         // sim_roster.c: in the save's follow list (at the last look)
+int sim_roster_partner(int id);                             // sim_roster.c: a duo standout's partner (pool slot), or -1
+void sim_chat_poll(void);                                   // sim_chat.c: the squad chat, every controller read
+void sim_chat_notice(unsigned msg);                         // sim_chat.c: a notice of the game's was queued
+int sim_roster_is_online(int id);                           // sim_roster.c: online now (in your squad or another)
+void sim_roster_set_mode(int friends, int host);            // sim_roster.c: 0 your division, 1 a friend's (host), 2 private
+const char *sim_roster_private_create(int fresh);           // sim_roster.c: your private squad's passcode (new if fresh)
+int sim_roster_private_matches(const char *code);           // sim_roster.c: code is your private squad's passcode
+void sim_roster_blade_passcode(int id, char out[8]);        // sim_roster.c: a BLADE's private squad passcode
+int sim_roster_passcode_owner(const char *code);
+int sim_roster_host(void);
+void sim_roster_division_passcode(int d, char out[8]);     // sim_roster.c: division d's squad passcode
+int sim_roster_code_division(const char *code);             // sim_roster.c: the division with this passcode, or -1
+double sim_div_points_of(int d);                             // sim_div.c: your points in division d (0..7)
+int sim_roster_own_division(void);                          // sim_roster.c: your division (0..7), -1 none
+int sim_roster_squad_division(void);                        // sim_roster.c: the division whose squad you are in
+int sim_roster_mode(void);                                  // sim_roster.c: 0 division, 1 friend's, 2 private, 3 visit
+double sim_roster_days(void);                               // sim_roster.c: days since the roster was made (levels grow)
+// A standout's look and gear (sim_roster.c sim_roster_standout; Living Mira only): level, class row, gear (0 usual,
+// 1 starter, 2 endgame), body type, hair color (sim_looks natural list, 255 any), beard, scar, freckles, height
+// (percent; -1 / -2 the face's least / most; 0 the generator's), face (1-7 of their body type's creator faces, 0 the
+// generator's), hairstyle (1-based in that face's styles, 0 the generator's), creator preset (1-28, 0 none: then face
+// and the rest go on top of it), outfit pieces by name or "#<armor row>" (NULL: usual gear), arts level (1-5, 0:
+// the generator's), skill level (0: the generator's), up to five skills (BTL_SkillClass rows; none: the generator
+// picks) and soul voice style (sim_build.c S_CLUTCH..S_BALANCED, 0: the generator's).
+typedef struct {
+    uint8_t lv, cls, gear, female, hair, beard, scar, freckle, face, style, preset;
+    int16_t height;
+    const char *piece[5];
+    uint8_t art_lv, skill_lv, skill[5], soul;
+} SimStandoutLook;
+int sim_roster_standout(int id, SimStandoutLook *out);     // sim_roster.c: the standout in pool slot id, or -1
+int sim_roster_standout_female(int k);                       // sim_roster.c: a standout has a female body
+int sim_roster_standouts(void);                             // sim_roster.c: how many standouts there are
+const char *sim_roster_standout_key(int id);                // sim_roster.c: the key of the standout in pool slot id, or NULL
+const char *sim_roster_standout_piece(int k, int j);        // sim_roster.c: a standout's outfit piece by name, or NULL
+void sim_look_style(uint8_t *avatar, const SimStandoutLook *s);   // sim_looks.c: a standout's look on the avatar
+int sim_look_lineup(uint8_t *avatar, int row);              // sim_looks.c: test knob XCX_SIM_FACES (a face lineup)
+int sim_look_preset(uint8_t *avatar, int n);                // sim_looks.c: creator preset n on the avatar
+const char *sim_roster_division_name(int d);                // sim_roster.c: a division's name
+void sim_roster_squad_passcode(char out[8]);                // sim_roster.c: the passcode of the squad you are in
+#define SIM_NOTICE_PASSCODE 46                              // the feed's "your squad's passcode" notice (our title)
+#define SIM_NOTICE_RECRUIT 45                               // the feed's recruiting notice: a BLADE-style one, our title (sim_text.c)                                  // sim_roster.c: the friend whose squad you are in, or -1            // sim_roster.c: the friend whose passcode this is, or -1
+void sim_build_name_traits(int id, unsigned *lv, int *quote);   // sim_build.c: what a BLADE's name follows
+int sim_build_level(int id);                                // sim_build.c: a BLADE's level           // sim_roster.c: a BLADE's look seed, name hint
+int sim_build_arrived(int id);                              // sim_build.c: 1 once a BLADE is on Mira (latecomers)
+unsigned squad_local_cell(Cpu *c, unsigned table, const char *col, unsigned id);   // squad_local.c: a game table cell
+uint64_t squad_local_cell64(Cpu *c, unsigned table, const char *col, unsigned id); // the same, the whole value
+unsigned sim_table_number(uint32_t hash);                   // sim_looks.c: a table's list number by name hash, or ~0u
+void sim_build_init(Cpu *c);                                // sim_build.c: read class, gear, arts, comment tables (once)
+void sim_build_put(uint8_t *block, uint64_t key, int id);
+int sim_build_ready(void);
+const char *sim_build_class_text(int cls);   // sim_build.c: a class's name by class id (1..16), else ""
+int sim_roster_member_tasks(int id);         // sim_roster.c: counts BLADE id added to squad tasks this run
+const char *sim_build_class_name(int id);   // sim_build.c: a BLADE's class by name once built, else ""
+const char *sim_text_mount(void);                           // sim_text.c: the RomFS mount its text file came from           // sim_build.c: level, class, gear, arts, profile into a record
+void sim_looks_init(Cpu *c);                                // sim_looks.c: read the creator's lists (once, in the world)
+int sim_looks_ready(void);
+void sim_look_put(uint8_t *avatar, uint64_t key, int sex_hint);   // sim_looks.c: a BLADE's look into its avatar block
+int sim_roster_contribute(double dt, uint64_t task, const unsigned left[5], const int kind[5], const unsigned tough[5],
+                          unsigned add[5]);
+int sim_text_wanted(const char *key);                       // sim_text.c: key is the text file our lines go in
+int sim_text_serve(const char *key, const char *mount, const char *base, char *out, size_t cap);
+int rt_squad_available(void);                              // the squad_local patch set exists (squad_local.c)
+// Divisions (sim_div.c): the points ledger, ranks, perks, the weekly ranking.
+enum { SIM_DIV_PLAY, SIM_DIV_TASK, SIM_DIV_SHARE, SIM_DIV_NEMESIS, SIM_DIV_MISSION, SIM_DIV_SCOUT, SIM_DIV_SIM, SIM_DIV_TEST };
+void sim_div_on_input(Cpu *c);                              // sim_div.c: every controller read
+void sim_div_points(int source, int division, double amount, long event);   // other milestones' points (0..7)
+void sim_div_task(int all_five);                            // a squad task target the player counted on cleared / all five
+int sim_div_task_extra(int kind, unsigned tough, int all_five);   // the rank 4 perk: extra tickets, percent
+int sim_div_rank(int d);                                    // division d's rank (1..10)
+int sim_div_perk(int rank_needed);                          // the player's division if it has that rank (Living Mira), or -1
+int sim_div_signature(int d);                               // mastery: percent of division d's rank 10 signature acting now (100/50/0)
+int sim_div_winner(void);                                   // last week's winning division, or -1
+const char *sim_div_name(int d);                            // sim_div.c: "Reclaimers" (0..7)
+int sim_div_place(int d);                                   // division d's place in this week's ranking (1..8)
+int sim_div_icon(int d);                                    // the Player List's division icon for a member of d (1..16)
+void sim_div_support_poll(Cpu *c);                          // sim_div_support.c: Division Support (rank 6)
+void sim_mods_install(void);
+void sim_ranking_fetch(Cpu *c);                             // sim_rank.c: Online > Rankings' fetch (main+0x6b41e0)
+int sim_online_blade_block(uint8_t *block, int id);          // sim_online.c: a pool BLADE's 0x388-byte player block                                // sim_mods.c: the built-in Simulated Online mods, at boot
+void sim_recruit_init(void);                                // sim_recruit.c: Accept and Recruit's host function
+void sim_recruit_poll(Cpu *c);                              // sim_recruit.c: the party back after an attempt
+void sim_recruit_attempt_over(void);                        // sim_recruit.c: the attempt ended (sim_nemesis.c)
+void sim_recruit_forget(void);
+int64_t sim_nemesis_boss_quiet(void);                     // seconds since the boss was last hit, -1: none
+int sim_recruit_fielded(int *ids);                         // the recruits in the party now (up to 3), in party order
+const char *sim_recruit_name(int k);
+void sim_nemesis_helped(int id, uint64_t amount);         // a recruit's part of your attempt: to the crowd and to them
+void sim_scout_poll(Cpu *c);                                // sim_scout.c: the Scout Console
+void sim_scout_init(void);                                  // sim_scout.c: the scout search's host function
+void sim_scout_owner_poll(Cpu *c);                          // sim_scout_owner.c: your avatar scouted by squad BLADEs
+uint64_t sim_scout_owner_times(void);
+int sim_chat_scout_thanks(const char *member, uint32_t credits, const char *item, int count, char *out, int cap);   // sim_chat.c                       // sim_scout_owner.c: how often your avatar was scouted
+// The scout registry (sim_registry.c): frozen avatars the Scout Console lists after the pool's 512 (ids from
+// SIM_REGISTRY_BASE), never in squads or chat.
+enum { SIM_REGISTRY_BASE = 512 };
+int sim_build_class_weapons(int cls, int *near, int *far);   // sim_build.c: a class row's weapon types
+int sim_registry_count(void);
+int sim_registry_find(const char *key);
+int sim_registry_member(int id, const char **name, int *div);
+int sim_registry_key(int id, uint64_t *key, int *sex_hint);
+int sim_registry_look(int id, SimStandoutLook *st);
+int sim_registry_level(int id);
+int sim_registry_reward(int id, uint32_t *rare, int *no_rare);
+void sim_registry_augments(int id, uint8_t *avatar);
+void sim_build_kit(uint8_t *avatar, int kit, int tier, uint64_t key);   // sim_registry.c: an augment kit on an avatar
+int sim_scout_registry_hint(const char *role, char *out, int cap);      // the chat engine's {registry.<role>}
 void frame_step_init(void);                                // after rt_patches_init: the real-time step's first value
 int frame_step_realtime(void);                             // the real-time step is on: presents ignore the interval
 int frame_rate_paced(void);                                // XCX: the game runs at the frame limit (frame_rate.c)

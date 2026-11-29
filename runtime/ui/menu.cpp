@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <string>
 
 #include "imgui.h"
 #include "imgui_internal.h"   // SetFocusID, NavCursorVisible
@@ -38,6 +39,10 @@ extern "C" {
 #include "perfmon.h"
 #include "platform/platform.h"
 #include "romfs_mods.h"
+#include "sim_cast.h"
+#include "sim_div_card.h"
+#include "sim_cards.h"
+void gfx_fit_rect(int cw, int ch, int dw, int dh, int out[4]);
 #include "swkbd.h"
 #include "sysinfo.h"
 #include "bug_report.h"
@@ -48,6 +53,9 @@ void rt_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void vk_queue_lock(void);
 void vk_queue_unlock(void);
 void res_sizes(unsigned out[2], unsigned scene[2]);
+extern "C" int vk_portrait_cell(int who, float uv[4]);   // vk_portrait.c: simulated online's notice portraits
+extern "C" VkImageView vk_portrait_view(void);
+extern "C" VkImageView vk_logo_view(void);
 double frame_step_limit_hz(void);
 const char *vk_dlss_mode(void);   // vk_dlss.c: "DLAA", "Quality", ... as DLSS last ran; NULL while off
 int vk_dlss_wanted(void);
@@ -59,6 +67,10 @@ int rt_grass_available(void);
 int rt_objlod_available(void);
 int rt_objlod_status(float *now_m, float *max_m, float *busy_ms, float *budget_ms);
 int rt_crowd_available(void);
+int rt_squad_available(void);
+int sim_online_available(void);   // sim_online.c
+int sim_online_active(void);      // sim_online.c: the set is on this run
+int online_coop_available(void);  // sim_online.c: a co-op add-on is present (Co-op and Hybrid)
 }
 
 // Roboto Medium (Apache-2.0, ui/fonts/LICENSE-Roboto.txt) with Latin and Cyrillic glyphs.
@@ -206,6 +218,10 @@ static int g_ctx_ok;              // context made
 static std::atomic<int> g_failed; // set-up failed for good (the menu stays closed)
 static int g_failed_flag() { return g_failed.load(std::memory_order_relaxed); }
 static int g_vk_ok;               // back end initialised for g_vk_fmt
+static VkDevice g_vk_device;       // the device of that back end (the squad cards' textures)
+// the squad cards' textures (sim_cards_draw): the game's logo strip and our portrait sheet as ImGui textures
+static ImTextureID g_logo_tex, g_portrait_tex;
+static VkSampler g_card_samp;
 static VkFormat g_vk_fmt;
 static float g_font_scale;        // the scale of the uploaded font atlas; 0 when none is uploaded
 static float g_style_scale;       // the scale the style was last sized for
@@ -253,6 +269,10 @@ static void make_context(void) {
 
 static void vk_down(void) {
     if (!g_vk_ok) return;
+    // the squad cards' sampler (their descriptor sets go with the back end's pool)
+    if (g_card_samp) vkDestroySampler(g_vk_device, g_card_samp, NULL);
+    g_card_samp = VK_NULL_HANDLE;
+    g_logo_tex = g_portrait_tex = 0;
     ImGui_ImplVulkan_Shutdown();
     g_vk_ok = 0;
     g_font_scale = 0;
@@ -271,9 +291,10 @@ static int vk_up(const MenuTarget *t) {
     ii.Instance = t->instance;
     ii.PhysicalDevice = t->phys;
     ii.Device = t->device;
+    g_vk_device = t->device;
     ii.QueueFamily = t->queue_family;
     ii.Queue = t->queue;
-    ii.DescriptorPoolSize = 16;
+    ii.DescriptorPoolSize = 16;   // the font, the squad cards' logo strip and portrait sheet
     ii.MinImageCount = 2;
     ii.ImageCount = 4;   // vertex buffers rotate per recorded frame: more than gfx_present.c's 2 frames in flight
     ii.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
@@ -743,6 +764,8 @@ static void row_dawn_dusk(void) {
     opt_choice_list("XCX_DARK_NIGHTS", UI_MENU_DARK_NIGHTS, dn_values, dn_names, 3, UI_MENU_DARK_NIGHTS_DESC);
 }
 
+static void sim_packs_row(bool off, UiTextId unused);   // below: the Content packs row
+
 // Depth of field during play (vk_bokeh.c): off, then from the faintest step to the strongest.
 static void row_bokeh() {
     static const char *values[] = {"off", "horizon", "vista", "portrait"};
@@ -816,7 +839,70 @@ static void tab_game(float scale) {
     opt_group(UI_MENU_DAY_NIGHT_GROUP);   // the in-game clock and its light: Day length, Dawn and dusk, Night darkness
     row_day_length();
     row_dawn_dusk();
+    if (sim_online_available()) {   // sim_online.c: the 2.0.0 update's online play with no server
+        opt_group(UI_MENU_SIM_ONLINE_GROUP);
+        // Online mode: Off / Simulated / Co-op / Hybrid, all four always listed. Without a
+        // co-op add-on, Co-op and Hybrid say "Coming soon" under the value and run as Simulated (sim_online.c
+        // online_owners_init). An ini from before the row has only sim_online: the row shows what it means.
+        static const char *const mode_values[] = {"off", "simulated", "coop", "hybrid"};
+        const char *mode_names[] = {menu_text(UI_MENU_ONLINE_OFF), menu_text(UI_MENU_ONLINE_SIMULATED),
+                                    menu_text(UI_MENU_ONLINE_COOP), menu_text(UI_MENU_ONLINE_HYBRID)};
+        int mode_cur = -1;
+        const char *mode_set = cfg_get("XCX_ONLINE_MODE");
+        if (!mode_set || !*mode_set) mode_cur = cfg_bool("XCX_SIM_ONLINE") ? 1 : 0;
+        for (int i = 0; mode_cur < 0 && i < 4; i++)
+            if (!strcmp(mode_set, mode_values[i])) mode_cur = i;
+        if (mode_cur < 0) mode_cur = 1;   // an unknown value runs as Simulated
+        const char *soon = mode_cur >= 2 && !online_coop_available() ? menu_text(UI_MENU_ONLINE_SOON) : nullptr;
+        opt_choice_list("XCX_ONLINE_MODE", UI_MENU_SIM_ONLINE, mode_values, mode_names, 4, UI_MENU_SIM_ONLINE_DESC,
+                        mode_cur, soon);
+        // The simulated online rows below follow the mode chosen in the row above (grayed, not hidden): Off has no
+        // online play and Co-op has real players only, so neither uses them. Read again after the row's change this frame.
+        mode_set = cfg_get("XCX_ONLINE_MODE");
+        if (mode_set && *mode_set)
+            for (int i = 0; i < 4; i++)
+                if (!strcmp(mode_set, mode_values[i])) mode_cur = i;
+        UiTextId sim_unused = mode_cur == 0 ? UI_MENU_SIM_ACTIVITY_OFF : UI_MENU_SIM_COOP_NOTE;
+        bool sim_rows_off = mode_cur == 0 || mode_cur == 2;
+        static const char *const act_values[] = {"quiet", "steady", "lively"};
+        const char *act_names[] = {menu_text(UI_MENU_SIM_ACTIVITY_QUIET), menu_text(UI_MENU_SIM_ACTIVITY_STEADY),
+                                   menu_text(UI_MENU_SIM_ACTIVITY_LIVELY)};
+        if (sim_rows_off) opt_disable_next(sim_unused);
+        opt_choice_list("XCX_SIM_ACTIVITY", UI_MENU_SIM_ACTIVITY, act_values, act_names, 3, UI_MENU_SIM_ACTIVITY_DESC);
+        static const char *const world_values[] = {"classic", "living"};   // sim_online.c sim_living
+        const char *world_names[] = {menu_text(UI_MENU_SIM_WORLD_CLASSIC), menu_text(UI_MENU_SIM_WORLD_LIVING)};
+        if (sim_rows_off) opt_disable_next(sim_unused);
+        opt_choice_list("XCX_SIM_WORLD", UI_MENU_SIM_WORLD, world_values, world_names, 2, UI_MENU_SIM_WORLD_DESC);
+        sim_packs_row(sim_rows_off, sim_unused);
+    }
     opt_end();
+}
+
+// Content packs (docs/sim-online/packs.md): how many are on, and in the description each listed pack's result: on with
+// what it changed (and the chat's count of its lines once a squad has read them), or skipped and why. Packs are read
+// at start; the Mods tab switches them. Before the cast has loaded (Classic, or no squad yet) it says so.
+static void sim_packs_row(bool off, UiTextId unused) {
+    static char desc[1400], value[48];
+    int n = sim_cast_pack_results(), on = 0;
+    size_t o = (size_t)snprintf(desc, sizeof desc, "%s", menu_text(UI_MENU_SIM_PACKS_DESC));
+    if (n < 0) snprintf(value, sizeof value, "%s", menu_text(UI_MENU_SIM_PACKS_UNREAD));
+    for (int i = 0; i < n && o < sizeof desc - 1; i++) {
+        const SimPackResult *r = sim_cast_pack_result(i);
+        int lines = 0, threads = 0;
+        on += r->on;
+        if (!r->on) o += (size_t)snprintf(desc + o, sizeof desc - o, menu_text(UI_MENU_SIM_PACK_SKIPPED), r->id, r->why);
+        else {
+            o += (size_t)snprintf(desc + o, sizeof desc - o, menu_text(UI_MENU_SIM_PACK_ON), r->id, r->added, r->changed, r->removed);
+            if (o < sizeof desc - 1 && sim_chat_pack_lines(r->id, &lines, &threads))
+                o += (size_t)snprintf(desc + o, sizeof desc - o, menu_text(UI_MENU_SIM_PACK_LINES), lines, threads);
+            if (o < sizeof desc - 1 && r->problems)
+                o += (size_t)snprintf(desc + o, sizeof desc - o, menu_text(UI_MENU_SIM_PACK_PROBLEMS), r->problems);
+        }
+    }
+    if (n == 0) snprintf(value, sizeof value, "%s", menu_text(UI_MENU_SIM_PACKS_NONE));
+    if (n > 0) snprintf(value, sizeof value, menu_text(UI_MENU_SIM_PACKS_ON), on, n);
+    if (off) opt_disable_next(unused);
+    opt_info("##sim_packs", UI_MENU_SIM_PACKS, value, desc);
 }
 
 // Sound: the volume and the voices' language.
@@ -2054,7 +2140,472 @@ static void perf_full_draw(const MenuTarget *t, float scale) {
     ImGui::End();
 }
 
+// Simulated online's division card (sim_div_card.h): over the right panel of the game's Change Division screen while it is open, the highlighted division's rank
+// (a ring in the division's color), points and the gauge to the next rank, Division Support's level, this week's
+// place and the perk ladder (unlocked, next, later). The game's own panel header (its icon and the division's name)
+// stays; the card covers the panel's body and runs on to the right, in the game's panel colors. Positions are
+// fractions of the game's picture (16:9, gfx_fit_rect), measured on the screen at 2560x1440.
+static void card_points(char *out, size_t cap, double v) {   // 9600 -> "9,600"
+    char d[32];
+    snprintf(d, sizeof d, "%.0f", v);
+    int n = (int)strlen(d), k = 0;
+    char g[48];
+    for (int i = 0; i < n && k < 46; i++) {
+        g[k++] = d[i];
+        if ((n - 1 - i) % 3 == 0 && i < n - 1 && d[i] != '-') g[k++] = ',';
+    }
+    g[k] = 0;
+    snprintf(out, cap, "%s", g);
+}
+
+static void division_card_draw(const MenuTarget *t) {
+    SimDivCard d;
+    if (g_open.load(std::memory_order_relaxed) || !sim_div_card_now(&d)) return;
+    int r[4];
+    gfx_fit_rect(16, 9, (int)t->width, (int)t->height, r);
+    float X = (float)r[0], Y = (float)r[1], W = (float)r[2], H = (float)r[3];
+    auto P = [&](float fx, float fy) { return ImVec2(X + fx * W, Y + fy * H); };
+    static const ImU32 tint[8] = {IM_COL32(142, 224, 74, 255), IM_COL32(255, 75, 92, 255), IM_COL32(54, 201, 255, 255),
+        IM_COL32(255, 178, 58, 255), IM_COL32(95, 224, 138, 255), IM_COL32(122, 140, 255, 255),
+        IM_COL32(255, 122, 58, 255), IM_COL32(214, 92, 255, 255)};
+    const ImU32 head = IM_COL32(78, 92, 122, 240), body = IM_COL32(9, 13, 28, 255), line = IM_COL32(38, 50, 79, 255),
+        text = IM_COL32(232, 237, 246, 255), dim = IM_COL32(154, 166, 189, 255), cyan = IM_COL32(41, 224, 240, 255),
+        cyan_dim = IM_COL32(19, 125, 138, 255), gold = IM_COL32(243, 194, 90, 255), track = IM_COL32(27, 38, 68, 255);
+    ImU32 col = tint[d.division & 7];
+    ImDrawList *dl = ImGui::GetForegroundDrawList();
+    ImFont *f = ImGui::GetFont();
+    const float x0 = 0.3925f, x1 = 0.862f, hy0 = 0.216f, hy1 = 0.2555f, y0 = 0.2555f, pad = 0.022f;
+    char b[200];
+    // the header's run on to the right of the game's own header: this week's place (ranks off: the strip below shows
+    // the place, the header how long the week has left)
+    auto nth = [](int n) { return n == 1 ? "st" : n == 2 ? "nd" : n == 3 ? "rd" : "th"; };
+    dl->AddRectFilled(P(0.6635f, hy0), P(x1, hy1), head);
+    if (d.ranks_on) snprintf(b, sizeof b, "This week: %d%s of 8", d.week_place, nth(d.week_place));
+    else snprintf(b, sizeof b, d.week_days_left == 1 ? "Week ends today" : "Week ends in %d days", d.week_days_left);
+    float fs = 0.0215f * H;
+    ImVec2 ts = f->CalcTextSizeA(fs, FLT_MAX, 0, b);
+    dl->AddText(f, fs, ImVec2(X + x1 * W - pad * H - ts.x, Y + (hy0 + hy1) * 0.5f * H - ts.y * 0.5f), text, b);
+    // the body covers the game's panel down to its bottom bar (y 0.6375..0.642), which runs on to the right too. With
+    // the ranks off only the strip to the right of the game's panel is ours: its description stays, the points beside.
+    const float yb = 0.6375f, ladder_y = 0.19f, ladder_h = 0.14f, xs = d.ranks_on ? x0 : 0.6635f;
+    dl->AddRectFilled(P(xs, y0), P(x1, yb), body);
+    dl->AddRectFilled(P(xs, yb), P(x1, 0.6425f), IM_COL32(70, 82, 110, 255));
+    if (!d.ranks_on) {   // the weekly race: the place, the gap to the place above, your share of the total
+        float sx = X + xs * W + pad * H, sy = Y + (y0 + 0.02f) * H, sr = X + x1 * W - pad * H;
+        char n1[48], n2[48];
+        snprintf(b, sizeof b, "%d%s", d.week_place, nth(d.week_place));
+        float big = 0.058f * H;
+        dl->AddText(f, big, ImVec2(sx, sy), d.week_place <= 3 ? gold : text, b);
+        ImVec2 bs = f->CalcTextSizeA(big, FLT_MAX, 0, b);
+        dl->AddText(f, 0.022f * H, ImVec2(sx + bs.x + 0.012f * H, sy + bs.y - 0.032f * H), dim, "this week");
+        float ly = sy + bs.y + 0.012f * H;
+        if (d.week_place == 1) snprintf(b, sizeof b, "Leading the week");
+        else {
+            card_points(n1, sizeof n1, d.week_above - d.week_total);
+            snprintf(b, sizeof b, "%s behind %d%s", n1, d.week_place - 1, nth(d.week_place - 1));
+        }
+        dl->AddText(f, 0.022f * H, ImVec2(sx, ly), text, b);
+        // the division's total and the player's part of it, as a bar
+        float by = ly + 0.04f * H, frac = d.week_total > 0 ? (float)(d.week_mine / d.week_total) : 0;
+        frac = frac < 0 ? 0 : frac > 1 ? 1 : frac;
+        dl->AddRectFilled(ImVec2(sx, by), ImVec2(sr, by + 0.011f * H), track);
+        if (frac > 0) dl->AddRectFilled(ImVec2(sx, by), ImVec2(sx + (sr - sx) * (frac < 0.01f ? 0.01f : frac), by + 0.011f * H), col);
+        card_points(n1, sizeof n1, d.week_mine), card_points(n2, sizeof n2, d.week_total);
+        snprintf(b, sizeof b, "You: %s of %s", n1, n2);
+        dl->AddText(f, 0.02f * H, ImVec2(sx, by + 0.02f * H), dim, b);
+        float ny = by + 0.06f * H;
+        if (d.last_winner) dl->AddText(f, 0.02f * H, ImVec2(sx, ny), gold, "Last week's winner: +10% points"), ny += 0.032f * H;
+        if (d.current) dl->AddText(f, 0.02f * H, ImVec2(sx, ny), cyan, "Your division");
+        dl->AddText(f, 0.018f * H, ImVec2(sx, Y + (yb - 0.07f) * H), dim, "Ranks: Simulated Online,", NULL);
+        dl->AddText(f, 0.018f * H, ImVec2(sx, Y + (yb - 0.045f) * H), dim, "Division ranks (Mods tab)", NULL);
+        return;
+    }
+    float top = Y + (y0 + 0.02f) * H, left = X + x0 * W + pad * H, stats_x = left;
+    float pct = d.to > d.from ? (float)((d.points - d.from) / (d.to - d.from)) : 1.0f;
+    pct = pct < 0 ? 0 : pct > 1 ? 1 : pct;
+    if (d.ranks_on) {   // the rank ring
+        float rad = 0.058f * H, th = 0.008f * H;
+        ImVec2 c(left + rad + th, top + rad + th);
+        dl->AddCircle(c, rad, track, 64, th);
+        if (pct > 0.003f) {
+            dl->PathArcTo(c, rad, -IM_PI * 0.5f, -IM_PI * 0.5f + 2 * IM_PI * pct, 64);
+            dl->PathStroke(col, 0, th);
+        }
+        const char *rk = "Rank";
+        ImVec2 s1 = f->CalcTextSizeA(0.019f * H, FLT_MAX, 0, rk);
+        dl->AddText(f, 0.019f * H, ImVec2(c.x - s1.x * 0.5f, c.y - 0.047f * H), dim, rk);
+        char n[8];
+        snprintf(n, sizeof n, d.rank >= 10 ? "MAX" : "%d", d.rank);
+        float nfs = (d.rank >= 10 ? 0.042f : 0.058f) * H;
+        ImVec2 s2 = f->CalcTextSizeA(nfs, FLT_MAX, 0, n);
+        dl->AddText(f, nfs, ImVec2(c.x - s2.x * 0.5f, c.y - s2.y * 0.5f + 0.008f * H), text, n);
+        stats_x = c.x + rad + th + 0.03f * H;
+    }
+    // points, the gauge and what's next
+    char pts[48];
+    card_points(pts, sizeof pts, d.points);
+    float pfs = 0.045f * H;
+    dl->AddText(f, pfs, ImVec2(stats_x, top + 0.006f * H), text, pts);
+    ImVec2 ps = f->CalcTextSizeA(pfs, FLT_MAX, 0, pts);
+    dl->AddText(f, 0.022f * H, ImVec2(stats_x + ps.x + 0.012f * H, top + 0.006f * H + ps.y - 0.03f * H), dim,
+                d.ranks_on ? "points" : "division points");
+    float bar_y = top + 0.068f * H, bar_r = X + x1 * W - pad * H;
+    if (d.ranks_on) {
+        dl->AddRectFilled(ImVec2(stats_x, bar_y), ImVec2(bar_r, bar_y + 0.011f * H), track);
+        dl->AddRectFilledMultiColor(ImVec2(stats_x, bar_y), ImVec2(stats_x + (bar_r - stats_x) * pct, bar_y + 0.011f * H),
+                                    cyan_dim, cyan, cyan, cyan_dim);
+        char togo[48];
+        card_points(togo, sizeof togo, d.to - d.points);
+        if (d.rank < 10) snprintf(b, sizeof b, "%s to Rank %d", togo, d.rank + 1);
+        else snprintf(b, sizeof b, "Mastered: its signature stays with you (half strength elsewhere)");
+        if (d.support_level)
+            snprintf(b + strlen(b), sizeof b - strlen(b), "      Division Support Lv %d", d.support_level);
+    } else {
+        snprintf(b, sizeof b, "Ranks are off (Simulated Online: Division ranks, in the Mods tab)");
+    }
+    dl->AddText(f, 0.022f * H, ImVec2(stats_x, bar_y + 0.022f * H), dim, b);
+    if (d.current) dl->AddText(f, 0.02f * H, ImVec2(stats_x, top + 0.122f * H), cyan, "Your division");
+    if (d.masteries) {
+        snprintf(b, sizeof b, d.masteries == 1 ? "1 division mastered" : "%d divisions mastered", d.masteries);
+        ImVec2 ms = f->CalcTextSizeA(0.02f * H, FLT_MAX, 0, b);
+        dl->AddText(f, 0.02f * H, ImVec2(X + x1 * W - pad * H - ms.x, top + 0.122f * H), gold, b);
+    }
+    if (!d.ranks_on) return;
+    // the perk ladder: ranks 2, 4, 6, 8, 10
+    float ly = Y + (y0 + ladder_y) * H, lx = left, gap = 0.012f * H, lw = (X + x1 * W - pad * H - lx - 4 * gap) / 5;
+    for (int k = 0; k < 5; k++) {
+        // a perk not built yet is "coming" whatever the rank: dashed-dim box, never shown as unlocked
+        int rr = (k + 1) * 2, live = d.perk_live[k], got = live && d.rank >= rr, next = live && !got && d.rank >= rr - 2;
+        ImVec2 a(lx + k * (lw + gap), ly), z(a.x + lw, ly + ladder_h * H);
+        if (got) dl->AddRectFilled(a, z, IM_COL32(19, 125, 138, 60));
+        dl->AddRect(a, z, got ? cyan_dim : next ? gold : line, 0, 0, 0.0025f * H);
+        snprintf(b, sizeof b, !live ? "Rank %d  coming" : got ? (rr == 10 ? "Rank %d  mastery" : "Rank %d  unlocked")
+                                     : next ? "Rank %d  next" : "Rank %d", rr);
+        float tp = 0.008f * H;
+        dl->AddText(f, 0.018f * H, ImVec2(a.x + tp, a.y + tp), got ? cyan : next ? gold : dim, b);
+        dl->AddText(f, 0.0195f * H, ImVec2(a.x + tp, a.y + tp + 0.027f * H), got || next ? text : dim, d.perks[k], NULL,
+                    lw - 2 * tp);
+        if (!live) dl->AddText(f, 0.016f * H, ImVec2(a.x + tp, z.y - tp - 0.02f * H), dim, "not in this build yet");
+    }
+}
+
+// The division moments over play (sim_div_card.h): the rank-up banner (mid-screen, about 4 seconds, no input)
+// and the weekly results (the eight places, yours, your prize; 12 seconds). Both fade in and out, in the card's
+// colors, and never take input.
+static void division_moment_draw(const MenuTarget *t) {
+    SimDivMoment m;
+    float s;
+    if (g_open.load(std::memory_order_relaxed) || !sim_div_moment_now(&m, &s)) return;
+    int r[4];
+    gfx_fit_rect(16, 9, (int)t->width, (int)t->height, r);
+    float X = (float)r[0], Y = (float)r[1], W = (float)r[2], H = (float)r[3];
+    float len = (float)m.length_ms / 1000.0f, a = s < 0.25f ? s / 0.25f : s > len - 0.4f ? (len - s) / 0.4f : 1.0f;
+    a = a < 0 ? 0 : a > 1 ? 1 : a;
+    auto A = [&](int r_, int g_, int b_, int al) { return IM_COL32(r_, g_, b_, (int)(al * a)); };
+    static const int tint[8][3] = {{142, 224, 74}, {255, 75, 92}, {54, 201, 255}, {255, 178, 58}, {95, 224, 138},
+                                   {122, 140, 255}, {255, 122, 58}, {214, 92, 255}};
+    ImDrawList *dl = ImGui::GetForegroundDrawList();
+    ImFont *f = ImGui::GetFont();
+    char b[160];
+    auto centered = [&](float size, float cy, ImU32 col, const char *txt) {
+        ImVec2 ts = f->CalcTextSizeA(size, FLT_MAX, 0, txt);
+        dl->AddText(f, size, ImVec2(X + W * 0.5f - ts.x * 0.5f, cy), col, txt);
+    };
+    if (m.kind == SIM_MOMENT_RANKUP) {
+        const int *c = tint[m.division & 7];
+        float rise = (1.0f - a) * 0.02f * H;   // slides up a little as it fades in
+        float y0 = Y + 0.30f * H + rise, y1 = y0 + (m.rank >= 10 ? 0.27f : 0.2f) * H, x0 = X + 0.31f * W, x1 = X + 0.69f * W;
+        dl->AddRectFilledMultiColor(ImVec2(x0, y0), ImVec2(x1, y1), A(9, 13, 28, 0), A(9, 13, 28, 225), A(9, 13, 28, 225),
+                                    A(9, 13, 28, 0));
+        dl->AddLine(ImVec2(x0, y0), ImVec2(x1, y0), A(c[0], c[1], c[2], 200), 0.003f * H);
+        dl->AddLine(ImVec2(x0, y1), ImVec2(x1, y1), A(c[0], c[1], c[2], 200), 0.003f * H);
+        // the ring fills once as the banner shows, the new rank inside
+        float rad = 0.055f * H, th = 0.008f * H, fill = s / 0.9f > 1 ? 1 : s / 0.9f;
+        ImVec2 cc(X + 0.5f * W - 0.13f * H, y0 + 0.1f * H);
+        dl->AddCircle(cc, rad, A(27, 38, 68, 255), 64, th);
+        dl->PathArcTo(cc, rad, -IM_PI * 0.5f, -IM_PI * 0.5f + 2 * IM_PI * fill, 64);
+        dl->PathStroke(A(c[0], c[1], c[2], 255), 0, th);
+        snprintf(b, sizeof b, m.rank >= 10 ? "MAX" : "%d", m.rank);
+        float nfs = (m.rank >= 10 ? 0.04f : 0.056f) * H;
+        ImVec2 ns = f->CalcTextSizeA(nfs, FLT_MAX, 0, b);
+        dl->AddText(f, nfs, ImVec2(cc.x - ns.x * 0.5f, cc.y - ns.y * 0.5f), A(232, 237, 246, 255), b);
+        float tx = cc.x + rad + th + 0.03f * H, ty = y0 + 0.035f * H;
+        snprintf(b, sizeof b, m.rank >= 10 ? "MASTERED" : "RANK %d", m.rank);
+        dl->AddText(f, 0.05f * H, ImVec2(tx, ty), A(c[0], c[1], c[2], 255), b);
+        dl->AddText(f, 0.024f * H, ImVec2(tx, ty + 0.058f * H), A(232, 237, 246, 255), sim_div_name(m.division));
+        float ly = ty + 0.092f * H;
+        if (m.perk) {   // wrapped to the box (a long perk with "coming" runs two lines)
+            snprintf(b, sizeof b, m.perk_live ? "Unlocked: %s" : "%s (coming in a later build)", m.perk);
+            float wrap = x1 - tx - 0.02f * H;
+            ImVec2 ps = f->CalcTextSizeA(0.02f * H, FLT_MAX, wrap, b);
+            dl->AddText(f, 0.02f * H, ImVec2(tx, ly), m.perk_live ? A(41, 224, 240, 255) : A(154, 166, 189, 255), b, NULL, wrap);
+            ly += ps.y + 0.008f * H;
+        }
+        if (m.rank >= 10) {
+            dl->AddText(f, 0.018f * H, ImVec2(tx, ly), A(154, 166, 189, 255), "Its signature stays with you in every division");
+            ly += 0.028f * H;
+        }
+        if (m.gift) {
+            snprintf(b, sizeof b, "+%u Material Tickets", m.gift);
+            dl->AddText(f, 0.02f * H, ImVec2(tx, ly), A(243, 194, 90, 255), b);
+            ly += 0.03f * H;
+        }
+        if (m.next[0]) dl->AddText(f, 0.02f * H, ImVec2(tx, ly), A(232, 237, 246, 255), m.next);
+        return;
+    }
+    // the weekly results
+    float x0 = X + 0.335f * W, x1 = X + 0.665f * W, y0 = Y + 0.14f * H, row = 0.042f * H, y1 = y0 + 0.13f * H + 8 * row + 0.1f * H;
+    dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), A(9, 13, 28, 235));
+    dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y0 + 0.055f * H), A(78, 92, 122, 240));
+    centered(0.028f * H, y0 + 0.012f * H, A(232, 237, 246, 255), "Weekly Ranking: last week's results");
+    float pad = 0.02f * H, ry = y0 + 0.075f * H;
+    for (int i = 0; i < 8; i++) {
+        int d = m.order[i] & 7, mine = d == m.me;
+        const int *c = tint[d];
+        if (mine) dl->AddRectFilled(ImVec2(x0 + pad * 0.5f, ry - 0.004f * H), ImVec2(x1 - pad * 0.5f, ry + row - 0.006f * H),
+                                    A(c[0], c[1], c[2], 45));
+        dl->AddRectFilled(ImVec2(x0 + pad, ry + 0.006f * H), ImVec2(x0 + pad + 0.006f * H, ry + row - 0.014f * H),
+                          A(c[0], c[1], c[2], 255));
+        static const char *const nth[8] = {"1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th"};
+        ImU32 tc = i < 3 ? A(243, 194, 90, 255) : A(232, 237, 246, 255);
+        dl->AddText(f, 0.024f * H, ImVec2(x0 + pad + 0.02f * H, ry), tc, nth[i]);
+        dl->AddText(f, 0.024f * H, ImVec2(x0 + pad + 0.085f * H, ry), mine ? A(41, 224, 240, 255) : A(232, 237, 246, 255),
+                    sim_div_name(d));
+        card_points(b, sizeof b, m.totals[i]);
+        ImVec2 ts = f->CalcTextSizeA(0.022f * H, FLT_MAX, 0, b);
+        dl->AddText(f, 0.022f * H, ImVec2(x1 - pad - ts.x, ry + 0.002f * H), A(154, 166, 189, 255), b);
+        ry += row;
+    }
+    ry += 0.015f * H;
+    if (m.me >= 0 && m.place) {
+        char pts[48];
+        card_points(pts, sizeof pts, m.mine);
+        snprintf(b, sizeof b, "Your share: %s points", pts);
+        dl->AddText(f, 0.022f * H, ImVec2(x0 + pad, ry), A(232, 237, 246, 255), b);
+        if (m.tickets) {
+            char cr[48];
+            card_points(cr, sizeof cr, m.credits);
+            snprintf(b, sizeof b, "Prize: %u Material Tickets, %s credits", m.tickets, cr);
+            dl->AddText(f, 0.022f * H, ImVec2(x0 + pad, ry + 0.034f * H), A(243, 194, 90, 255), b);
+        } else {
+            dl->AddText(f, 0.02f * H, ImVec2(x0 + pad, ry + 0.034f * H), A(154, 166, 189, 255),
+                        "Earn points in your division this week for a prize");
+        }
+    }
+    if (m.order[0] >= 0 && m.order[0] < 8) {
+        snprintf(b, sizeof b, "The %s earn 10%% more points this week", sim_div_name(m.order[0]));
+        dl->AddText(f, 0.019f * H, ImVec2(x0 + pad, y1 - 0.035f * H), A(154, 166, 189, 255), b);
+    }
+}
+
+// Simulated online's own notices (sim_cards.h): cards at the left edge of the game's picture, top down. A card is joined to
+// the edge with a slanted right end; a reply sits under the line it answers, indented, with a straight end lined up
+// with the bottom of the slant above. Each shows the speaker's portrait framed in their division's color (vk_portrait.c),
+// their name, a gold star for a friend, the division's logo and name (the game's 720x80 logo strip), a label at top
+// right in the kind's own color, and up to three wrapped lines. Notices about no one in particular show the BLADE
+// emblem (the strip's last logo) in place of a face. Sizes are fractions of the game's 16:9 picture, measured at 1440
+// lines, never smaller than at 800 (Steam Deck). Cards slide in from the edge and back out; older ones fade.
+
+static VkSampler card_sampler() {
+    if (!g_card_samp) {
+        VkSamplerCreateInfo si = {};
+        si.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+        si.magFilter = si.minFilter = VK_FILTER_LINEAR;
+        si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+        si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        si.maxLod = 16;
+        if (vkCreateSampler(g_vk_device, &si, NULL, &g_card_samp) != VK_SUCCESS) g_card_samp = VK_NULL_HANDLE;
+    }
+    return g_card_samp;
+}
+
+// The game's division logo strip (eight logos in the game's division order, then the BLADE emblem, 80 px each), as our
+// own copy (vk_portrait.c vk_logo_view: made the first time the game has it loaded).
+static int logo_tex() {
+    if (g_logo_tex) return 1;
+    VkImageView v = vk_logo_view();
+    if (!v || !card_sampler()) return 0;
+    g_logo_tex = (ImTextureID)(uintptr_t)ImGui_ImplVulkan_AddTexture(card_sampler(), v, VK_IMAGE_LAYOUT_GENERAL);
+    return g_logo_tex != 0;
+}
+
+static int portrait_tex() {
+    if (g_portrait_tex) return 1;
+    VkImageView v = vk_portrait_view();
+    if (!v || !card_sampler()) return 0;
+    g_portrait_tex = (ImTextureID)(uintptr_t)ImGui_ImplVulkan_AddTexture(card_sampler(), v, VK_IMAGE_LAYOUT_GENERAL);
+    return g_portrait_tex != 0;
+}
+
+// up to three lines of t wrapped to width w at size fs (a fourth line's start ends the third with an ellipsis)
+static int card_wrap(ImFont *f, float fs, const char *t, float w, std::string out[3]) {
+    int n = 0;
+    const char *s = t, *e = t + strlen(t);
+    while (s < e && n < 3) {
+        const char *br = f->CalcWordWrapPositionA(fs / f->FontSize, s, e, w);
+        if (br == s) br = s + 1;
+        std::string line(s, br);
+        while (!line.empty() && line.back() == ' ') line.pop_back();
+        s = br;
+        while (s < e && *s == ' ') s++;
+        if (n == 2 && s < e) line += "...";
+        out[n++] = line;
+    }
+    return n;
+}
+
+static void card_star(ImDrawList *dl, ImVec2 c, float r, ImU32 col) {
+    ImVec2 p[10];
+    for (int k = 0; k < 10; k++) {
+        float a = -IM_PI * 0.5f + k * IM_PI / 5, rr = k % 2 ? r * 0.45f : r;
+        p[k] = ImVec2(c.x + rr * cosf(a), c.y + rr * sinf(a));
+    }
+    for (int k = 0; k < 10; k++) dl->AddTriangleFilled(c, p[k], p[(k + 1) % 10], col);
+}
+
+static void sim_cards_draw(const MenuTarget *t) {
+    int scene = sim_cards_scene();
+    sim_cards_hidden(scene ? 2 : g_open.load(std::memory_order_relaxed) ? 1 : 0);
+    static SimCard c[SIM_CARDS_MAX * 2];
+    static float in_t[SIM_CARDS_MAX * 2], out_t[SIM_CARDS_MAX * 2];
+    uint64_t now = plat_now_ms();
+    int n = sim_cards_snapshot(c, in_t, out_t, SIM_CARDS_MAX * 2, now);
+    if (!n) return;
+    int r[4];
+    gfx_fit_rect(16, 9, (int)t->width, (int)t->height, r);
+    float X = (float)r[0], Y = (float)r[1], H = (float)r[3];
+    float s = H / 1440.0f;
+    if (s < 800.0f / 1440.0f) s = 800.0f / 1440.0f;   // never smaller than at 800 lines
+    ImDrawList *dl = ImGui::GetForegroundDrawList();
+    ImFont *f = ImGui::GetFont();
+    static const int tint[8][3] = {{142, 224, 74}, {255, 75, 92}, {54, 201, 255}, {255, 178, 58}, {95, 224, 138},
+                                   {122, 140, 255}, {255, 122, 58}, {214, 92, 255}};
+    static const int kind_col[SIM_CARD_KINDS][3] = {{154, 166, 189}, {120, 214, 140}, {154, 166, 189}, {243, 194, 90},
+        {243, 194, 90}, {243, 194, 90}, {255, 96, 96}, {41, 224, 240}, {154, 166, 189},
+        {255, 222, 64}};   // scouted: a brighter gold than the friend, achievement and task labels
+    static const UiTextId kind_text[SIM_CARD_KINDS] = {UI_CARD_CHAT, UI_CARD_JOINED, UI_CARD_LEFT, UI_CARD_FRIEND,
+        UI_CARD_ACHIEVEMENT, UI_CARD_TASK, UI_CARD_NEMESIS, UI_CARD_DIVISION, UI_CARD_SQUAD, UI_CARD_SCOUTED};
+    int have_logo = logo_tex(), have_portraits = portrait_tex();
+    // draw order: each line, then the replies under it; a reply whose line is gone stands alone
+    int order[SIM_CARDS_MAX * 2], no = 0;
+    for (int i = 0; i < n; i++) {
+        int parent_here = 0;
+        for (int j = 0; j < n; j++) parent_here |= c[i].parent && c[j].id == c[i].parent;
+        if (parent_here) continue;
+        order[no++] = i;
+        for (int j = 0; j < n; j++)
+            if (c[j].parent == c[i].id) order[no++] = j;
+    }
+    // the newest line not a reply: older lines fade
+    uint32_t newest = 0;
+    for (int i = 0; i < n; i++)
+        if (!c[i].parent && out_t[i] == 0) newest = c[i].id;
+    // each card eases toward its place as the ones above it come and go
+    static struct { uint32_t id; float y; } pos[SIM_CARDS_MAX * 2];
+    static int npos;
+    float y = Y + 66 * s;
+    float box_x1 = 0, box_y1 = 0;   // the last line's portrait box: where a reply under it starts
+    float last_w = 0;
+    for (int o = 0; o < no; o++) {
+        const SimCard &k = c[order[o]];
+        int i = order[o];
+        int parent_here = 0;
+        for (int j = 0; j < n; j++) parent_here |= k.parent && c[j].id == k.parent;
+        int reply = parent_here;
+        float w = (reply ? last_w - 40 * s : 900 * s), x0 = reply ? box_x1 - 50 * s : 0;
+        float ps = (reply ? 80 : 96) * s, fn = 32 * s, fd = 21 * s, ft = 28 * s;
+        float px = x0 + 30 * s, tx = px + ps + 24 * s;
+        std::string lines[3];
+        int nl = k.typing ? 0 : card_wrap(f, ft, k.text, w - (tx - x0) - 70 * s, lines);
+        int extra = k.sub[0] ? 1 : 0;
+        float lines_h = 38 * s * (float)((nl > 1 ? nl : 1) + extra);
+        float h = 78 * s + lines_h, hmin = (reply ? 110 : 126) * s;
+        if (h < hmin) h = hmin;
+        // place: ease toward y
+        int pi = -1;
+        for (int q = 0; q < npos; q++)
+            if (pos[q].id == k.id) pi = q;
+        if (pi < 0 && npos < SIM_CARDS_MAX * 2) pi = npos++, pos[pi].id = k.id, pos[pi].y = y;
+        float cy = pi >= 0 ? (pos[pi].y += (y - pos[pi].y) * 0.25f) : y;
+        // slide in from the edge, out the same way, fading as it goes; older lines fade
+        float ein = 1 - (1 - in_t[i]) * (1 - in_t[i]), eout = out_t[i] * out_t[i];
+        float dx = -(1 - ein) * (w + 40 * s) - eout * (w + 40 * s);
+        float a = (1 - out_t[i]) * (k.parent || k.id == newest ? 1.0f : 0.55f);
+        if (reply) {   // a reply keeps its line's fade
+            for (int j = 0; j < n; j++)
+                if (c[j].id == k.parent && c[j].id != newest) a *= 0.55f;
+        }
+        auto A = [&](int rr, int gg, int bb, float al) { return IM_COL32(rr, gg, bb, (int)(al * a)); };
+        float L = X + x0 + dx, T = cy;
+        if (reply) dl->AddRectFilled(ImVec2(L, T), ImVec2(X + w + dx, T + h), A(6, 12, 26, 232));
+        else dl->AddQuadFilled(ImVec2(L, T), ImVec2(X + w + dx, T), ImVec2(X + w - 40 * s + dx, T + h), ImVec2(L, T + h),
+                               A(6, 12, 26, 232));
+        // portrait (or the BLADE emblem), framed in the division's color
+        float PX = X + px + dx, PY = T + (h - ps) * 0.5f;
+        float uv[4];
+        int face = k.who >= 0 && have_portraits && vk_portrait_cell(k.who, uv);
+        const int *dc = k.division >= 0 && k.division < 8 ? tint[k.division] : nullptr;
+        // a member's portrait sits on the game's own opaque near-black backing (sampled from its notice portrait), not on
+        // the see-through panel; a member whose portrait isn't built yet shows the backing alone
+        if (k.who >= 0) dl->AddRectFilled(ImVec2(PX, PY), ImVec2(PX + ps, PY + ps), A(15, 18, 24, 255));
+        if (face) {
+            dl->AddImage(g_portrait_tex, ImVec2(PX, PY), ImVec2(PX + ps, PY + ps), ImVec2(uv[0], uv[1]), ImVec2(uv[2], uv[3]),
+                         A(255, 255, 255, 255));
+        } else if (have_logo) {   // the emblem (or, for division news, the player's own division's logo)
+            int cell = k.own_logo && k.division >= 0 ? k.division : 8;
+            dl->AddImage(g_logo_tex, ImVec2(PX, PY), ImVec2(PX + ps, PY + ps), ImVec2(cell / 9.0f, 0),
+                         ImVec2((cell + 1) / 9.0f, 1), A(255, 255, 255, 255));
+        }
+        if (dc && (face || k.who >= 0))
+            dl->AddRect(ImVec2(PX - 3 * s, PY - 3 * s), ImVec2(PX + ps + 2 * s, PY + ps + 2 * s), A(dc[0], dc[1], dc[2], 255),
+                        0, 0, 3 * s);
+        // name, star, logo, division
+        float TX = X + tx + dx, TY = T + 12 * s;
+        dl->AddText(f, fn, ImVec2(TX, TY), A(240, 244, 250, 255), k.name);
+        float nx = TX + f->CalcTextSizeA(fn, FLT_MAX, 0, k.name).x;
+        if (k.friend_) card_star(dl, ImVec2(nx + 20 * s, TY + 20 * s), 11 * s, A(243, 194, 90, 255)), nx += 34 * s;
+        if (dc && k.who >= 0) {
+            if (have_logo) {
+                dl->AddImage(g_logo_tex, ImVec2(nx + 12 * s, TY + 2 * s), ImVec2(nx + 46 * s, TY + 36 * s),
+                             ImVec2(k.division / 9.0f, 0), ImVec2((k.division + 1) / 9.0f, 1), A(255, 255, 255, 255));
+            } else {   // the logo strip isn't loaded yet: a dot in the division's color
+                dl->AddCircleFilled(ImVec2(nx + 29 * s, TY + 19 * s), 9 * s, A(dc[0], dc[1], dc[2], 255));
+            }
+            dl->AddText(f, fd, ImVec2(nx + 54 * s, TY + 8 * s), A(dc[0], dc[1], dc[2], 255), sim_div_name(k.division));
+        }
+        if (!reply && k.kind >= 0 && k.kind < SIM_CARD_KINDS) {   // the kind, top right (no label on replies)
+            const char *kt = menu_text(kind_text[k.kind]);
+            const int *kc = kind_col[k.kind];
+            float kw = f->CalcTextSizeA(fd, FLT_MAX, 0, kt).x;
+            dl->AddText(f, fd, ImVec2(X + w - 70 * s - kw + dx, TY + 8 * s), A(kc[0], kc[1], kc[2], 255), kt);
+        }
+        float ly = T + 58 * s;
+        if (k.sub[0]) dl->AddText(f, fd, ImVec2(TX, ly), A(154, 166, 189, 255), k.sub), ly += 34 * s;
+        if (k.typing) {   // three dots, lit one after another
+            int lit = (int)(now / 400 % 4);
+            for (int d = 0; d < 3; d++)
+                dl->AddCircleFilled(ImVec2(TX + (7 + 26 * d) * s, ly + 17 * s), 7 * s,
+                                    A(214, 222, 236, d < lit ? 255 : 90));
+        }
+        for (int q = 0; q < nl; q++) dl->AddText(f, ft, ImVec2(TX, ly + 38 * s * q), A(214, 222, 236, 255), lines[q].c_str());
+        if (!reply) last_w = w, box_x1 = px + ps + 2 * s, box_y1 = PY + ps;
+        (void)box_y1;
+        y += h + (o + 1 < no && c[order[o + 1]].parent == k.id ? 6 : 8) * s;
+    }
+    // forget places of cards gone
+    int keep = 0;
+    for (int q = 0; q < npos; q++) {
+        int here = 0;
+        for (int i = 0; i < n; i++) here |= c[i].id == pos[q].id;
+        if (here) pos[keep++] = pos[q];
+    }
+    npos = keep;
+}
+
 static void perf_draw(const MenuTarget *t, float scale) {
+    sim_cards_draw(t);
+    division_card_draw(t);
+    division_moment_draw(t);
     if (g_perf_mode == 2) return perf_full_draw(t, scale);
     float w = (float)t->width;
     if (!g_perf_mode || !g_perf_text[0]) return;

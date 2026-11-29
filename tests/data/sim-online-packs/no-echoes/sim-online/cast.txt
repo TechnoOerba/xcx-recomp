@@ -1,0 +1,6 @@
+# A content pack that removes every echo (visitors from other worlds). Test data; our own writing.
+format: sim-online 1
+pack: no-echoes
+
+[remove]
+kind: echo

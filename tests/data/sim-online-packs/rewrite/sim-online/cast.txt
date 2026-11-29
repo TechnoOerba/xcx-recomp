@@ -1,0 +1,20 @@
+# A content pack that rewrites a built-in standout from blank: a new person in Oskar's slot, who keeps his saved
+# friendship. Test data; our own writing.
+format: sim-online 1
+pack: rewrite
+
+[standout oskar-vant]
+replace: all
+name: Marta Quell
+division: reclaimer
+kind: regular
+level: 70
+class: #11
+schedule: regular
+body: female
+look: hair=2 height=99
+
+[lines oskar-vant]
+replace: all
+join: Marta here. Keep your head down.
+idle: Old Oskar left me his post. And his coffee.

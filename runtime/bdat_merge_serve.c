@@ -159,6 +159,15 @@ static uint8_t *game_unpack(uint8_t *p, size_t got, const char *key, size_t *n, 
     return out;
 }
 
+// The game's own copy of RomFS file key (unpacked), for sim_text.c; NULL with the reason in why.
+uint8_t *bdat_game_copy(const char *mount, const char *key, size_t *n, char *why, size_t cap) {
+    plat_mutex_lock(&lock);   // the archive index is read once, under the merge's lock
+    size_t got = 0;
+    uint8_t *p = game_stored(mount, key, &got, why, cap);
+    plat_mutex_unlock(&lock);
+    return p ? game_unpack(p, got, key, n, why, cap) : NULL;
+}
+
 // ---- status lines and events
 
 // What each merge said, for the F1 Mods tab: its status lines and, per mod and file, its changes left out, its

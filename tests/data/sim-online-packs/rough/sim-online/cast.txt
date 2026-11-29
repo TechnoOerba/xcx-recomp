@@ -1,0 +1,24 @@
+# A content pack with bad values: each is logged and skipped, the rest applies. Test data; our own writing.
+format: sim-online 1
+pack: rough
+homepage: somewhere
+
+[standout oskar-vant]
+level: 140
+division: moonbase
+look: face=12 height=104 eyes=green
+outfit: hat="Party Hat" body=#0
+mood: grumpy
+skills: #1 #2 #3 #4 #5 #6
+arts-level: 4
+
+[standout ghost]
+division: curator
+level: 20
+
+[standout wide-name]
+name: A Name Far Too Long For The Roster
+division: curator
+
+[mystery]
+anything: at all

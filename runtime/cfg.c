@@ -31,6 +31,17 @@ static int save_ok = 1;                         // the last cfg_save_to wrote (o
 // settings alone from dawn_dusk.c rt_dawn_dusk_init on), without the prefix. A file key outside this list is
 // logged as unknown. A new variable goes here too, or its ini key logs a harmless "unknown key" line.
 static const char *const known[] = {
+    // simulated online (runtime/sim_*.c, squad_local.c): its settings, then the keys its tests set
+    "ONLINE_MODE", "ONLINE_OWNERS", "SIM_ACTIVITY", "SIM_BUILTIN_MODS", "SIM_CARDS", "SIM_CHAT_AWAY",
+    "SIM_CHAT_DIVWAS", "SIM_CHAT_FRESH", "SIM_CHAT_GAP", "SIM_CHAT_MINUTES", "SIM_CHAT_SAY", "SIM_CHAT_VARS",
+    "SIM_CHAT_VARS_AT", "SIM_DAYS", "SIM_DIVADD", "SIM_DIVISION", "SIM_DIVPOINTS", "SIM_DIV_CARD_TRACE",
+    "SIM_DIV_DAYS", "SIM_DIV_FEVERICON", "SIM_DIV_NEAR", "SIM_DIV_NUDGE_SECS", "SIM_DIV_SUPPORT_FORCE",
+    "SIM_DIV_TRACE", "SIM_DIV_WEEK", "SIM_DIV_WINNER", "SIM_ECHO", "SIM_FACES", "SIM_FOLLOWBACK", "SIM_FRIENDS",
+    "SIM_HEADGEAR", "SIM_HOUR", "SIM_ITEM_NAMES", "SIM_JOINED", "SIM_LAYOUT_TRY", "SIM_LEAVE_AFTER", "SIM_LOOK",
+    "SIM_MOMENTS", "SIM_NEMESIS_ATTEMPT", "SIM_NEMESIS_BAR", "SIM_NEMESIS_CLOCK", "SIM_NOTICE", "SIM_ONLINE",
+    "SIM_PACKS", "SIM_PORTRAIT_K", "SIM_PORTRAIT_SQUAD", "SIM_RATE", "SIM_RECRUIT", "SIM_RECRUIT_LEAVE",
+    "SIM_ROSTER_DUMP", "SIM_SCOUT_FIRST", "SIM_SCOUT_ORDER", "SIM_SCOUT_OWNER_EVERY", "SIM_SEED", "SIM_SQUAD",
+    "SIM_WORLD", "SQUAD_FAKE_KILLS", "SQUAD_MINUTES", "SQUAD_TASK", "SQUAD_TASKS",
     "AB", "ACQUIRE_WAIT", "ANISO", "AO", "APP_POOL", "ASSUME_FOCUS", "ASTC", "ASTC_TIME", "ASYNC_PREEMPT", "AUDIO", "AUDIO_OFF",
     "AUDIO_PREFILL_MS",
     "BACKGROUND_WINDOW", "BDAT_MERGE_AUTO", "BIND_A", "BIND_B", "BIND_DOWN", "BIND_L", "BIND_LCLICK", "BIND_LEFT", "BIND_LSTICK_DOWN", "BIND_LSTICK_LEFT",
@@ -75,6 +86,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"BOKEH", "graphics"}, {"BOKEH_SKY", "graphics"}, {"BOKEH_CLOUDS", "graphics"},
     {"CHEATS", "game"}, {"LANG", "game"}, {"MENU_LANG", "game"},
     {"DAY_LENGTH", "game"}, {"DAWN_DUSK", "game"}, {"DARK_NIGHTS", "game"},
+    {"ONLINE_MODE", "game"}, {"SIM_ONLINE", "game"}, {"SIM_ACTIVITY", "game"}, {"SIM_WORLD", "game"},
     {"BDAT_MERGE_AUTO", "files"},
     {"VOLUME", "audio"}, {"VOICE_LANG", "audio"}, {"PAUSE_IN_BACKGROUND", "audio"},
     {"MOTION", "input"}, {"RUMBLE_STRENGTH", "input"}, {"RUMBLE_CURVE", "input"}, {"RUMBLE_TRIGGERS", "input"},
@@ -137,6 +149,10 @@ static const CfgMeta metas[] = {
     {"DAY_LENGTH", "24", "0..1440", LIVE},   // real minutes a game day lasts (day_length.c)
     {"DAWN_DUSK", "original", "original|smoothed|extended", LIVE},   // dawn_dusk.c
     {"DARK_NIGHTS", "original", "original|darker|darkest", LIVE},    // dawn_dusk.c: Night darkness
+    {"ONLINE_MODE", "simulated", "off|simulated|coop|hybrid", RESTART},   // sim_online.c online_mode: the Online row
+    {"SIM_ONLINE", "1", "0|1", RESTART},   // sim_online.c: the patch set; an older ini's Simulated online switch (with its text: sim_text.c)
+    {"SIM_ACTIVITY", "steady", "quiet|steady|lively", LIVE},   // sim_roster.c: how many squad mates are online
+    {"SIM_WORLD", "living", "classic|living", RESTART},   // sim_online.c sim_living: Online world
     // sound, controls, the menu's language
     {"VOLUME", "100", "0..100", LIVE}, {"PAUSE_IN_BACKGROUND", "0", "0|1", RESTART},
     {"MOTION", "1", "0|1", LIVE}, {"RUMBLE_STRENGTH", "130", "0..300", LIVE}, {"RUMBLE_CURVE", "0.6", "0.2..1.5", LIVE},

@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'recomp'))
 
 import mod_state  # noqa: E402
+import sim_hooks  # noqa: E402
 
 BASE = 0x7000000000
 
@@ -94,6 +95,10 @@ class HookSites(unittest.TestCase):
     def test_mod_state(self):
         self.check(mod_state)
         self.mismatch(mod_state)
+
+    def test_sim_hooks(self):
+        self.check(sim_hooks)
+        self.mismatch(sim_hooks)
 
 
 if __name__ == '__main__':

@@ -1,0 +1,904 @@
+# The built-in Living Mira cast: 64 standouts (8 per division) and 6 echoes. Our own content, generated
+# from our design data; edit that, not this file.
+# Format: content packs, sim-online 1. Keys are forever.
+# numbers: exact = says numbers exactly in chat (the grinders, min-maxers and Teodor); the rest round them.
+# typing: lowercase = types in lowercase, so the values a line fills in come out lowercase too (their own name stays).
+format: sim-online 1
+
+[standout oskar-vant]
+name: Oskar Vant
+division: reclaimer
+kind: regular
+level: 84
+class: #6
+schedule: regular
+body: male
+look: hair=5 beard=1 scar=1 height=104
+arts-level: 5
+skill-level: 5
+skills: #1 #36 #67 #70
+soul-voices: support
+
+[standout juno-akerele]
+name: JunoMaps
+typing: lowercase
+division: pathfinder
+kind: regular
+level: 47
+class: #9
+schedule: regular
+body: female
+look: hair=1 freckles=1 height=98
+skills: #7 #10 #41 #71
+soul-voices: ranged
+
+[standout tomasz-rieu]
+name: TomaszR
+division: interceptor
+kind: regular
+level: 62
+class: #9
+schedule: regular
+body: male
+look: hair=3 beard=1 height=103
+skills: #76 #74 #40 #12
+soul-voices: melee
+
+[standout sable]
+name: Sable
+typing: lowercase
+division: harrier
+kind: regular
+level: 70
+class: #16
+schedule: regular
+body: female
+look: hair=3 height=101
+skills: #62 #59 #60 #94
+soul-voices: auras
+
+[standout ines-okonkwo]
+name: InesFinds
+division: curator
+kind: regular
+level: 38
+class: #11
+schedule: regular
+body: female
+look: hair=3 height=97
+skills: #47 #43 #45 #8
+soul-voices: ranged
+
+[standout brick]
+name: Brick
+typing: lowercase
+division: prospector
+kind: regular
+level: 55
+class: #6
+schedule: regular
+body: male
+look: beard=1 height=105
+skills: #1 #4 #68 #69
+soul-voices: buffs
+
+[standout lio-marchetti]
+name: LioBuilds
+division: outfitter
+kind: regular
+level: 44
+class: #14
+schedule: regular
+body: male
+look: hair=2 height=100
+outfit: head="Halfrim Glasses"
+skills: #84 #85 #52 #20
+soul-voices: debuffs
+
+[standout hana-seo]
+name: HanaSeo
+division: mediator
+kind: regular
+level: 33
+class: #13
+schedule: regular
+body: female
+look: hair=3 height=96
+skills: #51 #49 #19
+soul-voices: support
+
+[standout mara-quill]
+name: Mara Quill
+division: mediator
+kind: roleplayer
+level: 41
+class: #11
+schedule: often
+body: female
+look: hair=8 height=99
+skills: #44 #8 #47 #12
+soul-voices: buffs
+
+[standout teodor-kask]
+name: Teodor Kask
+division: curator
+kind: roleplayer
+level: 58
+class: #14
+schedule: often
+numbers: exact
+body: male
+look: hair=5 height=102
+outfit: head=#3030 body="Philosopher's Uniform"
+skills: #88 #52 #50 #89
+soul-voices: debuffs
+
+[standout wren-halloway]
+name: Wren Halloway
+division: reclaimer
+kind: roleplayer
+level: 36
+class: #8
+schedule: sometimes
+body: female
+look: hair=0 scar=1 height=100
+outfit: head=#3094
+skills: #37 #38 #39
+soul-voices: clutch
+
+[standout big-ruth]
+name: Big Ruth
+division: prospector
+kind: roleplayer
+level: 72
+class: #6
+schedule: often
+body: female
+look: hair=5 height=106
+skills: #4 #36 #67 #5
+soul-voices: melee
+
+[standout kazu-ibe]
+name: Kazu Ibe
+division: harrier
+kind: roleplayer
+level: 80
+class: #3
+schedule: evening
+body: male
+look: hair=3 height=101
+skills: #28 #21
+soul-voices: melee
+
+[standout nell-fairfax]
+name: Nell Fairfax
+division: outfitter
+kind: roleplayer
+level: 29
+class: #12
+schedule: sometimes
+body: female
+look: hair=2 height=95
+skills: #18 #17
+soul-voices: support
+
+[standout dex-montoya]
+name: DexDeals
+division: prospector
+kind: roleplayer
+level: 50
+class: #11
+schedule: often
+body: male
+look: hair=3 beard=1 height=101
+outfit: body="Agent's Suit"
+skills: #43 #45 #46 #77
+soul-voices: ranged
+
+[standout saoirse-lane]
+name: Saoirse Lane
+division: curator
+kind: roleplayer
+level: 45
+class: #14
+schedule: evening
+body: female
+look: hair=7 height=98
+outfit: head=#3433
+skills: #55 #49 #54 #84
+soul-voices: debuffs
+
+[standout gunnar-holt]
+name: Gunnar Holt
+division: interceptor
+kind: roleplayer
+level: 66
+class: #4
+schedule: often
+body: male
+look: hair=1 beard=1 height=104
+skills: #63 #27 #66
+soul-voices: melee
+
+[standout pip-okafor]
+name: PipSkells
+division: outfitter
+kind: roleplayer
+level: 52
+class: #9
+schedule: often
+body: male
+look: hair=3 height=97
+outfit: head="Round Glasses" body="Maintenance Wear I"
+skills: #71 #72 #73 #11
+soul-voices: ranged
+
+[standout ama-boateng]
+name: Ama Boateng
+division: mediator
+kind: roleplayer
+level: 61
+class: #16
+schedule: often
+body: female
+look: hair=3 height=101
+skills: #94 #61 #59 #19
+soul-voices: auras
+
+[standout rook]
+name: Rook
+division: interceptor
+kind: roleplayer
+level: 88
+class: #15
+schedule: evening
+body: male
+look: hair=3 height=103
+outfit: body="Hoodie"
+arts-level: 5
+skill-level: 5
+skills: #62 #76 #57
+soul-voices: clutch
+
+[standout rifttide]
+name: Rifttide
+division: pathfinder
+kind: theme
+level: 97
+class: #16
+schedule: rarely
+body: female
+outfit: head="Black Bunnyband" body="Bunnytop" arm-r="Bunnylink R" arm-l="Bunnylink L" legs="Bunnyhoppers"
+arts-level: 5
+skill-level: 5
+skills: #92 #93 #62 #94
+soul-voices: auras
+
+[standout pavla]
+name: Pavla
+division: interceptor
+kind: theme
+level: 54
+class: #16
+schedule: rarely
+body: female
+outfit: head="White Bunnyband" body="Bunnybod" arm-r="Bunnycuff R" arm-l="Bunnycuff L" legs="Bunnyhoppers"
+skills: #91 #60 #59 #20
+soul-voices: auras
+
+[standout coral-reyes]
+name: Coral Reyes
+division: curator
+kind: theme
+level: 48
+class: #11
+schedule: rarely
+body: female
+look: hair=8
+outfit: head=#3432 body="Swimsuit Top" arm-r="Swimmer's Band R" arm-l="Swimmer's Band L" legs="Swimsuit Bottoms"
+skills: #48 #77 #79 #47
+soul-voices: ranged
+
+[standout marlin]
+name: Marlin
+division: harrier
+kind: theme
+level: 63
+class: #4
+schedule: rarely
+body: male
+look: hair=0
+outfit: head="Diving Mask" body="Swimsuit Top" arm-r="Swimmer's Band R" arm-l="Swimmer's Band L" legs="Swimsuit Bottoms"
+skills: #65 #63 #48
+soul-voices: melee
+
+[standout mehmet-aydin]
+name: Mehmet Aydin
+division: prospector
+kind: theme
+level: 76
+class: #6
+schedule: rarely
+body: male
+look: hair=3 beard=1
+outfit: head="Grotesque Facade"
+skills: #29 #31 #36 #70
+soul-voices: support
+
+[standout big-meh]
+name: Big Meh
+division: outfitter
+kind: theme
+level: 58
+class: #9
+schedule: rarely
+body: male
+look: height=104
+outfit: head="Abominable Facade"
+skills: #75 #74 #38 #11
+soul-voices: clutch
+
+[standout duchess]
+name: Duchess
+division: mediator
+kind: theme
+level: 92
+class: #16
+schedule: rarely
+body: female
+look: hair=7 height=100
+outfit: head="Natural Hibiscus" body="Party Suit"
+arts-level: 5
+skill-level: 5
+skills: #61 #94 #93 #89
+soul-voices: buffs
+
+[standout mr-fancy]
+name: Mr. Fancy
+division: reclaimer
+kind: theme
+level: 89
+class: #3
+schedule: rarely
+body: male
+look: hair=5 beard=1
+outfit: body="Formal Suit"
+arts-level: 5
+skill-level: 5
+skills: #28 #63
+soul-voices: melee
+
+[standout ivo-brandt]
+name: Brandt_Ivo
+division: harrier
+kind: duo
+level: 57
+class: #4
+schedule: duo
+partner: mila-brandt
+body: male
+look: hair=3 height=103
+skills: #66 #64 #65
+soul-voices: melee
+
+[standout mila-brandt]
+name: Brandt_Mila
+division: harrier
+kind: duo
+level: 59
+class: #8
+schedule: duo
+partner: ivo-brandt
+body: female
+look: hair=3 height=98
+skills: #37 #39 #11
+soul-voices: ranged
+
+[standout novabyte]
+name: NovaByte
+division: outfitter
+kind: duo
+level: 40
+class: #14
+schedule: duo
+partner: novabit
+body: female
+look: height=99
+outfit: head="Comforting Cat Ears"
+skills: #20 #16 #55 #54
+soul-voices: auras
+
+[standout novabit]
+name: NovaBit
+division: outfitter
+kind: duo
+level: 38
+class: #9
+schedule: duo
+partner: novabyte
+body: female
+look: height=97
+outfit: head="Natural Kitty Ears"
+skills: #40 #38 #42 #12
+soul-voices: clutch
+
+[standout ada-ferro]
+name: AdaF
+division: pathfinder
+kind: duo
+level: 67
+class: #10
+schedule: duo
+partner: lou-ferro
+body: female
+look: hair=7 height=99
+skills: #43 #47 #44
+soul-voices: ranged
+
+[standout lou-ferro]
+name: LouF
+division: pathfinder
+kind: duo
+level: 66
+class: #16
+schedule: duo
+partner: ada-ferro
+body: male
+look: hair=7 beard=1 height=102
+skills: #91 #92 #59 #57
+soul-voices: auras
+
+[standout grit]
+name: Grit
+division: prospector
+kind: duo
+level: 49
+class: #14
+schedule: duo
+partner: gravel
+body: male
+look: hair=2 beard=1 height=104
+skills: #16 #15 #84 #85
+soul-voices: balanced
+
+[standout gravel]
+name: Gravel
+division: prospector
+kind: duo
+level: 51
+class: #6
+schedule: duo
+partner: grit
+body: male
+look: hair=3 beard=1 height=105
+skills: #30 #33 #1 #67
+soul-voices: support
+
+[standout vex-calloway]
+name: Vex
+division: interceptor
+kind: rival
+level: 90
+class: #15
+schedule: often
+body: male
+look: hair=7 height=102
+arts-level: 5
+skill-level: 5
+skills: #62 #60 #58
+soul-voices: auras
+
+[standout seraphine-ode]
+name: Seraphine
+division: harrier
+kind: rival
+level: 86
+class: #16
+schedule: evening
+body: female
+look: preset=21 hair=7 height=103
+outfit: body=#2796 arm-r=#2797 arm-l=#2798 legs=#2799
+arts-level: 5
+skill-level: 5
+skills: #93 #94 #62 #92
+soul-voices: auras
+
+[standout brakk]
+name: Brakk
+division: pathfinder
+kind: rival
+level: 83
+class: #8
+schedule: often
+body: male
+look: hair=3 height=101
+arts-level: 5
+skill-level: 5
+skills: #47 #42 #37
+soul-voices: melee
+
+[standout lena-strand]
+name: Strand
+division: curator
+kind: rival
+level: 81
+class: #14
+schedule: often
+body: female
+look: hair=0 height=99
+outfit: head=#2989
+arts-level: 5
+skill-level: 5
+skills: #88 #90 #89 #85
+soul-voices: debuffs
+
+[standout toby-finch]
+name: tobyfinch02
+division: pathfinder
+kind: rookie
+level: 6
+class: #1
+schedule: often
+body: male
+look: hair=2 height=96
+
+[standout yuki-arai]
+name: yuki_a
+division: mediator
+kind: rookie
+level: 8
+class: #1
+schedule: evening
+body: female
+look: hair=3 height=95
+
+[standout benji-kowal]
+name: Benji
+division: reclaimer
+kind: rookie
+level: 7
+class: #1
+schedule: sometimes
+body: male
+look: hair=1 freckles=1 height=99
+outfit: head=#3094
+
+[standout moth]
+name: Moth
+division: curator
+kind: hours
+level: 53
+class: #13
+schedule: night
+numbers: exact
+body: female
+look: hair=3
+skills: #49 #55 #56
+soul-voices: debuffs
+
+[standout insomnia-kid]
+name: Insomnia_Kid
+division: harrier
+kind: hours
+level: 46
+class: #4
+schedule: night
+numbers: exact
+body: male
+outfit: head=#2996 body="Hoodie"
+skills: #27 #26 #63
+soul-voices: melee
+
+[standout lark-ellery]
+name: Lark Ellery
+division: pathfinder
+kind: hours
+level: 39
+class: #11
+schedule: morning
+numbers: exact
+body: female
+look: hair=0
+skills: #47 #43 #7 #8
+soul-voices: ranged
+
+[standout dawnrunner]
+name: Dawnrunner
+division: prospector
+kind: hours
+level: 60
+class: #8
+schedule: morning
+numbers: exact
+body: male
+skills: #41 #40 #10
+soul-voices: balanced
+
+[standout jules-varga]
+name: Jules Varga
+division: outfitter
+kind: returner
+level: 71
+class: #14
+schedule: returner
+body: male
+look: hair=2
+skills: #90 #86 #87 #84
+soul-voices: debuffs
+
+[standout ren-taal]
+name: Agent_Ren
+division: mediator
+kind: returner
+level: 57
+class: #16
+schedule: returner
+body: male
+look: hair=3
+skills: #93 #91 #19 #59
+soul-voices: auras
+
+[standout old-fitz]
+name: Old Fitz
+division: reclaimer
+kind: returner
+level: 79
+class: #6
+schedule: returner
+body: male
+look: hair=5 beard=1
+skills: #36 #34 #70 #2
+soul-voices: support
+
+[standout cass-oyelaran]
+name: Cass Oyelaran
+division: interceptor
+kind: returner
+level: 64
+class: #3
+schedule: returner
+body: female
+look: hair=3
+skills: #22 #24
+soul-voices: melee
+
+[standout tinker]
+name: Tinker
+division: prospector
+kind: size
+level: 64
+class: #6
+schedule: sometimes
+body: female
+look: height=min
+skills: #31 #29 #32 #70
+soul-voices: support
+
+[standout mouse]
+name: Mouse
+division: mediator
+kind: size
+level: 42
+class: #16
+schedule: sometimes
+body: female
+look: height=min
+skills: #20 #62 #91 #19
+soul-voices: clutch
+
+[standout tower]
+name: Tower
+division: reclaimer
+kind: size
+level: 58
+class: #8
+schedule: sometimes
+body: male
+look: height=max
+skills: #12 #7 #41
+soul-voices: ranged
+
+[standout lanky-liv]
+name: Lanky Liv
+division: harrier
+kind: size
+level: 47
+class: #11
+schedule: sometimes
+body: female
+look: height=max
+skills: #43 #8 #9 #77
+soul-voices: ranged
+
+[standout newt]
+name: Newt
+division: interceptor
+kind: gear
+level: 9
+class: #1
+schedule: sometimes
+numbers: exact
+body: male
+gear: endgame
+
+[standout gilly]
+name: Gilly
+division: curator
+kind: gear
+level: 12
+class: #2
+schedule: sometimes
+numbers: exact
+body: female
+gear: endgame
+soul-voices: balanced
+
+[standout rusty-pete]
+name: Rusty Pete
+division: reclaimer
+kind: gear
+level: 93
+class: #16
+schedule: sometimes
+numbers: exact
+body: male
+look: hair=5 beard=1
+gear: starter
+arts-level: 5
+skill-level: 5
+skills: #1 #62 #94 #2
+soul-voices: melee
+
+[standout humble-bo]
+name: Humble Bo
+division: curator
+kind: gear
+level: 88
+class: #6
+schedule: sometimes
+numbers: exact
+body: male
+gear: starter
+arts-level: 5
+skill-level: 5
+skills: #36 #1 #70 #35
+soul-voices: support
+
+[standout sunny-abara]
+name: SunnySide
+division: mediator
+kind: friendly
+level: 35
+class: #11
+schedule: sometimes
+body: female
+look: hair=3
+skills: #44 #8 #47 #10
+soul-voices: buffs
+
+[standout hugbot9000]
+name: HugBot9000
+division: pathfinder
+kind: friendly
+level: 43
+class: #14
+schedule: sometimes
+body: male
+skills: #51 #19 #49 #18
+soul-voices: support
+
+[standout marisol-vey]
+name: Marisol Vey
+division: interceptor
+kind: friendly
+level: 50
+class: #14
+schedule: sometimes
+body: female
+look: hair=8
+skills: #18 #19 #88 #51
+soul-voices: support
+
+[standout chad-rexford]
+name: ChadRex
+division: outfitter
+kind: rival
+level: 34
+class: #10
+schedule: often
+body: male
+look: hair=0 height=102
+arts-level: 2
+skill-level: 2
+skills: #7 #8 #13
+soul-voices: clutch
+
+[standout mags-okoro]
+name: Mags
+division: reclaimer
+kind: echo
+level: 53
+class: #12
+schedule: echo
+body: female
+look: style=1 preset=17 hair=2 height=100
+outfit: body=#3660
+skills: #15 #17
+soul-voices: support
+
+[standout rhys-calder]
+name: RhysC
+division: outfitter
+kind: echo
+level: 61
+class: #14
+schedule: echo
+body: male
+look: style=2 preset=6 height=101
+outfit: body=#1486 arm-r=#1487 arm-l=#1488 legs=#1489
+skills: #88 #84 #52 #50
+soul-voices: debuffs
+
+[standout tilly-brennan]
+name: Tilly
+division: prospector
+kind: echo
+level: 57
+class: #16
+schedule: echo
+body: female
+look: hair=1 freckles=1 height=98
+skills: #61 #94 #19 #59
+soul-voices: buffs
+
+[standout nico-arden]
+name: Nico
+division: pathfinder
+kind: echo
+level: 63
+class: #10
+schedule: echo
+body: male
+look: preset=2 height=102
+outfit: body=#3646
+skills: #47 #45 #43
+soul-voices: ranged
+
+[standout arlo-venn]
+name: Arlo
+division: mediator
+kind: echo
+level: 55
+class: #13
+schedule: echo
+body: male
+look: preset=5 height=100
+outfit: body=#3674
+skills: #51 #54 #19
+soul-voices: support
+
+[standout kaito-rowe]
+name: Kaito
+division: interceptor
+kind: echo
+level: 59
+class: #4
+schedule: echo
+body: male
+look: hair=7 scar=1 height=103
+skills: #63 #28 #66
+soul-voices: melee
+
+[standout sol-okeke]
+name: Sol Okeke
+division: reclaimer
+kind: hours
+level: 48
+class: #6
+schedule: morning
+numbers: exact
+body: male
+look: preset=13
+outfit: body=#3715
+skills: #6 #67 #1 #68
+soul-voices: support

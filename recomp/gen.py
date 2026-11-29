@@ -56,6 +56,7 @@ import dev_warp  # noqa: E402
 import load_menu  # noqa: E402
 import romfs_mods  # noqa: E402
 import mod_state  # noqa: E402
+import sim_hooks  # noqa: E402
 import jumptables  # noqa: E402
 import patches  # noqa: E402
 import regs  # noqa: E402
@@ -243,6 +244,7 @@ class Emitter:
         self.dev_warp = dev_warp.verified(mod)
         self.romfs_mods = romfs_mods.verified(mod)
         self.mod_state = mod_state.verified(mod)
+        self.sim_hooks = sim_hooks.verified(mod)
         self.starts = starts
         self.patched = patched or {}   # {address: (set index, [replacement words])} (recomp/patches.py)
         self.spins = spins or {}       # {spin wait back-edge: its head} (recomp/patches.py `spin`)
@@ -482,6 +484,8 @@ class Emitter:
                 out.append('    ' + hook)
             if self.mod_state and (hook := mod_state.entry(mod, entry)):
                 out.append('    ' + hook)
+            if self.sim_hooks and (hook := sim_hooks.entry(mod, entry)):
+                out.append('    ' + hook)
             if fp.used:
                 out.append('    ' + fp.decl())
 
@@ -669,6 +673,10 @@ def chunk_text(name, number, emitter, fns):
         hook_header += '#include "romfs_mods.h"\n'
     if any(call in s for call in mod_state.CALLS for s in body):
         hook_header += '#include "mod_state.h"\n'
+    if any('sim_div_card_screen(' in s for s in body):
+        hook_header += 'void sim_div_card_screen(uint64_t screen);\n'
+    if any('sim_div_card_dialog(' in s for s in body):
+        hook_header += 'void sim_div_card_dialog(void);\n'
     return (header(f'{name} chunk {number:04d}') + '#include "cpu.h"\n#include "simd.h"\n' + hook_header + '\n' + protos + '\n'
             + '\n\n'.join(body) + '\n')
 

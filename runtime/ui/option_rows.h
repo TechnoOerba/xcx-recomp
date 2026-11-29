@@ -52,6 +52,8 @@ bool opt_button(const char *id, UiTextId label, UiTextId desc, const char *value
 // label and desc are shown as they are. Returns true when the player flipped it; the caller keeps the state.
 // opt_disable_next greys it out as any row.
 bool opt_row_text(const char *id, const char *label, const char *desc, bool on);
+// A row that only tells: value on the right, its own description text (built at run time); the arrows do nothing.
+void opt_info(const char *id, UiTextId label, const char *value, const char *desc);
 // A wrapped line of text that is not from the catalog (a path).
 void opt_text_raw(const char *text);
 // lo..hi in steps of step (left and right held for a second go ten times as fast); fmt formats the value ("%.0f %%").

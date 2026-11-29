@@ -1,0 +1,69 @@
+# Simulated online: scouting tips in the squad chat (Living Mira). Our own writing, from the Scout Console work.
+# Threads in the content packs' format; "needs:"
+# holds one back until your level is reached and the Scout Console's registry is there (runtime/sim_chat.c).
+# {registry.<role>} names a registry BLADE known for that (sim_scout_registry_hint).
+format: sim-online 1
+
+[thread scout-basics]
+needs: level>=10 scout
+open any: Anyone tried the Scout Console yet? It's by the Mission board on the BLADE Concourse.
+reply any: Yep. Hire another BLADE for a few hours, they fight with you. Release them early and you get the unused hours back.
+reply any: Watch the little dashes by their portrait. That's their scout rank.
+
+[thread scout-ranks]
+needs: level>=20 scout
+open any: Scouts pay out Material Tickets every time their scout rank goes up. Three ranks per hire.
+reply any: Higher level scouts pay way more. A 99 is something like 750 tickets all in.
+reply any: Hire three, max them, release, hire again. That's my whole evening sorted.
+
+[thread scout-lowlevel]
+needs: level>=10 scout
+open any: Cheap trick for newer folks: low-level scouts rank up on almost no EXP.
+reply any: Tickets are tiny though. Fine for a start, not for crafting.
+reply any: {registry.lowlevel} is always sitting in the list. Costs about nothing.
+
+[thread scout-gear]
+needs: level>=30 scout
+open any: You can't see a scout's augments in the console list. Hire them, then check their gear in the menu.
+reply any: That's how people find the good builds. Then they follow them so they're easy to find again.
+
+[thread scout-exp]
+needs: level>=50 scout
+open any: EXP Up gear on a scout makes their rank fly. Three of those and one big hit on the Dilus pack south of FN 204.
+reply any: Needs a Lv 50 Skell with Phoenix, but it maxes all three at once. Tickets for days.
+reply any: EXP Up augments alone weren't enough for me, needed the head piece too.
+reply any: {registry.exp_farmer} runs full EXP Up. Look them up.
+
+[thread scout-bonjelium]
+needs: level>=60 scout
+open any: Some scouts give Bonjelium at max rank. It's fixed when they register, so it's the same every time.
+reply any: Follow the ones that do. {registry.bonjelium} paid out Bonjelium for me twice now.
+reply any: Their owners never register again so the roll stays. Smart.
+
+[thread scout-missions]
+needs: level>=40 scout
+open any: Online missions rank your scouts too. The Awakening is the one everyone farms.
+reply any: Single-boss ones are nearly as quick. Freak Show, The Merciful Bullet, The Flaming Beast.
+reply any: Tickets from the mission and the scout ranks at the same time. Can't beat it.
+
+[thread scout-treasure]
+needs: level>=30 scout
+open any: Farming a drop? Hire a scout with Treasure Sensor gear, it stacks up.
+reply any: {registry.treasure} has it all over their armor. Saved me hours.
+
+[thread scout-timeattack]
+needs: level>=60 scout
+open any: Time attacks are way easier with a proper Lv 99 scout in the party.
+reply any: {registry.timeattack} shreds. Pricey to hire, worth it.
+
+[thread scout-owner]
+needs: level>=20 scout
+open any: Register your own avatar at the Scout Console. When people hire you, you get rewards.
+reply any: Claim them at the console though, they're gone after seven days.
+reply any: Someone hired me while I was asleep. Woke up to a pile of collectibles.
+
+[thread scout-price]
+needs: level>=15 scout
+open any: Why is that Lv 80 scout costing a fortune?
+reply any: Anyone way above your level costs a lot more. Within ten levels of you it's the normal price.
+reply any: Gets cheaper as you level up. Patience.

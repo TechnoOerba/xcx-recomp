@@ -441,3 +441,142 @@ site ddlight main 982b6c bd48e820 bd48e820 @page:x9 bd495121 1e210800 bd495521 1
 #   rewritten in memory. x10 is loaded again before it is read.
 set ddkeys XCX_DD_KEYS_PATCH 0
 site ddkeys main 988c80 a9402c09 a9402c09 @page:x10 f904b549
+
+
+# Squad tasks (runtime/squad_local.c): the squad task manager's "task live" check (main+0x17c740: a
+# task is set at M+0x1c and the online layer holds a squad session) answers yes whenever a task is set, so a task
+# started locally drives the field panel and the counting with no session. After the task check (ldrh, cbz), the
+# prologue's first word becomes mov w0, #1; ret.
+set squad_local XCX_SQUAD_TASKS 0
+site squad_local main 17c748 a9bd7bfd 52800020 d65f03c0
+# The Squad Tasks tab's time left (main+0x17d810) gives up when there is no online session (its clock is the server's);
+# send that case down its own "now = 0" path instead, where squad_local.c keeps M's times relative to now.
+site squad_local main 17d8b0 36000388 36000468   # tbz w8, #0, 17d920 (give up) -> tbz w8, #0, 17d93c (now = 0)
+# Counting with no session: the enemy-defeated and item-collected handlers (main+0x17dad0, main+0x17dd90) and the slot
+# counter they call (main+0x17c550: count down, tickets, add to the session's own count) each stop when there is no
+# valid online session. Past those checks none of them uses the session pointer.
+site squad_local main 17db70 36000188 1400000c   # enemy: tbz w8, #0, 17dba0 -> b 17dba0 (always count)
+site squad_local main 17de2c b4001e76 52800038   # item: cbz x22, 17e1f8 -> mov w24, #1 (session counts as valid)
+site squad_local main 17c5f0 370007e8 d503201f   # counter: tbnz w8, #0, 17c6ec -> nop
+
+# Simulated online (runtime/sim_online.c; the Game tab's Simulated online switch, default on):
+# the game's online manager answers from host stand-ins, so Connect to Server and the squad screens work with no
+# server. The online page (main+0x7162dc, every frame) starts its state machine only when main+0xc8860 (the online
+# manager is up) says yes, and otherwise parks in state 0x1b.
+set sim_online XCX_SIM_ONLINE 1
+# The enemy-defeated handler (main+0x17dad0, the game reports every defeat to the squad tasks; it returns at once
+# without a task) keeps the last enemy in the patch page: its id (w1) at +0x7f0 and a running count at +0x7f4, which
+# simulated online reads for the chat's {yourlast} (sim_vars_world.c). x16 and x17 are scratch at a call.
+site sim_online main 17dad0 79403808 @page:x16 b907f201 b947f611 11000631 b907f611 79403808
+# The site is the second instruction (str x19, [sp, #0x10]), after the frame push, so the first stays the game's: a
+# checked entry hook there (jmars125/xcx-recomp#142 hooks this function) runs first, and a code patch on a hooked
+# entry stops its generator. The push only stored x29 and x30: popping it is add sp, sp, #0x20.
+site sim_online main c8864 f9000bf3 52800020 910083ff d65f03c0   # online available: mov w0, #1; pop; ret
+# Tried and taken out: holding Nintendo's client library's
+# connection state at "connected" crashes inside it (main+0xba8e10); answering yes at the game's own manager queries
+# main+0x4dd310 (connected) and main+0x4dd3b8 (logged in) crashes at main+0x165b20, a feature that then uses the
+# session object login would have made (+0x38, null). A yes needs the objects behind it.
+# The online manager's "logged in" (main+0x4e3ae4: network, client library connected, a game session ready); the
+# Connect to Server sequence (main+0x78b180) and the online HUD's init ask it.
+# Second instruction as above (str x19, [sp, #0x10]); sim_logged_in pops the frame.
+site sim_online main 4e3ae8 f9000bf3 @page:x16 f9420210 d61f0200   # -> sim_online.c sim_logged_in
+# Quick Assignment (the online HUD's squad screen, main+0x716370): state 7 sends main+0x4de270 (a matchmaking request
+# through Nintendo's library) and keeps the result; state 8 then only asks main+0x4dd310 "connected?" and on yes goes
+# to state 1 (in a squad). Here the request hands back nothing and that one call says yes.
+site sim_online main 4de270 d103c3ff @page:x16 f9420e10 d61f0200   # -> sim_online.c sim_quick_assignment
+# The online state's "connected" and "connected, same user": yes once the player has joined a squad.
+site sim_online main 4dd310 f9400c00 @page:x16 f9420610 d61f0200   # -> sim_online.c sim_connected
+site sim_online main 4dd3b8 a9be7bfd @page:x16 f9420a10 d61f0200   # -> sim_online.c sim_user_ok
+# Accept and Recruit at the Network Console (main+0x4dee54, reached from main+0x15caa0 with the online state's +0x78):
+# after "connected?" (yes above) it hands the online state's room object (+0xcf0) to main+0x45cab0, which builds a
+# recruiting request from the server's matchmaking data (main+0x4df2a0: +0x50, +0xee0), and offline there is none (null
+# read, crash, and -19). Nobody can be recruited offline: it takes the function's own "not connected"
+# path (Accept with This Party is unaffected).
+site sim_online main 4dee90 f9467ad7 1400000e   # b main+0x4deec8
+# Accept and Recruit with simulated BLADEs: the console handler main+0x88edc0 gets w2 = 0 for Accept and Recruit,
+# 1 for Accept with This Party, and tests it at main+0x88ede4. Both now go on as This Party (the game starts the
+# mission with the party as it is); Accept and Recruit first calls main+0x15caa0, the recruiting sequence's start, which
+# nothing else calls, and whose entry goes to sim_recruit.c: the recruits join the party as hired avatars before the
+# mission starts. The matchmaking request above is never made.
+site sim_online main 88ede4 36000302 37000042@2 97e3372f   # tbnz w2, #0, past; bl main+0x15caa0
+site sim_online main 15caa0 d10143ff @page:x16 f9424210 d61f0200   # -> sim_recruit.c sim_recruit_accept
+# Sessions (sim_online.c): open a named session -> a stand-in; its ready check says no; its update does nothing.
+site sim_online main 4ef090 a9bc7bfd @page:x16 f9421210 d61f0200   # -> sim_online.c sim_open_session
+site sim_online main 4f69d4 b9414008 @page:x16 f9421610 d61f0200   # -> sim_online.c sim_session_ready
+site sim_online main 4f7210 a9be7bfd @page:x16 f9421a10 d61f0200   # -> sim_online.c sim_session_update
+# The squad session's seconds left (drives the "squad will be disbanded" notices).
+site sim_online main 4dd3f8 f9400c00 @page:x16 f9421e10 d61f0200   # -> sim_online.c sim_squad_seconds_left
+# The Player List's Followed Players fetch (main+0x6b1ae0): the records are ours, so it is done at once in a squad.
+site sim_online main 6b1ae0 d10243ff @page:x16 f9422210 d61f0200   # -> sim_online.c sim_followed_fetch
+# Online > Rankings' fetch (main+0x6b41e0): the board's results are ours (the pool's BLADEs and you), done at once.
+site sim_online main 6b41e0 d101c3ff @page:x16 f9423e10 d61f0200   # -> sim_rank.c sim_ranking_fetch
+# The BLADE Scout Console's search (main+0x6b3c90, BLADE Scouting's list is a Player List mode): the simulated cast's
+# BLADEs, done at once (slot 31).
+site sim_online main 6b3c90 d10203ff @page:x16 f9427e10 d61f0200   # -> sim_scout.c sim_scout_search
+# The scouts' price: Cost per Hour (main+0x48c934) and the refund at release (main+0x48c988), the game's sums from the
+# server's figures, which offline play lacks; ours give the live server's figure and Living Mira's level-gap curve
+# (slots 29 and 28).
+site sim_online main 48c934 a9bd7bfd @page:x16 f9427610 d61f0200   # -> sim_scout.c sim_scout_price
+site sim_online main 48c988 a9bd7bfd @page:x16 f9427210 d61f0200   # -> sim_scout.c sim_scout_refund
+# A hire's scout rank-up (main+0x15b6c0): the game grows the EXP and rank itself, then looks for the server's rental
+# record of the hire to pay the rank's rewards; offline there is none. Ours names the hire slot (slot 27).
+site sim_online main 15b6c0 f9401808 @page:x16 f9426e10 d61f0200   # -> sim_scout.c sim_scout_rankup
+# The hire (main+0x48cc60, from the scout list's party step main+0x6afae8): it stores the hired avatar in a free hire
+# slot itself, then tells Nintendo's side: an online notice (main+0x4e1f3c, its result object stays null), the
+# lend-your-avatar upload (main+0x48d034, which reads the online objects offline play lacks: null read)
+# and the rental_report document (main+0x12d50). Those three calls are skipped; the hire itself is the game's.
+site sim_online main 48ce94 9401542a d503201f   # nop: bl main+0x4e1f3c
+site sim_online main 48ceb8 9400005f d503201f   # nop: bl main+0x48d034
+site sim_online main 48d00c 97ee1751 d503201f   # nop: bl main+0x12d50
+# The game's network time (main+0x4e80d4(&seconds): the SDK's network clock, if accurate enough), which the hires'
+# hour count reads every frame once one is in the party (main+0x1586e8) and at each load (main+0x15db60): the SDK's
+# accuracy check aborts here. The host's clock instead (sim_scout.c, slot 30). A set of its own, on
+# whatever the Online row says: a save that holds a hire must load with simulated online off too.
+set nettime XCX_NET_TIME 1
+site nettime main 4e80d4 a9be7bfd @page:x16 f9427a10 d61f0200   # -> sim_scout.c sim_network_time
+# "Is a friend?" (main+0x4e44fc): BLADEs that followed you back are; anyone else as the game says.
+site sim_online main 4e44fc f9402c08 @page:x16 f9422610 d61f0200   # -> sim_online.c sim_is_friend
+# Play with Friends' join request (main+0x4dfc7c): for one of our BLADEs, join a squad with them at once.
+site sim_online main 4dfc7c d10183ff @page:x16 f9422a10 d61f0200   # -> sim_online.c sim_join_friend
+site sim_online main 4deba0 d10603ff @page:x16 f9422e10 d61f0200   # -> sim_online.c sim_join_session
+# Create Private Squad's request (main+0x4de770): you are in your own private squad.
+site sim_online main 4de770 d10583ff @page:x16 f9423210 d61f0200   # -> sim_online.c sim_create_private
+# The squad's passcode (main+0x4dd368): your private squad's.
+site sim_online main 4dd368 a9be7bfd @page:x16 f9423610 d61f0200   # -> sim_online.c sim_squad_passcode
+# Play in Private Squad's join by passcode (main+0x4de9b0).
+site sim_online main 4de9b0 d10543ff @page:x16 f9423a10 d61f0200   # -> sim_online.c sim_join_passcode
+
+# Global Nemesis (runtime/sim_nemesis.c): the squad selection screen
+# (main+0x716370, state 2) asks Nintendo's online library for each Nemesis's banner count (a request through the
+# client at *(main+0x1ff39b8)+0xd0) and shows "coming soon" when the library is down, as it always is offline. With our
+# Nemesis record in the holder, the screen keeps its own unlock conditions (COND_GAME_5549 for the banner at +0x9c,
+# COND_GAME_5550 for the one at +0xa0) and skips only the library: a met condition gives the banner a count of 1, which
+# the banner draw (main+0x717b08) needs to show the countdown or the active Nemesis from the holder. sim_nemesis.c
+# switches the set on while the Nemesis is ours.
+set sim_nemesis XCX_SIM_NEMESIS_SCREEN 0
+site sim_nemesis main 7163d4 36005fe0 d503201f            # library down: go on to the unlock condition anyway
+site sim_nemesis main 7163f4 f9400288 1400039f            # condition met: skip the library request (to 717270)
+site sim_nemesis main 717274 b9009e7f 52800029 b9009e69   # ... and the first banner gets 1, not 0
+site sim_nemesis main 7172a4 f9400288 14000022            # second banner, condition met: skip the request (to 71732c)
+site sim_nemesis main 717330 b900a27f 52800029 b900a269   # ... and it gets 1
+# Damage taken, for the attempt's share and the live RP bar: main+0x1ce590 (x0 = the one taking it, w1 = the amount)
+# reads the HP (w23), takes the new HP (w25 = w23 - w19 at 1ce5f8, where the damage cheats scale it) and then sets it.
+# At the next instruction (cmp w19, #1, kept last so its flags stand) the HP actually lost (w23 - w25, all of w23 when
+# it goes below 0) is added to patch page +0xe00 (u64), the one taking it goes to +0xe10, its HP before to +0xe18 and a
+# hit count to +0xe08 (u32).
+# sim_nemesis.c keeps a total per target and reads them while a Nemesis fight is on. x5, x6, x16 and x17 are free here
+# (the function never reads them; the damage cheats use x5 and x6 at the instruction before). No flags until the
+# last word: max(w25, 0) is bic w6, w25, w25, asr #31.
+# Then the same HP lost goes to a bucket by the attacker (+0xe58, set by the 72f20 site of the same hit):
+# +0xa00 + 8 * index, the index the handle's low 5 bits, plus 32 for handles with the top bit set (enemies).
+site sim_nemesis main 1ce5fc 7100067f @page:x16 f9470211 0ab97f26 4b0602e5 8b254231 f9070211 f9070a14 b94e0a11 11000631 b90e0a11 b90e1a17 b94e5a06 531a7cd1 121b0231 120010c6 2a1100c6 8b060e06 f94500d1 8b050231 f90500d1 7100067f
+# Who dealt it: every hit reaches the take-damage method (vtable +0x280, main+0x1ce590 for actors) from
+# main+0x72db0, x19 = the hit record: +0x10 the target's handle, +0x14 the attacker's, +0x30 the amount (runs
+# nemesis-56 and -57). Before the call (mov x0, x20 kept last) the attacker's handle goes to patch page +0xe58.
+site sim_nemesis main 72f20 aa1403e0 @page:x16 b9401671 b90e5a11 aa1403e0
+# The attempt's end: the battle's end (main+0x1695xx, through main+0x172f8c) reports a Global Nemesis attempt to the
+# holder with main+0x4b21c0 -> main+0x4b21d0 (x0 = the holder, w1..w5 and x6 its result: the quest and the battle's
+# figures), which online went on to the server. At its entry (sub sp, sp, #0xf0, kept last) x1..x6 go to patch page
+# +0xe20..+0xe48 and a call count to +0xe50 (u32); sim_nemesis.c counts the attempt when the count moves. x16 and x17
+# are free at a function's entry.
+site sim_nemesis main 4b21d0 d103c3ff @page:x16 91380210 a9020a01 a9031203 a9041a05 b9405211 11000631 b9005211 d103c3ff

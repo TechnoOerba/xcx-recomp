@@ -1,0 +1,12 @@
+# A duo whose partner doesn't name them back: they come online alone, often. Test data; our own writing.
+format: sim-online 1
+pack: lonely-duo
+
+[standout echo-chamber]
+name: Echo Chamber
+division: mediator
+kind: duo
+schedule: duo
+partner: oskar-vant
+level: 40
+body: male

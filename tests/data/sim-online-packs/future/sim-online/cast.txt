@@ -1,0 +1,7 @@
+# A pack for a later minor version of the format: this build reads 1.0, so it is skipped whole. Test data.
+format: sim-online 1
+requires: 1.4
+pack: future
+
+[remove]
+all

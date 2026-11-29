@@ -1,0 +1,11 @@
+# A broken content pack: line 10 has no ':' after its key, so the whole pack is skipped and the cast stays as it was
+# (even the removal above it). Test data; our own writing.
+format: sim-online 1
+pack: broken
+
+[remove]
+kind: echo
+
+[standout half-done]
+name Half Done
+division: curator

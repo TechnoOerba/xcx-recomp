@@ -3,6 +3,8 @@
 //
 //   mods/<id>/romfs/...      a game-file mod (runtime/romfs_mods.c), on when listed in romfs-enabled.txt
 //   mods/<id>/mod.ini ...    a Lua mod (runtime/mod_package.c), listed in catalog.txt, on when in enabled.txt
+//   mods/<id>/sim-online/    a content pack for simulated online (runtime/sim_cast.c), on when in sim-online-packs.txt;
+//                            a romfs or Lua mod may carry one, which goes on and off with it
 //   mods/<id>/library.ini    name, author, version and kind of a mod either manager installed
 //   mods/<anything else>     a mod unpacked there by hand, moved to mods/<id>/romfs when the library is read (normalise)
 //
@@ -367,6 +369,19 @@ static int write_list(const char *file, const char *id, int on) {
     return plat_file_write_atomic(path, text, len);
 }
 
+#define PACK_LIST "sim-online-packs.txt"
+
+// The list a kind of mod is on in.
+static const char *list_of(const char *kind) {
+    return !strcmp(kind, "romfs") ? "romfs-enabled.txt" : !strcmp(kind, "pack") ? PACK_LIST : "enabled.txt";
+}
+
+static int has_pack(const char *dir) {
+    char path[4300];
+    snprintf(path, sizeof path, "%s/sim-online", dir);
+    return plat_fs_kind(path) == PLAT_FS_DIR;
+}
+
 static int in_list(const char *file, const char *id) {
     char ids[64][65];
     int n = read_list(file, ids, 64);
@@ -573,6 +588,28 @@ static void normalise_one(const char *name, int kind) {
         snprintf(f.path, sizeof f.path, "%s", top);
         f.base = strlen(top);
         find_in(&f);
+        if (!f.count && has_pack(top)) {   // a content pack: only its folder's name may need changing
+            if (valid_id(name)) return;
+            char id[65], base[65], final[4200];
+            slug(name, base);
+            free_id(base, name, id);
+            join(final, sizeof final, root(), id);
+            if (strcmp(id, name) && !move(top, final)) {
+                char detail[32];
+                snprintf(detail, sizeof detail, "error %u", plat_fs_os_error());
+                note(1, "\"%s\" in the mods folder could not be moved to the layout the game reads: %s", name, detail);
+                return;
+            }
+            snprintf(path, sizeof path, "%s/library.ini", final);
+            if (!exists(path)) {
+                char text[400];
+                int n = snprintf(text, sizeof text, "name = %.90s\nauthor = \nversion = \nkind = pack\nsource = folder\n",
+                                 name);
+                plat_file_write(path, text, (size_t)n);
+            }
+            note(0, "\"%s\" in the mods folder is now the mod %s. Turn it on to use it.", name, id);
+            return;
+        }
         if (!f.count) {
             if (has_cheats(top)) return;   // a folder of cheats only is the Cheats tab's (cheats.c), not a mod
             note(1,"\"%s\" in the mods folder is not read: it has no romfs folder or mod.ini.%s", name, NULL);
@@ -676,6 +713,8 @@ static int scan_entry(const char *name, int kind, uint64_t size, void *ctx) {
     if (plat_fs_kind(path) == PLAT_FS_DIR) strcpy(r.kind, "romfs");
     snprintf(path, sizeof path, "%s/mod.ini", dir);
     if (!r.kind[0] && plat_fs_kind(path) == PLAT_FS_FILE) strcpy(r.kind, "lua");
+    r.pack = has_pack(dir);
+    if (!r.kind[0] && r.pack) strcpy(r.kind, "pack");
     if (!r.kind[0]) return 1;
     if (s->n >= s->cap) {   // counted, so the tab can say some are not listed
         s->over++;
@@ -691,11 +730,14 @@ static int scan_entry(const char *name, int kind, uint64_t size, void *ctx) {
         ini_value(ini, "version", r.version, sizeof r.version);
         ini_value(ini, "group", r.group, sizeof r.group);
         ini_value(ini, "group_name", r.group_name, sizeof r.group_name);
+        char builtin[8] = "";
+        ini_value(ini, "builtin", builtin, sizeof builtin);
+        r.builtin = builtin[0] == '1';
         if (!valid_id(r.group)) r.group[0] = 0;
         free(ini);
     }
     r.installed = 1;
-    r.enabled = in_list(!strcmp(r.kind, "romfs") ? "romfs-enabled.txt" : "enabled.txt", name);
+    r.enabled = in_list(list_of(r.kind), name);
     s->rows[s->n++] = r;
     return 1;
 }
@@ -723,6 +765,7 @@ static void rescan(void) {
             if (!strcmp(have[k].id, r.id)) {
                 r.installed = 1;
                 r.enabled = have[k].enabled;
+                r.pack = have[k].pack;
                 r.update = strcmp(have[k].version, r.version) != 0;
                 have[k].id[0] = 0;   // joined
             }
@@ -915,6 +958,7 @@ static void remove_job(const char *id) {
     }
     write_list("romfs-enabled.txt", id, 0);
     write_list("enabled.txt", id, 0);
+    if (in_list(PACK_LIST, id)) write_list(PACK_LIST, id, 0);
     if (in_list("catalog.txt", id)) write_list("catalog.txt", id, 0);
     romfs_mods_reload();
     // renamed first, so a file the game still has open cannot keep a half-deleted mod under its own name
@@ -1081,15 +1125,24 @@ void modlib_install(const char *id) {
 }
 
 void modlib_remove(const char *id) {
-    if (id && valid_id(id)) start(JOB_REMOVE, id);
+    if (!id || !valid_id(id)) return;
+    int builtin = 0;
+    plat_mutex_lock(&lock);
+    for (int i = 0; i < view.count; i++)
+        if (!strcmp(view.rows[i].id, id)) builtin |= view.rows[i].builtin;
+    plat_mutex_unlock(&lock);
+    if (builtin) {   // shipped with the build: can't be downloaded again (the button is grayed; this is the guard)
+        rt_log("mods: %s is built in; it can be turned off, not removed", id);
+        return;
+    }
+    start(JOB_REMOVE, id);
 }
 
 void modlib_reread_enabled(void) {
     plat_mutex_lock(&lock);
     for (int i = 0; i < view.count; i++)
         if (view.rows[i].installed)
-            view.rows[i].enabled = in_list(!strcmp(view.rows[i].kind, "romfs") ? "romfs-enabled.txt" : "enabled.txt",
-                                           view.rows[i].id);
+            view.rows[i].enabled = in_list(list_of(view.rows[i].kind), view.rows[i].id);
     publish_locked();
     plat_mutex_unlock(&lock);
 }
@@ -1100,12 +1153,15 @@ void modlib_set_enabled(const char *id, int on) {
 
 static void set_enabled_now(const char *id, int on) {
     char kind[8] = "";   // copied: the view may change once the lock is dropped
+    int pack = 0;
     plat_mutex_lock(&lock);
     for (int i = 0; i < view.count; i++)
-        if (!strcmp(view.rows[i].id, id) && view.rows[i].installed) memcpy(kind, view.rows[i].kind, sizeof kind);
+        if (!strcmp(view.rows[i].id, id) && view.rows[i].installed)
+            memcpy(kind, view.rows[i].kind, sizeof kind), pack = view.rows[i].pack;
     plat_mutex_unlock(&lock);
     if (!kind[0]) return;
-    int ok = !strcmp(kind, "romfs") ? romfs_mods_set(id, on) : write_list("enabled.txt", id, on);
+    int ok = !strcmp(kind, "romfs") ? romfs_mods_set(id, on) : write_list(list_of(kind), id, on);
+    if (ok && pack && strcmp(kind, "pack")) ok = write_list(PACK_LIST, id, on);   // the mod's own content pack
     if (!ok)
         set_message(1, "%s could not be turned %s: its list of mods could not be written (the log says why).", id,
                     on ? "on" : "off");

@@ -6,7 +6,7 @@
     python -m installer.mods --dest DIR add FILE [--id ID] [--top FOLDER] [--yes]   a mod archive downloaded by hand
     python -m installer.mods --dest DIR remove|enable|disable ID
 
-Two kinds of mod, as the library's index-3.json lists them (INDEX_FILE):
+Two kinds of mod, as the library's index-3.json lists them (INDEX_FILE), and a third the player adds:
   lua    mods/<id>/ with mod.ini and main.lua, run by runtime/mods.c. On when listed in mods/enabled.txt; installed
          ones are also listed in mods/catalog.txt so the game's Mods page shows them while off. Read at start-up.
   romfs  mods/<id>/romfs/<game path>, files in place of the game's own (runtime/romfs_mods.c). On when listed in
@@ -14,6 +14,12 @@ Two kinds of mod, as the library's index-3.json lists them (INDEX_FILE):
          lines win when two mods have the same file (the game merges data tables, bdat/*.bdat, instead:
          runtime/bdat_merge.c); a mod turned on goes last, at the lowest priority (as in the game's Mods tab), and is
          moved up there if it should win.
+  pack   mods/<id>/sim-online/*.txt, a content pack for simulated online's Living Mira (runtime/sim_cast.c,
+         docs/sim-online/packs.md). On when listed in mods/sim-online-packs.txt, earlier lines winning as in
+         romfs-enabled.txt; read at the next start. Added from an archive with a sim-online folder; the mod is named
+         after the pack's own "pack:" line, so an update lands in the same folder and the saved characters keep
+         their keys. A game-file or Lua mod with a sim-online folder of its own carries a pack too: it goes on and
+         off with the mod.
 A game-file mod comes from its author's page as a zip or RAR (installer/archive.py), ideally in the Switch layout:
 romfs/<path>, or romfs/mod/<path> for mods made for the XCXDE mod loader, possibly inside top folders
 (atmosphere/contents/<title id>/romfs). exefs/ (Switch code) is not used. An archive without a romfs folder is read
@@ -137,6 +143,14 @@ def save_record(root, record):
     write_text(root / 'library.json', json.dumps(record, indent=1, sort_keys=True) + '\n')
 
 
+PACK_DIR = 'sim-online'               # a content pack's folder in a mod (runtime/sim_cast.c, load_pack)
+PACK_LIST = 'sim-online-packs.txt'    # the packs that are on
+
+
+def has_pack(folder):
+    return (folder / PACK_DIR).is_dir()
+
+
 def kind_of(root, mid, record=None):
     rec = (record or load_record(root)).get(mid)
     if rec:
@@ -146,10 +160,13 @@ def kind_of(root, mid, record=None):
         return 'romfs'
     if (folder / 'mod.ini').is_file():
         return 'lua'
+    if has_pack(folder):
+        return 'pack'
     return None
 
 
-LISTS = {'romfs': 'romfs-enabled.txt', 'lua': 'enabled.txt'}
+LISTS = {'romfs': 'romfs-enabled.txt', 'lua': 'enabled.txt', 'pack': PACK_LIST}
+INDEX_KINDS = ('romfs', 'lua')   # the kinds a library entry may be; packs come from archives the player adds
 
 
 # ---- mods put in mods/ by hand ---------------------------------------------------------------------------------------
@@ -247,6 +264,20 @@ def normalise(root):
         if (top / 'mod.ini').is_file():
             notes.append(('mods.skip_lua_name', {'folder': name}))
             continue
+        if name.lower() != 'romfs' and has_pack(top) and not find_romfs(top):   # a content pack: only its name
+            if valid_id(name):
+                continue
+            mid = free_id(root, slug(name), top)
+            try:
+                if mid != name:
+                    os.replace(top, root / mid)
+                if not (root / mid / 'library.ini').exists():
+                    write_info(root / mid, 'pack', name, source='folder')
+            except OSError as e:
+                notes.append(('mods.skip_move_failed', {'folder': name, 'detail': str(e)}))
+                continue
+            notes.append(('mods.moved', {'folder': name, 'id': mid}))
+            continue
         if name.lower() == 'romfs':
             romfs = top
         else:
@@ -297,7 +328,7 @@ def normalise(root):
 
 
 def installed(dest, notes=None):
-    """[{id, kind, version, name, enabled}] for every mod folder, the manager's or one put there by hand. Folders put
+    """[{id, kind, version, name, enabled, pack}] for every mod folder (pack: it has a content pack), the manager's or one put there by hand. Folders put
     there in another layout are moved first (normalise); notes, a list, gets its lines."""
     root = mods_dir(dest)
     if not root.is_dir():
@@ -314,7 +345,8 @@ def installed(dest, notes=None):
             continue
         rec = dict(record.get(folder.name, {}), **read_info(folder))   # library.ini is the newer word
         out.append({'id': folder.name, 'kind': kind, 'version': rec.get('version', ''),
-                    'name': rec.get('name') or folder.name, 'enabled': folder.name in on.get(kind, ())})
+                    'name': rec.get('name') or folder.name, 'enabled': folder.name in on.get(kind, ()),
+                    'pack': has_pack(folder)})
     return out
 
 
@@ -358,7 +390,7 @@ def fetch_index(source=None):
         raise ModError('mods.index_format')
     out, taken = [], set()
     for m in data['mods']:
-        if not (isinstance(m, dict) and valid_id(m.get('id')) and m.get('kind') in LISTS and usable_parts(m)):
+        if not (isinstance(m, dict) and valid_id(m.get('id')) and m.get('kind') in INDEX_KINDS and usable_parts(m)):
             continue
         ids = {m['id']} | ({p['mid'] for p in parts_of(m)} if m['kind'] == 'romfs' else set())
         if ids & taken:   # an id an earlier entry or its parts have: one mod folder can't be two entries
@@ -512,19 +544,21 @@ def preview(dest, path, top=None, layout=None):
         p = mod_layout.plan(members, GamePaths.of_install(dest), top)
     except (archive.ArchiveError, mod_layout.LayoutError) as e:
         raise ModError(e.id, **e.params) from e
-    if sum(m.size for m in members if m.name in p.files) > UNPACK_LIMIT:
+    if sum(m.size for m in members if m.name in p.files or m.name in p.pack) > UNPACK_LIMIT:
         raise ModError('mods.zip_too_big')
     return p
 
 
 def unpack_romfs(path, folder, dest=None, plan=None, layout=None):
-    """Unpacks an archive's game files into folder/romfs/ by plan (default: preview's against dest); folder exists
-    and holds no romfs/ yet. Returns the number of files."""
+    """Unpacks an archive's game files into folder/romfs/ and its content pack's files into folder/sim-online/ by
+    plan (default: preview's against dest); folder exists and holds neither yet. Returns the number of files."""
     p = plan or preview(dest or folder, path, layout=layout)
+    picks = {m: 'romfs/' + g for m, g in p.files.items()}
+    picks.update({m: f'{PACK_DIR}/{f}' for m, f in p.pack.items()})
     try:
         if archive.kind_of(path) == 'rar' and layout is None:
             layout = setup_layout()
-        return archive.extract(path, layout, p.files, Path(folder) / 'romfs', UNPACK_LIMIT)
+        return archive.extract(path, layout, picks, Path(folder), UNPACK_LIMIT)
     except archive.ArchiveError as e:
         raise ModError(e.id, **e.params) from e
 
@@ -694,26 +728,52 @@ def archive_name(path):
     return stem
 
 
+def pack_info(folder):
+    """The pack info of a content pack's files (its pack, name and version lines, from the first file by name that
+    has them); {} when none does."""
+    out = {}
+    for f in sorted(folder.glob('*.txt'), key=lambda p: p.name):
+        try:
+            lines = f.read_text(encoding='utf-8-sig', errors='replace').splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            key, colon, value = line.strip().partition(':')
+            if line.startswith('['):
+                break   # the pack info comes before the first section
+            if colon and key.strip() in ('pack', 'name', 'version') and value.strip():
+                out.setdefault(key.strip(), value.strip())
+    return out
+
+
 def add_archive(dest, path, mid=None, name=None, plan=None, layout=None):
-    """Installs a game-file mod archive (zip or RAR) the player downloaded, by plan (default: preview's); the id
-    and name come from the file name when not given."""
+    """Installs a mod archive (zip or RAR) the player downloaded, by plan (default: preview's): game files, a
+    content pack, or both. The id and name come from the file name when not given; a content pack's own pack line
+    and name win over the file name's, so a newer version of the pack replaces the older one."""
     path = Path(path)
+    p = plan or preview(dest, path, layout=layout)
+    kind = 'romfs' if p.files else 'pack'
     shown = name or archive_name(path)
-    if not mid:
-        mid = slug(shown)
-    if not valid_id(mid):
-        raise ModError('mods.bad_id', id=mid)
     root = mods_dir(dest)
     root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=root, prefix='.install-') as tmp:
-        staged = Path(tmp) / mid
+        staged = Path(tmp) / 'mod'
         staged.mkdir()
-        unpack_romfs(path, staged, dest, plan, layout)
+        unpack_romfs(path, staged, dest, p, layout)
+        info = pack_info(staged / PACK_DIR) if p.pack else {}
+        if not mid and valid_id(info.get('pack')):
+            mid = info['pack']
+        if not name and info.get('name'):
+            shown = info['name']
+        if not mid:
+            mid = slug(shown)
+        if not valid_id(mid):
+            raise ModError('mods.bad_id', id=mid)
         source = archive.kind_of(path) or 'archive'   # 'zip' or 'rar'
-        write_info(staged, 'romfs', shown, source=source)
+        write_info(staged, kind, shown, version=info.get('version', ''), source=source)
         place(root, mid, staged)
     record = load_record(root)
-    record[mid] = {'kind': 'romfs', 'version': '', 'name': shown, 'source': source}
+    record[mid] = {'kind': kind, 'version': info.get('version', ''), 'name': shown, 'source': source}
     save_record(root, record)
     return mid
 
@@ -725,20 +785,32 @@ def set_enabled(dest, mid, on):
     kind = kind_of(root, mid)
     if not kind or not (root / mid).is_dir():
         raise ModError('mods.not_installed', id=mid)
-    path = root / LISTS[kind]
-    # read once: the game's Mods tab writes the same list, and the later of two writers wins (each writes it whole)
-    listed = read_list(path)
-    ids = [i for i in listed if i != mid]
-    if not on:
-        write_list(path, ids)
-    elif mid not in listed:   # a game-file mod goes last, a Lua mod first; one already on keeps its place
-        write_list(path, ids + [mid] if kind == 'romfs' else [mid] + ids)
+    lists = [kind]
+    if kind != 'pack' and has_pack(root / mid):   # a mod's own content pack goes on and off with it
+        lists.append('pack')
+    for k in lists:
+        path = root / LISTS[k]
+        # read once: the game's Mods tab writes the same list, and the later of two writers wins (each writes it whole)
+        listed = read_list(path)
+        ids = [i for i in listed if i != mid]
+        if not on:
+            write_list(path, ids)
+        elif mid not in listed:   # a game-file mod or pack goes last, a Lua mod first; one already on keeps its place
+            write_list(path, ids + [mid] if k != 'lua' else [mid] + ids)
+
+
+def is_builtin(dest, mid):
+    """A mod shipped with the build (library.ini builtin = 1, runtime/sim_mods.c): it can't be downloaded again, so it
+    can be turned off but not removed."""
+    return bool(valid_id(mid) and read_info(mods_dir(dest) / mid).get('builtin') == '1')
 
 
 def remove(dest, mid):
     root = mods_dir(dest)
     if not valid_id(mid) or not (root / mid).is_dir():
         raise ModError('mods.not_installed', id=mid)
+    if is_builtin(dest, mid):
+        raise ModError('mods.builtin', mod=mid)
     kind = kind_of(root, mid)
     if kind:
         set_enabled(dest, mid, False)

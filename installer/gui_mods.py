@@ -260,7 +260,8 @@ class ModsWindow:
             b['install'].state(state(target and in_library and (not target['installed'] or target.get('update'))))
             b['toggle'].configure(text=self.cat('mods.turn_off' if target and target['enabled'] else 'mods.turn_on'))
             b['toggle'].state(state(target and target['installed']))
-            b['remove'].state(state(target and target['installed']))
+            mid = target and (target.get('mid') or target.get('id'))
+            b['remove'].state(state(target and target['installed'] and not mods.is_builtin(self.dest, mid)))
         b['add_zip'].state(state(True))
         b['refresh'].state(state(True))
         if not e:
@@ -279,8 +280,14 @@ class ModsWindow:
             text += '\n' + self.cat('mods.has_parts', count=len(e['parts']))
         if e.get('notes'):
             text += '\n' + e['notes']
+        if target and target.get('installed') and mods.is_builtin(self.dest, target.get('mid') or target.get('id')):
+            text += '\n' + self.cat('mods.builtin_note')
         if e['kind'] == 'lua':
             text += '\n' + self.cat('mods.lua_restart')
+        if e['kind'] == 'pack':
+            text += '\n' + self.cat('mods.pack_restart')
+        elif e.get('pack'):   # a game-file or Lua mod with a content pack of its own
+            text += '\n' + self.cat('mods.has_pack')
         self.detail.configure(text=text)
         if e.get('homepage'):
             self.page.pack(anchor='w', pady=(6, 0))

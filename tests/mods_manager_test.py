@@ -32,6 +32,10 @@ NOT_MODS = ('Readme Only/readme.txt', 'Two/a/romfs/x', 'Two/b/romfs/y', 'Other/0
             # folders of cheats only (runtime/cheats.c reads them for the Cheats tab): no note in either mods manager
             '2Auto Pickup (x250)/cheats/EC4ED46BBC4A9EBB.txt',
             'Atmo Cheat/atmosphere/contents/0100453019AA8000/cheats/EC4ED46BBC4A9EBB.txt')
+# content packs for simulated online (runtime/sim_cast.c): one to rename, one already right, a game-file mod with one
+PACKS = ('Night Market/sim-online/cast.txt', 'Night Market/readme.txt', 'good-pack/sim-online/lines.txt',
+         'Both Mod/romfs/bdat/b.bdat', 'Both Mod/sim-online/cast.txt')
+PACK_TEXT = 'format: sim-online 1\npack: night-market\nname: Night Market regulars\nversion: 1.2\n\n[remove]\nall\n'
 
 
 def clang():
@@ -64,6 +68,24 @@ class ModsTest(unittest.TestCase):
     def files(self, mid):
         root = self.dest / 'mods' / mid / 'romfs'
         return sorted(p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file())
+
+    def test_a_built_in_mod_turns_off_but_is_not_removed(self):
+        # the build's own parts (runtime/sim_mods.c) can't be downloaded again: library.ini builtin = 1
+        part = self.dest / 'mods' / 'sim-online.division-ranks'
+        (part / 'romfs').mkdir(parents=True)
+        mods.write_info(part, 'romfs', 'Simulated Online: Division ranks', group='sim-online', part='division-ranks')
+        with open(part / 'library.ini', 'a', encoding='utf-8') as f:
+            f.write('builtin = 1\n')
+        mods.set_enabled(self.dest, 'sim-online.division-ranks', True)
+        self.assertTrue(mods.is_builtin(self.dest, 'sim-online.division-ranks'))
+        with self.assertRaises(mods.ModError) as e:
+            mods.remove(self.dest, 'sim-online.division-ranks')
+        self.assertEqual(e.exception.id, 'mods.builtin')
+        self.assertTrue(part.is_dir())
+        mods.set_enabled(self.dest, 'sim-online.division-ranks', False)
+        self.assertNotIn('sim-online.division-ranks', mods.read_list(self.dest / 'mods' / 'romfs-enabled.txt'))
+        mods.set_enabled(self.dest, 'sim-online.division-ranks', True)
+        self.assertIn('sim-online.division-ranks', mods.read_list(self.dest / 'mods' / 'romfs-enabled.txt'))
 
     def test_layouts(self):
         # romfs/<path>, romfs/mod/<path> (the XCXDE mod loader) and a top folder; exefs is left out
@@ -148,6 +170,61 @@ class ModsTest(unittest.TestCase):
                           ('mods.skip_other_game', 'Other'), ('mods.skip_two_romfs', 'Two'), ('mods.skip_zip', 'mod.zip')])
         self.assertTrue((self.dest / 'mods' / 'Two' / 'a' / 'romfs' / 'x').is_file())   # left as it was
 
+    def test_packs(self):
+        # a content pack is a mod of its own kind, on in sim-online-packs.txt; a mod's own pack goes on and off with it
+        self.put(*PACKS)
+        notes = []
+        have = {m['id']: m for m in mods.installed(self.dest, notes)}
+        self.assertEqual({k: (m['kind'], m['pack']) for k, m in have.items()},
+                         {'night-market': ('pack', True), 'good-pack': ('pack', True), 'both-mod': ('romfs', True)})
+        self.assertEqual(sorted(p['folder'] for i, p in notes if i == 'mods.moved'), ['Both Mod', 'Night Market'])
+        self.assertEqual(have['night-market']['name'], 'Night Market')
+        self.assertTrue((self.dest / 'mods' / 'both-mod' / 'sim-online' / 'cast.txt').is_file())
+        packs, romfs = self.dest / 'mods' / 'sim-online-packs.txt', self.dest / 'mods' / 'romfs-enabled.txt'
+        mods.set_enabled(self.dest, 'good-pack', True)
+        mods.set_enabled(self.dest, 'night-market', True)
+        self.assertEqual(packs.read_text(), 'good-pack\nnight-market\n')   # the one turned on later goes last
+        self.assertFalse(romfs.exists())
+        mods.set_enabled(self.dest, 'both-mod', True)
+        self.assertEqual((packs.read_text(), romfs.read_text()), ('good-pack\nnight-market\nboth-mod\n', 'both-mod\n'))
+        mods.set_enabled(self.dest, 'both-mod', False)
+        self.assertEqual((packs.read_text(), romfs.read_text()), ('good-pack\nnight-market\n', ''))
+        mods.remove(self.dest, 'good-pack')
+        self.assertEqual(packs.read_text(), 'night-market\n')
+        self.assertEqual(sorted(m['id'] for m in mods.installed(self.dest)), ['both-mod', 'night-market'])
+
+    def test_pack_archives(self):
+        # an archive of a pack only: named after its pack line, no look needed; a newer version lands in the same folder
+        path = Path(self.tmp.name) / 'Night Market v1.2.zip'
+        with zipfile.ZipFile(path, 'w') as z:
+            z.writestr('Night Market v1.2/sim-online/cast.txt', PACK_TEXT)
+            z.writestr('Night Market v1.2/sim-online/lines.txt', 'format: sim-online 1\n')
+            z.writestr('Night Market v1.2/sim-online/notes/x.txt', 'not read by the game')
+            z.writestr('Night Market v1.2/readme.txt', 'read me')
+        p = mods.preview(self.dest, path)
+        self.assertEqual((p.how, sorted(p.pack.values()), p.files), ('pack', ['cast.txt', 'lines.txt'], {}))
+        self.assertFalse(mods.mod_layout.needs_confirm(p))
+        self.assertEqual(mods.add_archive(self.dest, path), 'night-market')
+        folder = self.dest / 'mods' / 'night-market'
+        self.assertEqual(sorted(f.name for f in folder.rglob('*') if f.is_file()), ['cast.txt', 'library.ini', 'lines.txt'])
+        info = mods.read_info(folder)
+        self.assertEqual((info['kind'], info['name'], info['version']), ('pack', 'Night Market regulars', '1.2'))
+        self.assertEqual(mods.add_archive(self.dest, path), 'night-market')   # again: replaced, not night-market-2
+        self.assertEqual([m['id'] for m in mods.installed(self.dest)], ['night-market'])
+        # game files and a pack: a game-file mod that carries its pack
+        both = self.zip(['Both/romfs/bdat/x.bdat', 'Both/sim-online/cast.txt'])
+        p = mods.preview(self.dest, both)
+        self.assertEqual((p.how, p.files, list(p.pack.values())), ('romfs', {'Both/romfs/bdat/x.bdat': 'bdat/x.bdat'},
+                                                                   ['cast.txt']))
+        mods.add_archive(self.dest, both, 'both')
+        self.assertEqual(self.files('both'), ['bdat/x.bdat'])
+        self.assertTrue((self.dest / 'mods' / 'both' / 'sim-online' / 'cast.txt').is_file())
+        self.assertEqual(mods.read_info(self.dest / 'mods' / 'both')['kind'], 'romfs')
+        # two packs side by side
+        with self.assertRaises(mods.ModError) as e:
+            mods.add_archive(self.dest, self.zip(['a/sim-online/x.txt', 'b/sim-online/y.txt']), 'two')
+        self.assertEqual(e.exception.id, 'mods.zip_two_packs')
+
     @unittest.skipUnless(clang(), 'needs clang (MSYS2 UCRT64)')
     def scan_exe(self):
         """tests/mod_library_scan.c built against runtime/mod_library.c (through romfs_mods.c's include of it)."""
@@ -176,7 +253,7 @@ class ModsTest(unittest.TestCase):
         # runtime/mod_library.c, normalise, on one copy and normalise here on another: the same files end up in the
         # same places, the same folders are named, and romfs_mods.c finds a moved mod's file once it is on
         exe = self.scan_exe()
-        self.put(*HAND_PLACED, *NOT_MODS)
+        self.put(*HAND_PLACED, *NOT_MODS, *PACKS)
         game = Path(self.tmp.name) / 'game'
         shutil.copytree(self.dest / 'mods', game)
         env = dict(os.environ, XCX_MOD_DIR=str(game))

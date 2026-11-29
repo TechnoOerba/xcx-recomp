@@ -80,6 +80,13 @@ what is in `mods/`:
   out. **Add archive...** does the same for a zip or RAR the player downloaded. They are on when listed in
   `mods/romfs-enabled.txt`, which the game reads again twice a second (`runtime/romfs_mods.c`), so they switch while
   it runs.
+- Content packs for simulated online's Living Mira ([sim-online/packs.md](sim-online/packs.md)) come from **Add
+  archive...**: an archive with a `sim-online` folder of `.txt` files is installed as `mods/<id>/sim-online/`, where
+  `<id>` is the pack's own `pack:` line (else the archive's name), so a newer version replaces the older one and the
+  saves keep the characters' keys. An archive of only a pack (and read-me files) installs without a look; two packs
+  side by side are refused. Packs are on when listed in `mods/sim-online-packs.txt`, a pack turned on going last, and
+  apply at the next start. A game-file or Lua mod with a `sim-online` folder of its own carries a pack: it goes on and
+  off with the mod. A pack folder put in `mods/` by hand only has its name changed to an id.
 - Some sites let people download only from the mod's own page (Nexus Mods). The library lists such a mod with
   `"download": "manual"`, the file's page, its name, size and SHA-256. **Install** then explains that, opens the page
   in the browser on request and asks for the downloaded file; the manager checks it against the library like a
@@ -142,8 +149,9 @@ save: [mod-state.md](mod-state.md).
 
 The game's F1 menu has the same manager on its **Mods** tab (`runtime/mod_library.c`: WinHTTP downloads on Windows,
 curl on Linux, `runtime/mod_zip.c` unpacks), with the same checks and folder layout. Both write
-`mods/<id>/library.ini` (name, author, version, kind; a part also group and group_name), so each sees the other's
-installs and updates. Its list holds 64 mods; past that, the tab says how many are not listed.
+`mods/<id>/library.ini` (name, author, version, kind: `romfs`, `lua` or `pack`; a part also group and group_name),
+so each sees the other's installs and updates. Its list holds 64 mods; past that, the tab says how many are not
+listed. The game's tab lists and switches content packs too.
 
 Setup's look (`installer/theme.py`) takes the colours of the F1 menu (`runtime/ui/menu.cpp`, `style_init`).
 

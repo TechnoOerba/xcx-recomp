@@ -485,7 +485,10 @@ static bool library(float scale,bool focus_first) {
         if(r.author[0])ImGui::TextDisabled(menu_text(UI_MODS_BY),r.author);
         if(r.description[0])ImGui::TextWrapped("%s",r.description);
         if(r.notes[0]){ImGui::PushTextWrapPos(0);ImGui::TextDisabled("%s",r.notes);ImGui::PopTextWrapPos();}
-        ImGui::PushTextWrapPos(0);ImGui::TextDisabled("%s",menu_text(strcmp(r.kind,"lua")?UI_MODS_KIND_ROMFS:UI_MODS_KIND_LUA));ImGui::PopTextWrapPos();
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("%s",menu_text(!strcmp(r.kind,"lua")?UI_MODS_KIND_LUA:!strcmp(r.kind,"pack")?UI_MODS_KIND_PACK:UI_MODS_KIND_ROMFS));
+        if(r.pack&&strcmp(r.kind,"pack"))ImGui::TextDisabled("%s",menu_text(UI_MODS_HAS_PACK));   // a mod's own content pack
+        ImGui::PopTextWrapPos();
         if(r.installed&&r.enabled&&!strcmp(r.kind,"romfs")){   // its place in the Mod priority list below
             static char rank_id[65];static int rank,ranks;static double rank_next;static uint64_t rank_gen=~0ull;
             if(strcmp(rank_id,r.id)||(v.generation!=rank_gen&&idle)||ImGui::GetTime()>=rank_next){   // as mod_priority
@@ -520,10 +523,13 @@ static bool library(float scale,bool focus_first) {
             pane_item();
             ImGui::SameLine(0,24*scale);
             bool sure=!strcmp(confirm_remove,r.id);
+            ImGui::BeginDisabled(r.builtin!=0);   // shipped with the build: off, never removed
             if(ImGui::Button(menu_text(sure?UI_MODS_REMOVE_CONFIRM:UI_MODS_REMOVE))){
                 if(sure){modlib_remove(r.id);confirm_remove[0]=0;}else snprintf(confirm_remove,sizeof confirm_remove,"%s",r.id);
             }
+            ImGui::EndDisabled();
             pane_item();
+            if(r.builtin){ImGui::PushTextWrapPos(0);ImGui::TextDisabled("%s",menu_text(UI_MODS_BUILTIN));ImGui::PopTextWrapPos();}
         }
         ImGui::EndDisabled();
         detail_focus=false;   // nothing to focus (busy, or no button): dropped

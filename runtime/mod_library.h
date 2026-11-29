@@ -15,7 +15,7 @@ typedef struct {
 
 typedef struct {
     char id[65];
-    char kind[8];             // "romfs" (game files) or "lua"
+    char kind[8];             // "romfs" (game files), "lua" or "pack" (a content pack for simulated online)
     char name[96];
     char author[64];
     char description[400];
@@ -24,10 +24,14 @@ typedef struct {
     char version[32];         // the library's version; empty when the mod is not in the library
     uint64_t size;            // bytes of the download (a romfs mod's zip)
     int in_library, installed, enabled, update;
+    int pack;                 // it has a content pack (a sim-online folder): a pack, or a mod that carries one
     // A part of a library entry that comes in parts (installer/mods.py, install_part): the entry's id and its name,
     // from library.ini. The Mods tab lists an entry's parts together under one row that opens.
     char group[65];
     char group_name[96];
+    // Shipped with the build (library.ini builtin = 1, runtime/sim_mods.c): it can't be downloaded again, so it can be
+    // turned off but not removed.
+    int builtin;
 } ModLibRow;
 
 enum { MODLIB_IDLE, MODLIB_LOADING, MODLIB_WORKING };
@@ -53,9 +57,10 @@ void modlib_snapshot(ModLibView *v);
 void modlib_refresh(void);
 // Installs or updates a library mod; a mod that was on stays on, a new one starts off.
 void modlib_install(const char *id);
-// Turns the mod off and deletes its folder.
+// Turns the mod off and deletes its folder (not a built-in mod: those are only turned off).
 void modlib_remove(const char *id);
-// romfs mods switch while the game runs; Lua mods apply at the next start.
+// romfs mods switch while the game runs; Lua mods and content packs apply at the next start. A mod's own content
+// pack goes on and off with it.
 void modlib_set_enabled(const char *id, int on);
 // Reads the lists again for which installed mods are on, after another part of the game rewrote one (the Mods tab's
 // Revert to the start-up list).

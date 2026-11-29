@@ -15,6 +15,10 @@ or loose at the top ("bdat/common.bdat"). plan() reads such an archive the way a
   3. Otherwise: the top is the first folder that holds a folder the game is known to have (KNOWN_TOP), below any
      folders that hold nothing else. Not sure: the player sees the result and confirms it.
 
+A content pack for simulated online (docs/sim-online/packs.md) is a sim-online folder of .txt files: the one nearest
+the top is the pack (pack_files), and the rest of the archive is read as above. An archive of only a pack (and read-me
+files) is a pack mod (how 'pack').
+
 Files that are not game files are left out and named: exefs/ (Switch code, which XCX Recomp does not run), read-me
 files, pictures, archives inside the archive. Files under the chosen top that the game does not have are installed
 (a mod may add files) but named, since a misplaced file is the usual reason a mod does nothing.
@@ -45,10 +49,11 @@ class Plan:
     matched: int = 0            # files that are files of the game (when the game's files are known)
     added: list = field(default_factory=list)      # game paths the game does not have
     left_out: list = field(default_factory=list)   # (member name, reason): 'exefs', 'doc', 'outside', 'dir_only'
+    pack: dict = field(default_factory=dict)       # archive member name -> file name in the mod's sim-online folder
 
     @property
     def sure(self):
-        return self.how in ('romfs', 'loader', 'matched')
+        return self.how in ('romfs', 'loader', 'matched', 'pack')
 
     @property
     def tables(self):
@@ -192,12 +197,38 @@ def known_tops(files):
     return out
 
 
+PACK_DIR = 'sim-online'
+
+
+def pack_files(files):
+    """The content pack of an archive: ({member: file name} for the .txt files right inside its sim-online folder,
+    the folder), or ({}, None). Raises LayoutError 'mods.zip_two_packs' when two are as near the top."""
+    parent = lambda n: n.rsplit('/', 1)[0] if '/' in n else ''
+    dirs = sorted({parent(n) for n in files if parent(n).split('/')[-1].lower() == PACK_DIR
+                   and n.lower().endswith('.txt')}, key=lambda d: (d.count('/'), d))
+    if not dirs:
+        return {}, None
+    near = [d for d in dirs if d.count('/') == dirs[0].count('/')]
+    if len(near) > 1:
+        raise LayoutError('mods.zip_two_packs', folders=', '.join(near))
+    top = dirs[0]
+    return {n: n.rsplit('/', 1)[1] for n in files if parent(n) == top and n.lower().endswith('.txt')}, top
+
+
 def plan(members, game=None, top=None):
     """The Plan for an archive's members (archive.Member). game: a GamePaths, or None when unknown. top: the folder
     the player picked as the top of the game's folders (after 'layout.several'), else None."""
     files = check_members(members)
     if not files:
         raise LayoutError('archive.empty')
+    pack, folder = pack_files(files)
+    if pack:   # the pack's folder is set aside; what is left is read for game files
+        rest = [n for n in files if not n.startswith(folder + '/')]
+        if not any(not doc_like(n) or 'romfs' in n.lower().split('/') for n in rest):
+            return Plan({}, 'pack', folder, left_out=[(n, 'doc') for n in rest], pack=pack)
+        p = plan([m for m in members if m.name in rest or m.type == 'dir' and not m.name.startswith(folder)], game, top)
+        p.pack = pack
+        return p
     if top is not None:
         picks, left = under(files, top)
         if not picks:
@@ -264,6 +295,9 @@ def describe(p, cat):
         return shown + (cat('layout.more', count=len(items) - SHOWN) if len(items) > SHOWN else '')
     lines = []
     n = len(p.files)
+    pack = cat('layout.pack', count=len(p.pack), files=names(sorted(p.pack.values()))) if p.pack else None
+    if p.how == 'pack':
+        return [pack] + [cat('layout.left_doc', files=names(name for name, _ in p.left_out))] * bool(p.left_out)
     if p.how == 'matched':
         lines.append(cat('layout.matched', top=p.top or cat('layout.archive_top'), matched=p.matched, total=n))
     elif p.how == 'guessed':
@@ -283,10 +317,14 @@ def describe(p, cat):
         left = [name for name, why in p.left_out if why == reason]
         if left:
             lines.append(cat('layout.left_' + reason, files=names(left)))
+    if pack:
+        lines.append(pack)
     return lines
 
 
 def needs_confirm(p):
     """Whether the player should see the plan before anything is written: anything but a plain romfs archive whose
-    files are all the game's."""
+    files are all the game's. A content pack alone is installed as it comes."""
+    if p.how == 'pack':
+        return False
     return p.how not in ('romfs', 'loader') or bool(p.new_files) or bool(p.tables) or bool(p.map_pieces) or any(why == 'outside' for _, why in p.left_out)

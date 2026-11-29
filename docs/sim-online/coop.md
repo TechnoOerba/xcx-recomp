@@ -248,8 +248,9 @@ intended order (the hook first), and worth keeping in mind when both are on.
 
 An idea only, not designed: a co-op add-on could go further than the game's online ever did and let players meet in
 one world, each playing their own story, with a server keeping them in step. That is a different thing from the
-game's online and from simulated online, which both work through squads and menus. How it would sit beside
-simulated online:
+game's online and from simulated online, which both work through squads and menus. It fits Online mode Co-op,
+where simulated online already steps aside (only the game's network clock stays on); the points below matter only
+if BLADEs and real players are wanted in one world:
 
 - **It is a layer of its own, outside the routing table.** The table routes the game's Online menu: connecting,
   squads, followed players, the feed, squad tasks, Global Nemesis, scouting. Seeing other players in the field and

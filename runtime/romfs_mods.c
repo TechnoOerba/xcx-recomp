@@ -652,6 +652,9 @@ static int at_title;            // the last of those was a title file
 static uint32_t world_loads;    // world files loaded after a title file: one per load of the world
 int romfs_mods_at_title(void) { return __atomic_load_n(&at_title, __ATOMIC_RELAXED); }
 uint32_t romfs_mods_world_loads(void) { return __atomic_load_n(&world_loads, __ATOMIC_RELAXED); }
+// 1 once a save is loaded (or a new game started): the world's files were read after the title screen's. 0 at the
+// title and before the game has read either (romfs_game_in_world counts that "not known yet" as in the world).
+int rt_world_loaded(void) { return romfs_mods_world_loads() && !romfs_mods_at_title(); }
 
 uint64_t romfs_mod_declines(uint64_t list, uint64_t path) {
     maybe_reload();

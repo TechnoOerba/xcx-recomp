@@ -293,8 +293,8 @@ class Emitter:
 
     def replacements(self, a):
         """The lifted words of each alternative of the patched site a, in set order. Only the last word of an
-        alternative may branch out of it (bl, b, b.cond / cbz / tbz, ret); a word with @<index> (recomp/patches.py)
-        branches inside it and lifts as a Local."""
+        alternative may branch out of it (bl, b, b.cond / cbz / tbz, ret, br); a word with @<index>
+        (recomp/patches.py) branches inside it and lifts as a Local."""
         out = []
         for _, words in self.patched[a]:
             lifted = []
@@ -308,7 +308,7 @@ class Emitter:
                     lifted.append(self.mod.lifter.lift(w, a))
             for j, r in enumerate(lifted):
                 last = j == len(lifted) - 1
-                if r.kind != 'op' and not isinstance(r, Local) and not (last and r.kind in ('bl', 'b', 'bcond', 'ret')):
+                if r.kind != 'op' and not isinstance(r, Local) and not (last and r.kind in ('bl', 'b', 'bcond', 'ret', 'br')):
                     w = words[j]
                     raise patches.PatchError(f'{a:#x}: replacement word {w:08x} is a {r.kind}')
             out.append(lifted)
@@ -376,7 +376,8 @@ class Emitter:
                     r = words[-1]
                     if r.kind == 'bl':
                         calls.add(i)
-                    elif r.kind in ('b', 'bcond') and not isinstance(r, Local) and not entry <= r.target < end:
+                    elif r.kind == 'br' or (r.kind in ('b', 'bcond') and not isinstance(r, Local)
+                                            and not entry <= r.target < end):
                         exits.add(i)
             else:
                 effects.append(flags.effect(ins.cond if k == 'bcond' else ins.code or ''))
@@ -535,6 +536,8 @@ class Emitter:
                 return f'if ({fx(i, r.cond)}) {{ {jump(r.target, i)} }}'
             if r.kind == 'ret':
                 return f'{spill}return;'
+            if r.kind == 'br':   # a replacement's last word only: through rt_dispatch, as an unlisted br
+                return f'{publish(i)}{spill}c->pc = {r.target}; {MUSTTAIL} rt_dispatch(c);'
             raise patches.PatchError(f'{a:#x}: patched instruction is a {r.kind}')
 
         def patch(i, ins, a):

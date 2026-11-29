@@ -44,9 +44,10 @@ play (`runtime/sim_div.c` `balance`, on top of the game's own per-division facto
 same points an hour for a player who plays its style, so rank 10 takes about 25 hours whichever you pick. A save
 loading, or a jump of more than 400 events in a statistic at once, only moves the baseline: it earns nothing.
 
-**Classic BLADE:** with the Classic BLADE feature on, the points your own play earns (play statistics, squad tasks,
-Global Nemesis) also count toward your BLADE level; the squad share doesn't. With Classic BLADE on, play statistics
-count even while simulated online is off, and never twice.
+**Classic BLADE** is a separate mod, not part of simulated online, that can build on this ledger. When it is
+installed and on, the points your own play earns (play statistics, squad tasks, Global Nemesis) also count toward
+its BLADE level; the squad share doesn't. Play statistics then count even while simulated online is off, and never
+twice. Without the mod, the ledger counts as described above.
 
 **Each division keeps its points.** Change division and you start where you left that one. Perks always follow the
 division you are in now, at that division's rank. Changing division stays free.

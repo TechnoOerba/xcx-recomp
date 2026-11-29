@@ -2,7 +2,7 @@
 
 > **Status:** The four modes and the routing table are built and running in our test builds; Co-op and Hybrid fall
 > back to Simulated until a co-op add-on exists. The registration call and everything marked proposed are still
-> being designed, with co-op authors. "Looking ahead: a shared server" is an idea only, not designed.
+> being designed, with co-op authors. "Looking ahead: a shared world" is an idea only, not designed.
 
 Simulated online and co-op serve two kinds of players. Simulated online is for someone playing alone who wants Mira to
 feel lived in. Co-op is for people who want to play together. One setting, **Online mode**, gives each player the
@@ -244,22 +244,26 @@ intended order (the hook first), and worth keeping in mind when both are on.
 - Real players' Global Nemesis damage into the same pool, so it shows on the ranking (later).
 - A save-safety test per mode change: a save made in Hybrid loads in Off and Co-op with nothing lost.
 
-## Looking ahead: a shared server
+## Looking ahead: a shared world
 
-An idea only, not designed: if a co-op add-on later runs a dedicated server, so that many players share one Mira,
-the pieces above already leave room for it. What would carry over, and what a server would change:
+An idea only, not designed: a co-op add-on could go further than the game's online ever did and let players meet in
+one world, each playing their own story, with a server keeping them in step. That is a different thing from the
+game's online and from simulated online, which both work through squads and menus. How it would sit beside
+simulated online:
 
-- **The routing table doesn't care about transport.** A server-backed add-on is one more `ext` provider: it registers
-  the options it serves, the same as peer-to-peer co-op would, and simulated online serves the rest.
+- **It is a layer of its own, outside the routing table.** The table routes the game's Online menu: connecting,
+  squads, followed players, the feed, squad tasks, Global Nemesis, scouting. Seeing other players in the field and
+  keeping their places in step touches none of those. A shared world can route none of our options (simulated online
+  keeps serving the squad screens), some of them, or all of them.
+- **Avatars in the field are where the two would meet.** Simulated BLADEs walking around the field is an idea on our
+  side too (not built). If both exist, real players come first and BLADEs only fill an empty world, under one limit
+  on how many avatars are drawn, agreed before either is built.
+- **Missions, enemies and story progress are the add-on's.** Simulated online doesn't touch them. Each player's save
+  stays their own, and nothing from a server lands in it except through the game's own calls ([saves.md](saves.md)),
+  so losing the server means what going offline means today.
+- **What could still be shared through a server:** Global Nemesis's pool, worked out from the time
+  (`RP(t) = 1,000,000 - crowd(t) - your attempts`, [nemesis.md](nemesis.md)), so real players' damage would come off
+  the same pool and the simulated crowd fill only the rest; and the weekly division race, which each computer works
+  out on its own today ([divisions.md](divisions.md)).
 - **Ids have room.** `10.78.0.0/16` holds about 65,000 real players, and an id of neither kind still reads as an
   offline player, so a follow list survives the server going away.
-- **Global Nemesis is the first thing worth sharing.** Its schedule follows the calendar and its pool is worked out
-  from the time (`RP(t) = 1,000,000 - crowd(t) - your attempts`, [nemesis.md](nemesis.md)), so a server could hold
-  the real pool and the simulated crowd would fill only the part real players don't. It needs the "real players'
-  damage" call listed under Open.
-- **Division points could become a real tally.** Today each computer works out the weekly race on its own
-  ([divisions.md](divisions.md)); a server could add up real players' points, with the pool's BLADEs filling in.
-- **The game sets the sizes.** A squad holds 32 players and a party four, so a server with more players would sort
-  them into squads; Hybrid's rule (real players first, BLADEs fill the rest) applies inside each one.
-- **Saves keep the same rule.** Nothing from a server lands in the game's save except through the game's own calls
-  ([saves.md](saves.md)), so losing the server means what going offline means today.

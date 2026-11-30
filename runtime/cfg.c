@@ -86,7 +86,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"BOKEH", "graphics"}, {"BOKEH_SKY", "graphics"}, {"BOKEH_CLOUDS", "graphics"},
     {"CHEATS", "game"}, {"LANG", "game"}, {"MENU_LANG", "game"},
     {"DAY_LENGTH", "game"}, {"DAWN_DUSK", "game"}, {"DARK_NIGHTS", "game"},
-    {"ONLINE_MODE", "game"}, {"SIM_ONLINE", "game"}, {"SIM_ACTIVITY", "game"}, {"SIM_WORLD", "game"},
+    {"ONLINE_MODE", "game"}, {"SIM_ACTIVITY", "game"}, {"SIM_WORLD", "game"},
     {"BDAT_MERGE_AUTO", "files"},
     {"VOLUME", "audio"}, {"VOICE_LANG", "audio"}, {"PAUSE_IN_BACKGROUND", "audio"},
     {"MOTION", "input"}, {"RUMBLE_STRENGTH", "input"}, {"RUMBLE_CURVE", "input"}, {"RUMBLE_TRIGGERS", "input"},

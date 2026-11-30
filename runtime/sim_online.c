@@ -107,10 +107,12 @@ static void sim_user_ok(Cpu *c) {
 
 // main+0x4dd3f8 (online state): seconds until the squad session ends (its end time minus now; 0 without one). The
 // per-frame online update (main+0x15ae60) posts the game's "squad will be disbanded" notices at an hour and at five
-// minutes left. While joined: a week, so the squad stays (the squad's real lifetime is a decision still open).
+// minutes left. While in a squad, ours or a co-op add-on's (online_session): a week, so the squad stays (the squad's
+// real lifetime is a decision still open).
 static void sim_squad_seconds_left(Cpu *c) {
-    log_call(7, joined ? "squad time left: a week" : "squad time left: none", c);
-    c->x[0] = joined ? 7ull * 24 * 3600 : 0;
+    int in = online_session() != SESSION_NONE;
+    log_call(7, in ? "squad time left: a week" : "squad time left: none", c);
+    c->x[0] = in ? 7ull * 24 * 3600 : 0;
 }
 
 // main+0x4de270 (online manager, x8 = the result's shared pointer): Quick Assignment's matchmaking request. No

@@ -104,10 +104,10 @@ with `online_ext_session(1)` / `online_ext_session(0)`; the log shows `sim onlin
 
 Our own features read it: the division points ledger and Division Support count only in a simulated session, so a
 co-op squad never pays simulated division points. The game-facing answers read it too: the online manager's
-"connected" and "same user" queries (`sim_connected`, `sim_user_ok` in `runtime/sim_online.c`) say yes while either
-side holds a squad, so in Hybrid the game sees "in a squad" whichever side holds it. #142's `native_ui.set_session`
-feeds `online_ext_session`, so there is one answer. (The squad's time left, `sim_squad_seconds_left`, still follows
-only a simulated squad: see Open.)
+"connected" and "same user" queries and the squad's time left (`sim_connected`, `sim_user_ok`,
+`sim_squad_seconds_left` in `runtime/sim_online.c`) answer for either side's squad, so in Hybrid the game sees "in a
+squad" whichever side holds it, and doesn't post "squad will be disbanded" notices to a co-op squad. #142's
+`native_ui.set_session` feeds `online_ext_session`, so there is one answer.
 
 ### Leaving
 
@@ -265,8 +265,6 @@ intended order (the hook first), and worth keeping in mind when both are on.
 
 ## Open
 
-- The squad's time left (`sim_squad_seconds_left`) reading `online_session()` too, so a co-op squad isn't told it has
-  no time left (our side, small; the game posts "squad will be disbanded" notices from it).
 - `members` and `tasks` asking the table (our side, with the mixed roster).
 - `roster_add` and notices for real players (together, shape to agree).
 - Real players' Global Nemesis damage into the same pool, so it shows on the ranking (later).

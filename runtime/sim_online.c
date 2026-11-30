@@ -348,67 +348,13 @@ static void sim_join_session(Cpu *c) {
 // main+0x4f7210 (session per-frame update; reaches into Nintendo's library): nothing to do.
 static void sim_session_update(Cpu *c) { log_call(6, "session update", c); }
 
-// ---- Who owns each Online option. The Online row (xcx.ini online_mode)
-// picks a mode at start: Off (the game's online as shipped), Simulated (every option ours: the behavior before the
-// row), Co-op (an add-on owns every option) or Hybrid (Join Your Division ours; Play with Friends and the private
-// squads the add-on's). The mode fills a table of owners, and each host function here asks it first (sim_owns); an
-// option that isn't ours gets the game's offline answer (a request that fails, a "no"), so an add-on that hooks the
-// screens above can take it. Co-op and Hybrid need a co-op add-on, which no build has yet: they fall back to Simulated
-// with a log line. Older ini files have only sim_online (0/1): an unset online_mode follows it. The test knob
-// XCX_ONLINE_OWNERS (option:owner pairs, "friends:game,create:ext") overrides single options, for tests.
-static int mode_now = -1;
-static unsigned char owners[OPT_COUNT];
+// ---- Who serves each Online option: the routing table is runtime/online_route.c (shared with a co-op add-on, which
+// registers there). At start it fills the table from the Online row's mode; the patch set runs while any option is
+// ours, so Off and Co-op leave the game's code as shipped.
 static int ext_session;
-static const char *const opt_names[OPT_COUNT] = {"connect", "quick", "friends", "create", "passcode", "members",
-                                                 "social", "feed", "tasks", "nemesis", "scout"};
-static const char *const own_names[] = {"game", "sim", "ext"};
-static const char *const mode_names[] = {"off", "simulated", "coop", "hybrid"};
 
-int online_coop_available(void) { return 0; }   // no co-op add-on in this build; its registration will say
+static void online_owners_init(void) { rt_patch_switch(sim_set, online_route_apply(rt_patch_enabled(sim_set))); }
 
-static void online_owners_init(void) {
-    const char *m = cfg_get("XCX_ONLINE_MODE");
-    int mode = -1;
-    for (int i = 0; m && *m && i < 4; i++)
-        if (!strcmp(m, mode_names[i])) mode = i;
-    if (mode < 0) mode = rt_patch_enabled(sim_set) ? ONLINE_SIMULATED : ONLINE_OFF;   // an older ini's sim_online
-    if ((mode == ONLINE_COOP || mode == ONLINE_HYBRID) && !online_coop_available()) {
-        rt_log("sim online: online mode %s needs the co-op add-on, which is not present: simulated", mode_names[mode]);
-        mode = ONLINE_SIMULATED;
-    }
-    mode_now = mode;
-    for (int o = 0; o < OPT_COUNT; o++)
-        owners[o] = mode == ONLINE_SIMULATED ? OWN_SIM : mode == ONLINE_COOP ? OWN_EXT : OWN_GAME;
-    if (mode == ONLINE_HYBRID) {
-        for (int o = 0; o < OPT_COUNT; o++) owners[o] = OWN_SIM;   // connect, members, social, feed, tasks: ours
-        owners[OPT_FRIENDS] = owners[OPT_CREATE] = owners[OPT_PASSCODE] = OWN_EXT;
-    }
-    const char *k = cfg_get("XCX_ONLINE_OWNERS");   // test knob: "friends:game,create:ext"
-    if (k && *k) {
-        char buf[256];
-        snprintf(buf, sizeof buf, "%s", k);
-        for (char *t = strtok(buf, ", "); t; t = strtok(NULL, ", ")) {
-            char *colon = strchr(t, ':');
-            if (!colon) continue;
-            *colon = 0;
-            for (int o = 0; o < OPT_COUNT; o++)
-                for (int w = 0; w < 3; w++)
-                    if (!strcmp(t, opt_names[o]) && !strcmp(colon + 1, own_names[w])) owners[o] = (unsigned char)w;
-        }
-    }
-    // The patch set runs while any option is ours; Off and Co-op leave the game's code as shipped.
-    int any = 0;
-    for (int o = 0; o < OPT_COUNT; o++) any |= owners[o] == OWN_SIM;
-    rt_patch_switch(sim_set, any);
-    char line[256];
-    size_t n = (size_t)snprintf(line, sizeof line, "sim online: online mode %s:", mode_names[mode]);
-    for (int o = 0; o < OPT_COUNT && n < sizeof line; o++)
-        n += (size_t)snprintf(line + n, sizeof line - n, " %s=%s", opt_names[o], own_names[owners[o]]);
-    rt_log("%s", line);
-}
-
-int online_mode(void) { return mode_now < 0 ? ONLINE_OFF : mode_now; }
-int online_owner(int opt) { return mode_now < 0 || opt < 0 || opt >= OPT_COUNT ? OWN_GAME : owners[opt]; }
 int sim_owns(int opt) { return sim_online_active() && online_owner(opt) == OWN_SIM; }
 
 // Who holds the squad session: ours (joined through one of our options) or an external owner's, which says so

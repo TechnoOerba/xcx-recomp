@@ -336,7 +336,22 @@ enum { OPT_CONNECT, OPT_QUICK, OPT_FRIENDS, OPT_CREATE, OPT_PASSCODE, OPT_MEMBER
 int online_mode(void);                                      // the mode in effect this run (ONLINE_*)
 int online_owner(int opt);                                  // OWN_* of an OPT_* option
 int sim_owns(int opt);                                      // we answer that option this run
-int online_coop_available(void);                            // a co-op add-on is present (none in this build yet)
+int online_coop_available(void);                            // a co-op add-on registered (online_route.c)
+// A co-op add-on (docs/sim-online/coop.md): one call at start, before the Online mode applies (from its mod's load, or
+// native code before rt_boot); a later call is logged and ignored. The mode then routes to the add-on only the options
+// it registered; #142's card hooks reach its handlers through online_addon(). name must outlive the run.
+typedef struct {
+    unsigned size;                                     // sizeof(OnlineAddon) as the add-on built it, so the struct can grow
+    const char *name;                                  // for the log and the Online mode row
+    unsigned options;                                  // 1u << OPT_* for each Online option served
+    int  (*create)(char *passcode, int cap);           // Create Private Squad: 1 = created, passcode filled in
+    int  (*join)(const char *passcode);                // Play in Private Squad: 1 = joined, 0 = failed
+    int  (*friends)(void);                             // Play with Friends: 1 = session started
+    void (*leave)(void);                               // the player left the add-on's squad
+} OnlineAddon;
+int online_addon_register(const OnlineAddon *addon);        // 1 = accepted; reads only the fields that fit in size
+const OnlineAddon *online_addon(void);                      // the registered add-on (fields it lacked are zero), or NULL
+int online_route_apply(int sim_default);                    // online_route.c, once at start: fill the table; 1 = an option is ours
 enum { SESSION_NONE, SESSION_SIM, SESSION_EXT };
 int online_session(void);                                   // who holds the squad session now (SESSION_*)
 void online_ext_session(int on);                            // an external owner's session began (1) or ended (0)

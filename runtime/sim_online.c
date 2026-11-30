@@ -366,10 +366,15 @@ int sim_owns(int opt) { return sim_online_active() && online_owner(opt) == OWN_S
 // Who holds the squad session: ours (joined through one of our options) or an external owner's, which says so
 // through online_ext_session. Every "are we in a squad" question should go through here as owners mix.
 int online_session(void) { return joined ? SESSION_SIM : ext_session ? SESSION_EXT : SESSION_NONE; }
+// A co-op add-on's squad takes the three hire slots for its players, so from its start our scouting and recruits leave
+// the slots alone (online_ext_on), and recruits in the party head home at once (sim_recruit_ext_session).
 void online_ext_session(int on) {
+    int began = on && !ext_session;
     if (ext_session != !!on) rt_log("sim online: external session %s", on ? "began" : "ended");
     ext_session = !!on;
+    if (began) sim_recruit_ext_session();
 }
+int online_ext_on(void) { return ext_session; }
 
 static const struct { int slot; const char *name; GuestFn fn; } fns[] = {
     {0, "sim online: logged in", sim_logged_in},

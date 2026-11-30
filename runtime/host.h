@@ -357,6 +357,7 @@ int online_route_apply(int sim_default);                    // online_route.c, o
 enum { SESSION_NONE, SESSION_SIM, SESSION_EXT };
 int online_session(void);                                   // who holds the squad session now (SESSION_*)
 void online_ext_session(int on);                            // an external owner's session began (1) or ended (0)
+int online_ext_on(void);                                    // an external owner's session is on, whatever online_session says
 int sim_online_connected(void);                              // sim_online.c: logged in (Connect to Server) or in a squad
 void sim_online_poll(void);                                 // every controller read: the switch, leaving
 // Global Nemesis (sim_nemesis.c)
@@ -470,6 +471,7 @@ void sim_recruit_init(void);                                // sim_recruit.c: Ac
 void sim_recruit_poll(Cpu *c);                              // sim_recruit.c: the party back after an attempt
 void sim_recruit_attempt_over(void);                        // sim_recruit.c: the attempt ended (sim_nemesis.c)
 void sim_recruit_forget(void);
+void sim_recruit_ext_session(void);                         // sim_recruit.c: a co-op add-on's squad began; recruits head home
 int64_t sim_nemesis_boss_quiet(void);                     // seconds since the boss was last hit, -1: none
 int sim_recruit_fielded(int *ids);                         // the recruits in the party now (up to 3), in party order
 const char *sim_recruit_name(int k);

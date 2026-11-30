@@ -24,6 +24,8 @@
 // - the network time the hours are counted in (sim_network_time; the SDK's network clock aborts offline);
 // - the hire's start (hire_starts), which the server's rental record set.
 // Hires live where the game keeps them, in its save, and run out or are released as online.
+// A co-op add-on's squad (online_ext_session(1), Hybrid) takes the hire slots for its players: while it is on, the
+// search lists nobody (so nothing new is hired), hire starts are left alone and scout rank-ups pay nothing from us.
 #include "cfg.h"
 #include "host.h"
 #include <math.h>
@@ -254,7 +256,8 @@ static void sim_scout_search(Cpu *c) {
     memcpy(&cls, (const void *)(uintptr_t)(o + 0x130), 4), memcpy(&near, (const void *)(uintptr_t)(o + 0x134), 4);
     memcpy(&far, (const void *)(uintptr_t)(o + 0x138), 4);
     memcpy((void *)(uintptr_t)(o + 0x348), (const void *)(uintptr_t)(o + 0x340), 8);   // the list emptied
-    int on = sim_owns(OPT_SCOUT), n = 0, from_reg = 0;
+    int ext = online_ext_on(), on = sim_owns(OPT_SCOUT) && !ext, n = 0, from_reg = 0;
+    if (ext) rt_log("sim scout: a co-op squad holds the hire slots; nobody listed");
     if (on) {
         static _Alignas(64) uint8_t blocks[LIST_MAX][BLOCK];
         rng ^= (uint64_t)time(NULL) * 0x2545F4914F6CDD1Dull;
@@ -302,7 +305,7 @@ static void sim_scout_rankup(Cpu *c) {
     const RtLoaded *m = ldr_module(0);
     Regs r;
     regs_save(c, &r);
-    if (m && sim_owns(OPT_SCOUT)) {
+    if (m && sim_owns(OPT_SCOUT) && !online_ext_on()) {
         int ids[3], n = sim_recruit_fielded(ids);
         uint64_t g = rd64(m->base + GAMEDATA_G), sl = plausible(g) ? g + HIRE_OFF + (uint64_t)k * HIRE_SIZE : 0;
         if (k < n) rt_log("sim scout: hire slot %d is a Nemesis recruit: no scout rewards (rank %u)", k, rank);
@@ -395,5 +398,5 @@ void sim_scout_poll(Cpu *c) {
     (void)c;
     if (!rt_world_loaded() || !sim_owns(OPT_SCOUT)) return;
     cost_params();
-    hire_starts();
+    if (!online_ext_on()) hire_starts();   // a co-op squad's players in the slots keep the start the add-on gave them
 }

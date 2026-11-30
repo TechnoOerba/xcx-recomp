@@ -115,6 +115,37 @@ A squad is left through the side that holds it. A simulated squad lasts until yo
 simulated online serves, or go back to the title, which clears our session. A co-op session ends when co-op calls
 `online_ext_session(0)`; nothing in simulated online ends it for you.
 
+### The hire slots: a joining player in the party
+
+The game keeps three hired avatars at game data `G + 0xb840` (`G = *(main+0x1dc1408)`), `0x3b8` bytes each: `+0` in
+use, `+4` the name. The party is four 8-byte entries at `G + 0x1b5dc`, byte 0 the kind (3 = a hired avatar) and byte 1
+its slot. `main+0x34c570` rebuilds the live party from the entries. Simulated online fills the slots two ways: Scout
+Console hires (`OPT_SCOUT`, `runtime/sim_scout.c`) and Global Nemesis recruits (`OPT_NEMESIS`, `runtime/sim_recruit.c`).
+A co-op add-on can put a joining player's character in a slot the same way.
+
+- **In Co-op** neither of ours runs, so the slots are the add-on's. A hire from earlier simulated play is saved with the
+  game and can still be in a slot: check `+0` before taking one, and treat a used slot like a taken NPC place.
+- **The rebuild** is the game's own function. We call it on the game thread from a hooked call, after writing the
+  party entries, and save and restore the guest registers around it (`rt_call` leaves caller-saved registers changed).
+- **A hire's hours.** The game's run-out check (`main+0x15db60`, at load and later) reads the slot's start at `+0x378`
+  (bit 63 set = known, then POSIX seconds) against the seconds bought at `+0x358`. Without bit 63 it takes the start
+  as 0, so the hire has run out and is released at once, with no time left to refund. Set both for a joining player:
+  the start to now and the seconds to cover the session. The network clock it counts in is ours in every mode (the
+  `nettime` patch set), so it works in Co-op too.
+- **The host's save.** If the host saves during a session, the joining players are saved in its hire slots. At the next
+  load they are still in the party as hires until their seconds run out, and releasing one early refunds the unused
+  time. Clear the slots in `leave` and when the session ends.
+- **In Hybrid, simulated online stands down.** Scouting and recruits stay ours in Hybrid unless the add-on registers
+  them, so both sides could want the slots. From `online_ext_session(1)` to `online_ext_session(0)` (whatever
+  `online_session()` says, which reports a simulated squad first):
+  - the Scout Console lists nobody, so nothing new is hired, and we leave hire starts alone and pay no scout rank-up
+    rewards (a joining player in a slot would earn them otherwise);
+  - Accept and Recruit fields nobody;
+  - recruits already in the party head home at `online_ext_session(1)`: their slots and party entries go back at once,
+    and the party is rebuilt at our next poll.
+  So call `online_ext_session(1)` on the game thread before writing a slot. A Scout Console hire the player already
+  has stays in its slot; we never move it, so treat it as taken, as in Co-op.
+
 ### The roster: real players next to BLADEs
 
 A squad holds up to 32 players, a party up to four. In Hybrid the natural mix is real players first, BLADEs filling
@@ -219,7 +250,7 @@ So the two never step on each other:
 |---|---|---|
 | Simulated online | `runtime/sim_*.c` and `.h`, `runtime/squad_local.c`, `runtime/vk_portrait.c`, `shaders/portrait.comp`, `tools/data/sim-online/`, `docs/sim-online/` | simulated online |
 | Its patch sets | `recomp/patches-upd.txt`, sets `sim_online`, `squad_local`, `sim_nemesis`, `nettime` | simulated online |
-| The routing table | `runtime/online_route.c` (the table, `online_addon_register`, `online_addon`, `online_coop_available`), `runtime/sim_online.c` (`online_owners_init`, `online_session`, `online_ext_session`), the `OnlineAddon` struct and the `OPT_*` / `OWN_*` / `SESSION_*` enums in `runtime/host.h`, `runtime/cfg.c` row `ONLINE_MODE` | shared: changed together |
+| The routing table | `runtime/online_route.c` (the table, `online_addon_register`, `online_addon`, `online_coop_available`), `runtime/sim_online.c` (`online_owners_init`, `online_session`, `online_ext_session`, `online_ext_on`), the `OnlineAddon` struct and the `OPT_*` / `OWN_*` / `SESSION_*` enums in `runtime/host.h`, `runtime/cfg.c` row `ONLINE_MODE` | shared: changed together |
 | The overlap check | `tests/sim_online_hooks_test.py` | simulated online; reads co-op's catalogue |
 | Native screen hooks (#142) | `recomp/native_ui.py`, `runtime/mod_native_ui.c` and `.h`, `runtime/native_ui_adapter.c`, `docs/mods/05-native-ui-hooks.md` and their tests | co-op |
 | Co-op's add-on | its own folder, its native provider and Lua mod | co-op |
@@ -228,6 +259,7 @@ Before changing the other side's files, ask first. That goes for:
 - adding an option to the table (both sides read the enum);
 - a new patch site near the online manager or the squad screen;
 - text rows either side writes over in memory;
+- the hire slots and the party entries (see "The hire slots" above);
 - anything in the shared row above.
 
 A short note in the pull request or the discussion is enough.

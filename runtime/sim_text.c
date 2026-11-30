@@ -115,25 +115,36 @@ static int layout_try(void) {
     const char *e = cfg_get("XCX_SIM_LAYOUT_TRY");
     return e && *e == '1';
 }
-// The squad screen's cards say what we do with them, so a card another owner takes (co-op, in Hybrid)
-// keeps the game's own words: the row's option, or -1 for lines that aren't about one card.
-static int card_option(uint32_t table, uint32_t row) {
-    if (table != SCREENS) return -1;
+// The squad screen's cards say what we do with them, so a card another owner takes (a co-op add-on, in Co-op or Hybrid;
+// docs/sim-online/coop.md) keeps the game's own words: the options a row speaks for (1u << OPT_*), all of which must be
+// ours for the row to be written; 0 for lines that aren't about the squad screen's cards.
+static unsigned card_options(uint32_t table, uint32_t row) {
+    if (table != SCREENS) return 0;
     switch (row) {
-    case 3143776362u: case 3024467750u: return OPT_QUICK;   // Join Your Division: its name and description
-    case 2881741599u: return OPT_FRIENDS;
-    case 387935603u: return OPT_CREATE;
-    case 3002445551u: return OPT_PASSCODE;
-    default: return -1;
+    case 3143776362u: case 3024467750u: return 1u << OPT_QUICK;   // Join Your Division: its name and description
+    case 2881741599u: return 1u << OPT_FRIENDS;
+    case 387935603u: return 1u << OPT_CREATE;
+    case 3002445551u: return 1u << OPT_PASSCODE;
+    case 1549847829u: return 1u << OPT_CONNECT;   // "join a squad from Connect to Server"
+    case 545504484u:   // "your squad and its members are simulated": true only while every way into a squad is ours
+        return 1u << OPT_QUICK | 1u << OPT_FRIENDS | 1u << OPT_CREATE | 1u << OPT_PASSCODE;
+    default: return 0;
     }
 }
 
-static int for_world(int k) {
+// The line is for this run's Online world setting (or the layout knob's run).
+static int in_world(int k) {
     if (lines[k].world == LAYOUT_TRY) return layout_try();
-    int opt = card_option(lines[k].table, lines[k].row);
-    if (opt >= 0 && !sim_owns(opt)) return 0;
     return lines[k].world == ALL || (lines[k].world == LIVING) == !!sim_living();
 }
+// ... and every card it speaks for is simulated online's this run.
+static int routed_here(int k) {
+    unsigned opts = card_options(lines[k].table, lines[k].row);
+    for (int o = 0; o < OPT_COUNT; o++)
+        if (opts & 1u << o && !sim_owns(o)) return 0;
+    return 1;
+}
+static int for_world(int k) { return in_world(k) && routed_here(k); }
 
 static uint32_t rd32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
 static void wr32(uint8_t *p, uint32_t v) { memcpy(p, &v, 4); }
@@ -265,8 +276,9 @@ int sim_text_serve(const char *key, const char *mount, const char *base, char *o
         return 0;
     }
     strcpy(out, file);
-    int want = 0;
-    for (int k = 0; k < NLINES; k++) want += for_world(k);
-    rt_log("sim online: text: %d of %d lines ours in %s (from %s)", done, want, key, base ? "the mods' copy" : "the game's copy");
+    int want = 0, away = 0;
+    for (int k = 0; k < NLINES; k++) want += for_world(k), away += in_world(k) && !routed_here(k);
+    rt_log("sim online: text: %d of %d lines ours in %s (from %s); %d left as the game has them (cards another owner serves)",
+           done, want, key, base ? "the mods' copy" : "the game's copy", away);
     return 1;
 }

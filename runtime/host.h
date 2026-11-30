@@ -344,7 +344,7 @@ typedef struct {
     unsigned size;                                     // sizeof(OnlineAddon) as the add-on built it, so the struct can grow
     const char *name;                                  // for the log and the Online mode row
     unsigned options;                                  // 1u << OPT_* for each Online option served
-    int  (*create)(char *passcode, int cap);           // Create Private Squad: 1 = created, passcode filled in
+    int  (*create)(char *passcode, int passcode_cap);  // Create Private Squad: 1 = created, passcode filled in
     int  (*join)(const char *passcode);                // Play in Private Squad: 1 = joined, 0 = failed
     int  (*friends)(void);                             // Play with Friends: 1 = session started
     void (*leave)(void);                               // the player left the add-on's squad

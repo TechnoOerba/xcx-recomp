@@ -31,7 +31,7 @@ static void reset(const char *mode) {   // a fresh start: no add-on, the table n
     mode_setting = mode, owners_setting = NULL;
 }
 
-static int fake_create(char *passcode, int cap) { snprintf(passcode, (size_t)cap, "ABC123"); return 1; }
+static int fake_create(char *passcode, int passcode_cap) { snprintf(passcode, (size_t)passcode_cap, "ABC123"); return 1; }
 static int fake_join(const char *passcode) { return !strcmp(passcode, "ABC123"); }
 static int fake_friends(void) { return 1; }
 static int left;

@@ -1,8 +1,9 @@
 # Simulated online and co-op: a guide for co-op authors
 
-> **Status:** The four modes and the routing table are built and running in our test builds; Co-op and Hybrid fall
-> back to Simulated until a co-op add-on exists. The registration call and everything marked proposed are still
-> being designed, with co-op authors. "Looking ahead: a shared world" is an idea only, not designed.
+> **Status:** The four modes, the routing table and the add-on registration call (`online_addon_register`) are built
+> and running in our test builds; Co-op and Hybrid fall back to Simulated until an add-on registers. The mixed roster
+> and real players' notices (`online_roster_add`, `online_notice`) are still proposed, to design with co-op authors.
+> "Looking ahead: a shared world" is an idea only, not designed.
 
 Simulated online and co-op serve two kinds of players. Simulated online is for someone playing alone who wants Mira to
 feel lived in. Co-op is for people who want to play together. One setting, **Online mode**, gives each player the
@@ -23,8 +24,8 @@ One row in the F1 menu, **Game > Online > Online mode**, read at start:
 |---|---|---|
 | Off | the game's online as shipped (it can't connect offline) | as described |
 | Simulated (default) | every Online option served by simulated online | as described |
-| Co-op | every Online option served by the co-op add-on | runs as Simulated, with a log line |
-| Hybrid | Join Your Division simulated; Play with Friends and the private squads served by co-op | runs as Simulated, with a log line |
+| Co-op | the options the co-op add-on registered served by it, the rest the game's | with an add-on registered; without one, runs as Simulated with a log line |
+| Hybrid | the options the co-op add-on registered (Play with Friends and the private squads, as planned) served by it, the rest simulated | with an add-on registered; without one, runs as Simulated with a log line |
 
 To pick a mode for testing:
 
@@ -32,8 +33,9 @@ To pick a mode for testing:
   older `sim_online` switch (1 = Simulated, 0 = Off).
 - or the environment variable `XCX_ONLINE_MODE` with the same values, which wins over `xcx.ini`.
 
-Co-op and Hybrid need the co-op add-on to be present. Until it can say so, `online_coop_available()`
-(`runtime/sim_online.c`) returns 0, and both modes fall back to Simulated with this log line:
+Co-op and Hybrid need the co-op add-on to be present: it says so with `online_addon_register` ("The registration
+call" below). Until one has registered, `online_coop_available()` (`runtime/online_route.c`) returns 0, and both modes
+fall back to Simulated with this log line:
 `sim online: online mode coop needs the co-op add-on, which is not present: simulated`. The F1 row lists all four
 values; Co-op and Hybrid show "Coming soon" under the value.
 
@@ -46,8 +48,12 @@ sim online: online mode hybrid: connect=sim quick=sim friends=ext create=ext pas
 ## The routing table
 
 The mode fills one table that routes each Online option to `game` (the shipped offline answer), `sim` (simulated
-online) or `ext` (an add-on such as co-op). The code calls it the owner table (`online_owners_init`, `online_owner`,
-`sim_owns`, in `runtime/sim_online.c`; options `OPT_*` in `runtime/host.h`).
+online) or `ext` (an add-on such as co-op). The code calls it the owner table (`online_route_apply`, `online_owner`
+in `runtime/online_route.c`, called at start by `sim_online.c`'s `online_owners_init`; `sim_owns` in
+`runtime/sim_online.c`; options `OPT_*` in `runtime/host.h`).
+
+`ext` in the Co-op and Hybrid columns below means: when the add-on registered that option. An option it didn't
+register goes to `game` in Co-op (#142's offline toast covers a card co-op hasn't built) and to `sim` in Hybrid.
 
 | Option | What it covers | Off | Simulated | Co-op | Hybrid |
 |---|---|---|---|---|---|
@@ -72,8 +78,8 @@ How the table is used:
   in Off and Co-op the game's online code runs exactly as shipped. The Global Nemesis set follows the `nemesis` option.
   The squad task set is on only while you are in a simulated squad. One set is always on: `nettime`, the game's network
   clock, which hired avatars' hours are counted in (it answers with the computer's clock and touches nothing else).
-- **The Hybrid split** as proposed: Join Your Division stays simulated; Play with Friends, Create
-  Private Squad and Play in Private Squad go to co-op, the whole card each. Living Mira's division passcodes (visiting
+- **The Hybrid split** as planned: Join Your Division stays simulated; Play with Friends, Create
+  Private Squad and Play in Private Squad go to co-op, the whole card each, once co-op registers those three. Living Mira's division passcodes (visiting
   another division's squad by code) belong to Simulated only, so in Hybrid a code typed into card 4 always goes to
   co-op, and our passcode and recruiting notices stay off.
 - **Testing a single option.** The test switch `XCX_ONLINE_OWNERS` overrides options one by one, as `option:route`
@@ -83,7 +89,9 @@ How the table is used:
 Not every option is consulted by our code yet. `quick`, `connect`, `friends`, `create`, `passcode`, `social`, `feed`,
 `nemesis` and `scout` are. `members` and `tasks` are routed in the table, but the code serving them doesn't ask yet: in
 every mode the four modes produce, they go together with options that do (`sim` in Simulated and Hybrid, and the
-patch set is off in Co-op), so nothing differs today. They will ask once a mixed squad can exist.
+patch set is off in Co-op), so nothing differs as long as an add-on doesn't register them. They will ask once a mixed
+squad can exist; until then an add-on registering `members` or `tasks` in Hybrid would see them routed to it while
+our code still serves them.
 
 ## Where co-op plugs in
 
@@ -94,12 +102,12 @@ an option simulated online serves) or `SESSION_EXT` (an add-on's session). An ad
 with `online_ext_session(1)` / `online_ext_session(0)`; the log shows `sim online: external session began` and
 `... ended`.
 
-Today our own features read it: the division points ledger and Division Support count only in a simulated session,
-so a co-op squad never pays simulated division points. The game-facing answers (the online manager's "connected" and
-"same user" queries) still read simulated online's own joined state. That is fine in Simulated and in Co-op, where only
-one side is ever in a squad. For Hybrid, the next step on our side is to have those answers read `online_session()`
-too, so the game sees "in a squad" whichever side holds it. #142's session answer and this one should end up as one
-answer; see "Proposed: a registration call".
+Our own features read it: the division points ledger and Division Support count only in a simulated session, so a
+co-op squad never pays simulated division points. The game-facing answers read it too: the online manager's
+"connected" and "same user" queries (`sim_connected`, `sim_user_ok` in `runtime/sim_online.c`) say yes while either
+side holds a squad, so in Hybrid the game sees "in a squad" whichever side holds it. #142's `native_ui.set_session`
+feeds `online_ext_session`, so there is one answer. (The squad's time left, `sim_squad_seconds_left`, still follows
+only a simulated squad: see Open.)
 
 ### Leaving
 
@@ -129,62 +137,70 @@ below), so the game's screens show one mixed squad.
 ### Wording
 
 Our wording on the squad screen (card names and descriptions) applies only to cards simulated online serves
-(`runtime/sim_text.c`, `card_option`). A card routed to co-op keeps the game's own text or co-op's, so a real-player
-card never says "simulated".
+(`runtime/sim_text.c`, `card_options`). A card routed to co-op keeps the game's own text or co-op's, so a real-player
+card never says "simulated". Two lines of the squad screen are not one card's: "join a squad from Connect to Server"
+follows `connect`, and "your squad and its members are simulated" is written only while all four cards are
+simulated online's, so in Hybrid it keeps the game's words.
 
-## Proposed: a registration call
+## The registration call
 
-**Proposed, not built.** This is the missing piece: a way for co-op to tell simulated online it is present and which
-options it serves. Its shape is for the co-op author and us to decide together; the sketch below is a starting point for
-that discussion.
-
-What it would do:
-
-1. Co-op registers at start, before the mode is applied, with the options it can serve.
-2. `online_coop_available()` then answers yes, so Co-op and Hybrid stop falling back to Simulated.
-3. The table routes to `ext` only options co-op registered. An option co-op doesn't serve yet goes to `sim` in Hybrid
-   and to `game` in Co-op, where #142's offline toast covers a card co-op hasn't built (the game's own code for
-   cards 1 and 2 doesn't survive offline).
-4. Co-op reports its session through the same call family, and the game-facing "in a squad" answers read
-   `online_session()`.
-
-From C, a sketch:
+**Built.** A co-op add-on tells simulated online it is present, and which options it serves, with one call at start
+(`runtime/online_route.c`, declared in `runtime/host.h`):
 
 ```c
-// Proposed, not built. Called by the co-op add-on at start, before the Online mode is applied.
 typedef struct {
-    const char *name;   // shown in the log and the F1 row's description
-    unsigned options;   // one bit per OPT_* option the add-on can serve
+    unsigned size;                                     // sizeof(OnlineAddon) as the add-on built it, so the struct can grow
+    const char *name;                                  // for the log and the Online mode row
+    unsigned options;                                  // 1u << OPT_* for each Online option served
+    int  (*create)(char *passcode, int cap);           // Create Private Squad: 1 = created, passcode filled in
+    int  (*join)(const char *passcode);                // Play in Private Squad: 1 = joined, 0 = failed
+    int  (*friends)(void);                             // Play with Friends: 1 = session started
+    void (*leave)(void);                               // the player left the add-on's squad
 } OnlineAddon;
 
-int  online_addon_register(const OnlineAddon *addon);   // 1 = accepted; online_coop_available() then says yes
-void online_ext_session(int on);                          // exists today: the add-on's squad began or ended
+int  online_addon_register(const OnlineAddon *addon);  // at start, before the Online mode applies; 1 = accepted
+const OnlineAddon *online_addon(void);                 // the registered add-on, for #142's card hooks; NULL without one
+void online_ext_session(int on);                       // the add-on's squad began (1) or ended (0)
+int  online_session(void);                             // SESSION_NONE / SESSION_SIM / SESSION_EXT
+```
+
+What it does:
+
+1. **When.** The Online mode is applied once, in `sim_online_init` (`rt_boot`). An add-on registers before that: from
+   its mod's load (`main` starts the mods with `rt_mods_start` and waits for them before `rt_boot`) or from native code
+   before `rt_boot`. A call after the mode applied is logged (`online: <name> registered after the Online mode
+   applied: ignored`) and returns 0.
+2. **What is kept.** A copy of the struct, read up to `size`: an add-on built with a shorter struct gets the fields it
+   lacks as zero (NULL handlers), one built with a longer struct (a later version) is read up to the fields this build
+   knows. `size` must cover `options`, or the call is refused. `name` is kept as a pointer, so it must outlive the run.
+   Option bits this build doesn't have are left out, with a log line. One add-on at a time: a second call returns 0.
+3. **Then.** `online_coop_available()` says yes, so Co-op and Hybrid apply. The table routes to `ext` only the options
+   the add-on registered: the rest go to `sim` in Hybrid and to `game` in Co-op. In Simulated and Off the add-on serves
+   nothing. The log line at start shows the routes, and `online: add-on <name> registered, serving friends create
+   passcode` shows what it registered.
+4. **The handlers.** #142's card hooks read `online_addon()` and call `create`, `join`, `friends` or `leave` for a card
+   routed to `ext`; the hooks and the Lua side (`online.register_addon` filling the same struct) are #142's.
+
+Tested on the host with a fake add-on (`python tests/online_route_test.py`: accepted, late, one at a time, sizes, each
+mode's routes); in the game, the existing Online mode units check that nothing changes without an add-on.
+
+### Proposed: a mixed roster and real players' notices
+
+**Proposed, not built.** For Hybrid's real players next to BLADEs in one squad:
+
+```c
 void online_roster_add(const OnlineMember *m);            // a real player into the squad's member list (ids 10.78/16);
                                                           // OnlineMember: id, name, level, class, look, to agree
 void online_roster_remove(uint32_t id);
 void online_notice(int kind, uint32_t who, const char *text);   // a real player's event as one of our notices
 ```
 
-From co-op's Lua layer, over #142's registration (also a sketch; the names are placeholders):
-
-```lua
--- Proposed, not built. The Lua mod that already registers for the native Online screens (#142)
--- would also say which Online options it serves; the runtime passes that to online_addon_register.
-online.register_addon { name = "co-op", options = { "friends", "create", "passcode" } }
-
--- set_session(true) from #142 and online_ext_session(1) become one answer:
-native_ui.set_session(true)     -- the runtime also calls online_ext_session(1)
-```
-
 Things to settle together:
 
-- **One door or two.** #142 registers one Lua mod per process for the native screens. A C entry point beside it lets
-  the add-on's game-facing code (already moving to C) and simulated online share one routing table, with Lua as a thin
-  layer over the same call.
+- **One door.** Settled: one C call, `online_addon_register`, with Lua as a thin layer over it.
 - **A "game's own code" route for a card**, beside "mapped to a mod action" and "unmapped: offline toast". Hybrid needs
   it: card 1 must run the game's own path, which simulated online's answers make work.
-- **Timing.** The table is filled once at start, and the mode applies at the next start. Registration must come first,
-  or the table is filled again when it arrives.
+- **Timing.** Settled: the table is filled once at start; a registration after it is ignored with a log line.
 - **One player-facing switch.** Co-op's planned on/off row in the Mods tab and the Online mode row should agree on
   which one wins, so a player never has to set two rows to get one experience.
 
@@ -196,7 +212,7 @@ So the two never step on each other:
 |---|---|---|
 | Simulated online | `runtime/sim_*.c` and `.h`, `runtime/squad_local.c`, `runtime/vk_portrait.c`, `shaders/portrait.comp`, `tools/data/sim-online/`, `docs/sim-online/` | simulated online |
 | Its patch sets | `recomp/patches-upd.txt`, sets `sim_online`, `squad_local`, `sim_nemesis`, `nettime` | simulated online |
-| The routing table | `runtime/sim_online.c` (`online_owners_init`, `online_session`, `online_ext_session`, `online_coop_available`), the `OPT_*` / `OWN_*` / `SESSION_*` enums in `runtime/host.h`, `runtime/cfg.c` row `ONLINE_MODE` | shared: changed together |
+| The routing table | `runtime/online_route.c` (the table, `online_addon_register`, `online_addon`, `online_coop_available`), `runtime/sim_online.c` (`online_owners_init`, `online_session`, `online_ext_session`), the `OnlineAddon` struct and the `OPT_*` / `OWN_*` / `SESSION_*` enums in `runtime/host.h`, `runtime/cfg.c` row `ONLINE_MODE` | shared: changed together |
 | The overlap check | `tests/sim_online_hooks_test.py` | simulated online; reads co-op's catalogue |
 | Native screen hooks (#142) | `recomp/native_ui.py`, `runtime/mod_native_ui.c` and `.h`, `runtime/native_ui_adapter.c`, `docs/mods/05-native-ui-hooks.md` and their tests | co-op |
 | Co-op's add-on | its own folder, its native provider and Lua mod | co-op |
@@ -223,11 +239,20 @@ manager's "logged in" (main+0x4e3ae8).
 
 `tests/sim_online_hooks_test.py` keeps it that way. It reads #142's catalogue from `recomp/native_ui.py` when that file
 is in the tree; otherwise it uses #142's hook entries and checked words as a built-in list. It fails when a `sim_online`
-site is a hooked entry or a checked word. No game files needed:
+site is a hooked entry or a checked word.
+
+It also checks the text rows, one owner per row. #142 borrows five rows of the game's text in memory: the main message
+table (`0xD4EE20D2`) rows `0x12ea`-`0x12ec` and `0x12f1`, and the notice table (`0x65CE551F`) row `0x23e`
+(`runtime/message_text.h` there). Simulated online rewrites 22 rows at start, in four tables (`runtime/sim_text.c`),
+plus five under a layout test switch that is off by default. The test fails when a `sim_text.c` line lands on a
+borrowed row. `sim_text.c` keys rows by their id hash and #142 by row id, so the test records the id of each of our
+lines (read once from the game's English text file); a line it has no id for fails until its id is added. It reads the
+borrowed rows from `runtime/message_text.h` when that file is in the tree. No game files needed:
 
 ```text
 python tests/sim_online_hooks_test.py
-ok: 28 sim_online sites clear of 11 hook entries (recomp/native_ui.py)
+ok: 28 sim_online sites clear of 11 hook entries (the list as of #142 on 2026-11-22)
+ok: 35 sim_text.c lines clear of 5 borrowed rows (the rows as of #142 on 2026-11-29)
 ```
 
 Checked on 2026-11-28 against #142's current catalogue (11 hooks): all 28 sites are clear. The test covers the
@@ -238,9 +263,10 @@ intended order (the hook first), and worth keeping in mind when both are on.
 
 ## Open
 
-- Hybrid's game-facing "in a squad" answers reading `online_session()` (our side, small).
+- The squad's time left (`sim_squad_seconds_left`) reading `online_session()` too, so a co-op squad isn't told it has
+  no time left (our side, small; the game posts "squad will be disbanded" notices from it).
 - `members` and `tasks` asking the table (our side, with the mixed roster).
-- The registration call, `roster_add` and notices for real players (together, shape to agree).
+- `roster_add` and notices for real players (together, shape to agree).
 - Real players' Global Nemesis damage into the same pool, so it shows on the ranking (later).
 - A save-safety test per mode change: a save made in Hybrid loads in Off and Co-op with nothing lost.
 

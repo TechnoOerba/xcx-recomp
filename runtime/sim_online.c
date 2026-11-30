@@ -92,13 +92,17 @@ static void sim_logged_in(Cpu *c) {
 }
 
 // main+0x4dd310 (online state, connected) and main+0x4dd3b8 (connected and the logged-in user matches).
+// In a squad is one answer for both sides (online_session): ours, or a co-op add-on's (Hybrid) through
+// online_ext_session, so the game's screens see the add-on's squad as connected too.
 static void sim_connected(Cpu *c) {
-    log_call(1, joined ? "connected? yes" : "connected? no (not in a squad yet)", c);
-    c->x[0] = joined;
+    int in = online_session() != SESSION_NONE;
+    log_call(1, in ? "connected? yes" : "connected? no (not in a squad yet)", c);
+    c->x[0] = (uint64_t)in;
 }
 static void sim_user_ok(Cpu *c) {
-    log_call(2, joined ? "logged-in user? yes" : "logged-in user? no (not in a squad yet)", c);
-    c->x[0] = joined;
+    int in = online_session() != SESSION_NONE;
+    log_call(2, in ? "logged-in user? yes" : "logged-in user? no (not in a squad yet)", c);
+    c->x[0] = (uint64_t)in;
 }
 
 // main+0x4dd3f8 (online state): seconds until the squad session ends (its end time minus now; 0 without one). The

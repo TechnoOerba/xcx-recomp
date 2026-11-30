@@ -7,10 +7,18 @@ sim_online), so its sites go one instruction in: the hook runs first and our pat
 (docs/sim-online/hooks.md). This check keeps it that way. Once recomp/native_ui.py exists in this tree it
 reads the hooks from there; until then it uses the entries and call-site words as #142 had them on 2026-11-22.
 
+Second check: the text rows. #142 borrows a few rows of the game's text in memory (spare rows of the main message
+table, the offline toast's row of the notice table: runtime/message_text.h there), and simulated online rewrites a few
+rows of its own in the text file at start (runtime/sim_text.c). One owner per row: this fails when a sim_text.c line
+lands on a borrowed row. sim_text.c keys rows by their id hash and #142 by row id, so the ids of our rows are recorded
+below (read once from the game's English common_ms.bdat); a sim_text.c line not recorded here fails too, until its id
+is added.
+
 Run: python tests/sim_online_hooks_test.py   (no game files needed)
 """
 from pathlib import Path
 import importlib.util
+import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,6 +28,55 @@ ENTRIES = (0xc89f0, 0x4e3ae4, 0x54ace0, 0xc8860, 0x717460, 0x716370, 0x9262a0, 0
 WORDS = (0xc89f0, 0x4e3ae4, 0x54ace0, 0xc8860, 0x717460, 0x40b93c, 0x55faf4, 0x716370, 0x8383e4, 0x78b8e0, 0x78bab0,
          0x716328, 0x716334, 0x716318, 0x7174a0, 0x9262a0, 0x716cb4, 0xc8960, 0x715e84, 0x8f0218, 0x715c80, 0x715ca0,
          0x715d74, 0xc8908, 0x838444)
+
+
+# #142's borrowed rows (table hash: row ids), until runtime/message_text.h is in this tree: the main message table's
+# spare rows and the Details timer label, and the notice table's offline toast row.
+BORROWED = {0xD4EE20D2: {0x12EA, 0x12EB, 0x12EC, 0x12F1}, 0x65CE551F: {0x23E}}
+
+# The row ids of sim_text.c's lines (table hash, row id hash): id), from the game's English common_ms.bdat (2.0.0).
+ROW_IDS = {
+    (0xA72ADBD0, 0x2954C7DE): 0x64, (0xA72ADBD0, 0x3F5AF60E): 0x65, (0xA72ADBD0, 0x7415F568): 0x66,
+    (0xA72ADBD0, 0x13275D19): 0x11B, (0xA72ADBD0, 0x86FED9C9): 0x11D, (0xA72ADBD0, 0x83117179): 0x1F7,
+    (0xA72ADBD0, 0xFC408995): 0x1FA, (0xA72ADBD0, 0x8B692F23): 0x1FB, (0xA72ADBD0, 0xE92310EA): 0x101,
+    (0xD4EE20D2, 0x38AAF76B): 0x13B3, (0xD4EE20D2, 0xBB62386A): 0x12E3, (0xD4EE20D2, 0xB445B726): 0x12E7,
+    (0xD4EE20D2, 0xABC3E31F): 0x1326, (0xD4EE20D2, 0x171F6D73): 0x1327, (0xD4EE20D2, 0xB2F5AEEF): 0x1328,
+    (0xD4EE20D2, 0x5C60CD15): 0x12DF, (0xD4EE20D2, 0x2083BCE4): 0x1443,
+    (0x6560C3A1, 0x074E3BA8): 0x2E,
+    (0x886971C0, 0x03E1A881): 0xE, (0x886971C0, 0x67C0943A): 0xF, (0x886971C0, 0xE99A5F83): 0xD,
+    (0x886971C0, 0x24B18AC3): 0xB,
+    # the layout test knob XCX_SIM_LAYOUT_TRY's lines
+    (0x978F14DF, 0x0C52E7B1): 0x1, (0xD4EE20D2, 0x0A7A6A9B): 0x34D, (0xD4EE20D2, 0xB1EC198A): 0xA95,
+    (0xD4EE20D2, 0x2F7FB742): 0x1374, (0xD4EE20D2, 0x2E0A48D8): 0x1445,
+}
+
+
+def borrowed():
+    """#142's borrowed rows: from its runtime/message_text.h when that is in the tree, else the list above."""
+    path = ROOT / 'runtime' / 'message_text.h'
+    if not path.exists():
+        return BORROWED, 'the rows as of #142 on 2026-11-29'
+    text = path.read_text(encoding='utf-8')
+    tables = {'MESSAGE_TABLE_MAIN': 0xD4EE20D2, 'MESSAGE_TABLE_NOTICE': 0x65CE551F}
+    out = {}
+    for table, row in re.findall(r'\{(MESSAGE_TABLE_\w+), (0x[0-9a-fA-F]+),', text):
+        out.setdefault(tables[table], set()).add(int(row, 16))
+    return out, str(path.relative_to(ROOT))
+
+
+def text_lines():
+    """sim_text.c's lines: (table hash, row id hash, line number)."""
+    src = (ROOT / 'runtime' / 'sim_text.c').read_text(encoding='utf-8')
+    consts = {k: int(v, 16) for k, v in re.findall(r'#define (\w+) (0x[0-9A-Fa-f]+)u', src)}
+    start = src.index('static const Line lines[] = {')
+    body = src[start:src.index('enum { NLINES', start)]
+    first = src[:start].count('\n') + 1
+    out = []
+    for m in re.finditer(r'\{(\w+|0x[0-9A-Fa-f]+u), (0x[0-9A-Fa-f]+u|\d+u),', body):
+        t = m.group(1)
+        table = consts[t] if t in consts else int(t.rstrip('u'), 16)
+        out.append((table, int(m.group(2).rstrip('u'), 0), first + body[:m.start()].count('\n')))
+    return out
 
 
 def hooks():
@@ -53,10 +110,23 @@ def main():
             bad.append(f'line {n}: main+{off:#x} is a hooked function entry')
         if off in words:
             bad.append(f'line {n}: main+{off:#x} is an instruction the hooks check')
-    for b in bad:
-        print('FAIL:', b)
     if not bad:
         print(f'ok: {len(found)} sim_online sites clear of {len(entries)} hook entries ({source})')
+    rows, rows_source = borrowed()
+    lines = text_lines()
+    text_bad = []
+    for table, key, n in lines:
+        rid = ROW_IDS.get((table, key))
+        if rid is None:
+            text_bad.append(f'runtime/sim_text.c:{n}: table {table:#010x} row hash {key:#010x} has no recorded id: add it '
+                            'to ROW_IDS (from the game\'s common_ms.bdat) so the overlap check can see it')
+        elif rid in rows.get(table, ()):
+            text_bad.append(f'runtime/sim_text.c:{n}: table {table:#010x} row {rid:#x} is a row #142 borrows')
+    bad += text_bad
+    if not text_bad:
+        print(f'ok: {len(lines)} sim_text.c lines clear of {sum(map(len, rows.values()))} borrowed rows ({rows_source})')
+    for b in bad:
+        print('FAIL:', b)
     return 1 if bad else 0
 
 

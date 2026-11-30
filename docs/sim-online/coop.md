@@ -155,7 +155,7 @@ typedef struct {
     const char *name;                                  // for the log and the Online mode row
     unsigned options;                                  // 1u << OPT_* for each Online option served
     int  (*create)(char *passcode, int passcode_cap);  // Create Private Squad: 1 = created, passcode filled in
-    int  (*join)(const char *passcode);                // Play in Private Squad: 1 = joined, 0 = failed
+    int  (*join)(const char *passcode);                // Play in Private Squad: 1 = joined, 0 = failed, 2 = pending
     int  (*friends)(void);                             // Play with Friends: 1 = session started
     void (*leave)(void);                               // the player left the add-on's squad
 } OnlineAddon;
@@ -183,7 +183,10 @@ What it does:
 4. **The handlers.** #142's card hooks read `online_addon()` and call `create`, `join`, `friends` or `leave` for a card
    routed to `ext`; the hooks and the Lua side (`online.register_addon` filling the same struct) are #142's.
    `create` writes the squad's passcode into the card hook's buffer, `passcode_cap` bytes long (the buffer's size, not
-   a player count: the party size stays the add-on's own).
+   a player count: the party size stays the add-on's own). `join` answers 1 (joined), 0 (failed) or 2 (pending: still
+   connecting to the host). After a 2, the add-on calls `online_ext_session(1)` once the handshake is done, so the game
+   sees the squad from that moment, and reports a failure through #142's own report call; nothing on our side waits
+   for a second answer. Only #142's card hooks call the handlers, so the routing doesn't change with this.
 
 Tested on the host with a fake add-on (`python tests/online_route_test.py`: accepted, late, one at a time, sizes, each
 mode's routes); in the game, the existing Online mode units check that nothing changes without an add-on.

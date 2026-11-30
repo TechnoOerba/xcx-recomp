@@ -40,13 +40,13 @@ sockets, name lookups and TLS still fail on the host as before.
 
 ## Who owns each Online option
 
-The Online mode row (`online_mode`) fills an owner table at start (`runtime/sim_online.c`, `online_owners_init`):
+The Online mode row (`online_mode`) fills an owner table at start (`runtime/online_route.c`, `online_route_apply`):
 each Online option (connect, quick join, friends, create, passcode, members, social, feed, tasks, Nemesis) belongs to
 the game, to simulated online, or to an external add-on such as a co-op mod. Every host function starts with
 `sim_owns(option)`; an option that isn't ours gets the game's offline answer (a failed request, a "no"), so an add-on
-hooking the screens above can take it. Simulated: every option is ours. Hybrid: Play with Friends and the private
-squads belong to the add-on. Co-op: all of them. Without an add-on, Co-op and Hybrid fall back to Simulated with a log
-line. `online_session()` is the one answer to "is the player in a squad, and whose".
+hooking the screens above can take it. Simulated: every option is ours. Hybrid: the options a co-op add-on registers
+(`online_addon_register`, [coop.md](coop.md)) are its, the rest ours. Co-op: the registered ones are the add-on's,
+the rest the game's. Without an add-on, Co-op and Hybrid fall back to Simulated with a log line. `online_session()` is the one answer to "is the player in a squad, and whose".
 
 Ids are namespaced so real players can join a simulated world later: simulated BLADEs use one id range, real players
 another, and the player's own leaderboard entry a third.
@@ -125,7 +125,8 @@ the game's own tables, so a table mod can tune it through the table merge.
 
 | File | Role |
 |---|---|
-| `runtime/sim_online.c` | host functions at the online manager, owner table, session, records, the notice pump |
+| `runtime/sim_online.c` | host functions at the online manager, session, records, the notice pump |
+| `runtime/online_route.c` | the owner table and the co-op add-on's registration (`online_addon_register`) |
 | `runtime/sim_text.c` | our wording in the game's text |
 | `runtime/sim_roster.c` | the pool, the squad over time, friends, private squads, passcodes |
 | `runtime/sim_build.c`, `runtime/sim_looks.c` | what each BLADE has played to, and how they look |

@@ -142,6 +142,8 @@ card never says "simulated". Two lines of the squad screen are not one card's: "
 follows `connect`, and "your squad and its members are simulated" is written only while all four cards are
 simulated online's, so in Hybrid it keeps the game's words.
 
+<a name="proposed-a-registration-call"></a>
+
 ## The registration call
 
 **Built.** A co-op add-on tells simulated online it is present, and which options it serves, with one call at start

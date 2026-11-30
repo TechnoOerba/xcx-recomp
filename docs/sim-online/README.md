@@ -45,7 +45,7 @@ game. One setting turns it off.
 | [nemesis.md](nemesis.md) | players, reviewers | Global Nemesis: schedule, the shared pool, attempts, rewards, recruits |
 | [rankings.md](rankings.md) | players, reviewers | Online > Rankings from the pool |
 | [scouting.md](scouting.md) | players, reviewers | the BLADE Scout Console: the registry, prices, scout ranks and the strategies it supports |
-| [coop.md](coop.md) | co-op authors, reviewers | plugging co-op in beside simulated online: the four modes, the routing table, the session, the proposed registration call, the overlap check |
+| [coop.md](coop.md) | co-op authors, reviewers | plugging co-op in beside simulated online: the four modes, the routing table, the session, the registration call, the overlap check |
 | [design.md](design.md) | reviewers, contributors | how the layer hooks the game, data flow, generators, code vs content |
 | [hooks.md](hooks.md) | reviewers, contributors | every patch site and watch point, what it replaces and why |
 | [saves.md](saves.md) | everyone | what is written where, and how saves are meant to stay safe |

@@ -300,3 +300,11 @@ The fin of Result 15 (the rear end of a strip beard, most visible on face 6) was
 Cutting the rear 25 mm (`--end-trim 0.025`) makes the fin smaller but leaves a fringe and shortens every beard, so the default stays at 4 mm. The fin is still open. What is left to look at is the strip's last texture rows (opaque and dark where the donor's sideburn covers them).
 
 A test pitfall: `tools/beard_mod.py` writes the `mm` folder only; the mod folder needs a `romfs-enabled.txt` containing `mm` beside it, or the game ignores the mod and the pictures show the game's own beards.
+
+## Result 17: the fin stays for now (2026-12-01)
+
+Face 6 with beards 1 and 2 was rendered again from the side with the current mod (rear end trimmed by 4 mm) and with `--end-trim 0.025`. Pictures are in the tools repository's `database/character-creator/facial-hair/fin/`.
+
+- Beard 1 from the side shows the fin as a thin dark flap under the back end of the beard. The 25 mm trim removes the flap but leaves a ragged fringe and shortens the beard.
+- Beard 2 shows no fin from the side with the current mod; the 25 mm trim cuts its end off squarely with a small notch.
+- The fin shows only from low side angles, not in the front view the creator uses by default. Decision with the user: keep the current mod and go on to the grid icons; the strip's last texture rows stay an open lead.

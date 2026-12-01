@@ -588,6 +588,8 @@ class Emitter:
                     emit(i, '    ' + hook)   # read and written through the register planner, like the op
                 if self.avatar_hair and (hook := avatar_hair.after(mod, a)):
                     emit(i, '    ' + hook)
+                if self.avatar_beard and (hook := avatar_beard.after(mod, a)):   # facial-hair styles (recomp/avatar_beard.py)
+                    emit(i, '    ' + hook)
             elif k == 'trap':
                 emit(i, f'    {spill}{fx(i, ins.code)}')
             elif k in ('b', 'bcond'):

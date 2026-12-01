@@ -1654,6 +1654,9 @@ extern "C" int avatar_hair_modify_ui(char lines[48][72], int *open, int *sel);
 extern "C" const char *avatar_hair_shot_tag(void);
 extern "C" int avatar_hair_listbar(float *pos, float *len);
 extern "C" int avatar_hair_dialog(void);
+extern "C" int avatar_beard_labels(int *kind, int *cursor, int *checked, int *first_row);   // facial-hair styles: the numbers on the Mustache and Beard grids
+extern "C" const char *avatar_beard_shot_tag(void);   // facial-hair styles (runtime/avatar_beard.c): test shot of a frame with the overlay on it
+extern "C" float res_ui_fit(void);   // facial-hair styles (runtime/resolution.c): the 16:9 interface's share of a wider picture's width
 
 // The glyph of a creator button symbol, size x size, centred on (cx, cy): the art tile of the glyph art pack fitted to a 64 x 64 cell and drawn as
 // runs of rectangles (the overlay has no textures), or for the native style a round button with its label. The cells are kept, a panel draws several.
@@ -1977,11 +1980,48 @@ static void legend_draw(const MenuTarget *t, bool f1) {
     for (int k = 0; k < nf; k++) glyph_line(dl, lines[idx[k]] + 1, p0.x + pad, p0.y + pad + lr * (float)k, lr, f, 0.f, colw, nullptr);
 }
 
+// The Mustache and Beard grids of the creator (runtime/avatar_beard.c) have one item per facial-hair style and the game gives every item the same icon: the
+// style's number is drawn on each, at the bottom right of its cell (item 0 is "none"). The cells are laid out in the game's picture (rows of 4), measured on
+// a screenshot of the creator: the first cell's left edge at 0.2875 of the picture's width and its top at 0.2185 of its height, 0.0583 of the width apart.
+static void beard_labels_draw(const MenuTarget *t) {
+    int kind, cur, checked, first;
+    int n = avatar_beard_labels(&kind, &cur, &checked, &first);
+    if (n <= 0 || avatar_hair_dialog()) return;
+    // The picture's rectangle in the window (picture_fit: stretch fills the window, keep leaves bars) and, inside it, the interface's: the game fits a
+    // 16:9 interface in the middle of a wider picture (res_ui_fit), so on 3440x1440 the cells sit in the middle 0.744 of the picture's width.
+    float gw = t->image_w > 0 ? (float)t->image_w : 16.f, gh = t->image_h > 0 ? (float)t->image_h : 9.f;
+    float pw = (float)t->width, ph = (float)t->height, ox = 0.f, oy = 0.f;
+    if (strcmp(cfg_value("XCX_PICTURE_FIT"), "stretch")) {
+        float s = std::min((float)t->width / gw, (float)t->height / gh);
+        pw = gw * s; ph = gh * s;
+        ox = ((float)t->width - pw) / 2; oy = ((float)t->height - ph) / 2;
+    }
+    float uw = pw * res_ui_fit(), ux = ox + (pw - uw) / 2;
+    float cellw = 0.054f * uw, cellh = 0.096f * ph, pitch = 0.0583f * uw, rowp = 0.1039f * ph;
+    ImDrawList *dl = ImGui::GetForegroundDrawList();
+    float fs = std::min(cellw, cellh) * 0.30f;
+    for (int i = 0; i < n; i++) {
+        int row = i / 4 - first, col = i % 4;
+        if (row < 0) continue;
+        float x0 = ux + uw * 0.2875f + pitch * (float)col, y0 = oy + ph * 0.2185f + rowp * (float)row;
+        char buf[8];
+        snprintf(buf, sizeof buf, i ? "%d" : "-", i);
+        ImVec2 ts = ImGui::CalcTextSize(buf);
+        float k = fs / ImGui::GetFontSize(), tw = ts.x * k, th = ts.y * k, pad = fs * 0.28f;
+        ImVec2 b1(x0 + cellw - pad * 0.6f, y0 + cellh - pad * 0.6f), b0(b1.x - tw - pad * 2, b1.y - th - pad);
+        bool on = i == cur;
+        dl->AddRectFilled(b0, b1, on ? IM_COL32(25, 70, 78, 235) : IM_COL32(6, 14, 22, 215), pad * 0.8f);
+        dl->AddRect(b0, b1, i == checked ? IM_COL32(44, 246, 246, 255) : IM_COL32(120, 215, 235, 150), pad * 0.8f, 0, std::max(1.f, pad * 0.35f));
+        dl->AddText(nullptr, fs, ImVec2(b0.x + pad, b0.y + pad * 0.5f), IM_COL32(245, 250, 252, 255), buf);
+    }
+}
+
 static void corner_draw(const MenuTarget *t, bool f1);
 static void hint_draw(const MenuTarget *t, float scale) {
     hud_draw(t, scale);
     modify_draw(t);
     listbar_draw(t);
+    beard_labels_draw(t);
     corner_draw(t, false);
 }
 
@@ -2042,7 +2082,9 @@ static bool hint_wanted() {
     int open = 0, sel = -1;
     if (avatar_hair_modify_ui(lines, &open, &sel) > 0) return true;   // the Modify window is shown too
     float pos, len;
-    return avatar_hair_listbar(&pos, &len) != 0;   // and the list's scroll bar
+    if (avatar_hair_listbar(&pos, &len) != 0) return true;   // and the list's scroll bar
+    int k, c, ch, f;
+    return avatar_beard_labels(&k, &c, &ch, &f) > 0;   // and the facial-hair numbers
 }
 
 extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const char **shot) {
@@ -2149,7 +2191,9 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     if (open && !text) corner_draw(t, true);   // the F1 menu does not hide the bottom left panels
     if (!open && !text) {
         hint_draw(t, scale);
-        if (const char *tag = avatar_hair_shot_tag()) {   // test hook (XCX_HAIR_MODNAV): this frame, with the overlay on it, under the step's name
+        const char *tag = avatar_hair_shot_tag();
+        if (!tag) tag = avatar_beard_shot_tag();   // XCX_BEARD_SHOT: the same for a change of the facial-hair style on show
+        if (tag) {   // test hook (XCX_HAIR_MODNAV): this frame, with the overlay on it, under the step's name
             static char tpath[512];
             const char *dir = cfg_get("XCX_MENU_TEST_DIR");
             snprintf(tpath, sizeof tpath, "%s/%s.png", dir ? dir : ".", tag);

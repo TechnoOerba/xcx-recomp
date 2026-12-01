@@ -4,6 +4,7 @@
 // face the base face (0 to 13) whose list gets it. The game builds the list in row order, so an extra sits among the
 // face's own rows by its row number; the story characters' rows are then moved to the end (sort_list).
 #include "avatar_hair.h"
+#include "avatar_beard.h"
 #include "romfs_mods.h"
 #include <stdint.h>
 #include <stdio.h>
@@ -75,6 +76,8 @@ static volatile unsigned snd_check;    // tick_count of a check that the game it
 static volatile unsigned tick_count;   // UI updates seen by avatar_hair_tick
 static volatile unsigned dn_edge, up_edge;   // tick_count + 1 at the last Down / Up press the pad gave (0: none); read by avatar_hair_tick
 static void modify_any_update(void);
+static int modify_has_row(void);
+static int icon_beard_built;   // what Modify edited (avatar_beard_fit_target) when the category list was built last: the picture of the Modify row follows it
 static int mod_dirty;   // the values of the hairstyle under the cursor changed since they were last written to the record
 // The total of the start values and the player's changes: scale as a factor of factors, the rest summed.
 static double mvc(int g, int k) { return k == MP_SCALE ? (1.0 + mod_b[g][k]) * (1.0 + mod_v[g][k]) - 1.0 : mod_b[g][k] + mod_v[g][k]; }
@@ -927,6 +930,12 @@ int avatar_hair_tick(Cpu *c) {
         }
         last_c = wrap ? ~0u : cc;
     }
+    if (modify_on() && hair_tab_active() && !grid_focus() && !mod_open && !refresh_req && !focus_req && (modify_has_row() || virt_active) && avatar_beard_fit_target() != icon_beard_built) {
+        // a Mustache or Beard style was picked (or a hairstyle after one) and the player is back on the category list: the Modify row shows the picture of the row it edits now,
+        // so the list is built again with the focus where it is
+        static unsigned last_try;
+        if (tick_count > last_try + 120) { last_try = tick_count; focus_req = 1; rt_log("avatar hair: the Modify row's picture follows the row picked last (%d -> %d)", icon_beard_built, avatar_beard_fit_target()); }
+    }
     int back = focus_req;
     if (!refresh_req && !back) return 0;
     if (back) focus_req = 0; else refresh_req = 0;
@@ -1164,6 +1173,8 @@ static uint32_t icon_kind;
 static uint32_t modify_icon_kind(void) {
     const char *e = cfg_get("XCX_HAIR_MODICON");
     if (e && *e == '0') return 12;
+    int bk = avatar_beard_fit_target();   // the last style picked is a Mustache or a Beard: the Modify row shows that row's picture, as it edits that style
+    if (bk) return (uint32_t)bk;
     return icon_kind ? icon_kind : 6;
 }
 
@@ -1191,6 +1202,7 @@ uint64_t avatar_hair_cats(uint64_t ui, uint64_t cursor) {
     uint32_t tpl = 0, want = modify_icon_kind(), found = 0;
     for (uint32_t i = 0; i < n && !found; i++) if (LD16(b + (uint64_t)i * CAT_BYTES + 0xa) == want) { tpl = i; found = 1; }
     for (uint32_t i = 0; i < n && !found; i++) if (LD16(b + (uint64_t)i * CAT_BYTES + 0xa) == 12) { tpl = i; found = 1; }
+    icon_beard_built = avatar_beard_fit_target();
     int swatch = LD8(b + (uint64_t)tpl * CAT_BYTES + 0x20) != 0;
     if (n < 7) {   // room in the widget: the Modify row is one more row
         if (e + CAT_BYTES > cap) { rt_log("avatar hair: no room for the Modify item (%u items, capacity %llu)", n, (unsigned long long)((cap - b) / CAT_BYTES)); return cursor; }
@@ -1266,8 +1278,19 @@ static const double mod_lo[MP_N] = {-0.5, -0.15, -0.15, -0.15, -180.0};   // wha
 static const double mod_hi[MP_N] = {0.5, 0.15, 0.15, 0.15, 180.0};
 static const double sl_lo[MP_N] = {0.5, -0.15, -0.15, -0.15, -180.0};   // the ends of the slider drawn for a row's total value
 static const double sl_hi[MP_N] = {1.5, 0.15, 0.15, 0.15, 180.0};
+// Modify edits a facial-hair style (runtime/avatar_beard.c, "the fit") instead of the hair while the last thing the player picked is a Mustache or a Beard style:
+// the window then has one part with the same five values, kept by avatar_beard.c. The choice is made when the window opens and stays until it closes.
+static volatile int bmod_latched;
+static int bmod_now(void) { return mod_open ? bmod_latched : avatar_beard_fit_target() != 0; }
+static double *mv(int g, int k) {   // the value k of part g of whatever Modify edits now
+    static double none[MP_N];
+    if (!bmod_now()) return &mod_v[g][k];
+    double *b = avatar_beard_fit_values();
+    return b ? b + k : &none[k];
+}
 static int mod_parts(int *vis) {
     int n = 0;
+    if (bmod_now()) { vis[0] = MG_ALL; return 1; }
     for (int g = 0; g < MG_N; g++)
         if (g == MG_ALL || g == MG_CAP || !mod_seen || (mod_seen & (1u << g))) vis[n++] = g;
     return n;
@@ -1318,6 +1341,7 @@ static void modify_input(uint64_t rb, uint64_t md) {
         if (minus || (modify_cursor() && (grid_focus() || ((md & B_A) && !dlg_recent)))) {
             modify_via_minus = minus;
             mod_open = 1; hold = 0;
+            bmod_latched = avatar_beard_fit_target() != 0;
             snd_check = tick_count + 4;   // the game plays its own sound when it takes the A press; if it has not by then, ours does
             input_block(1); input_block_view(1);
             mod_select(mod_idx);
@@ -1338,21 +1362,25 @@ static void modify_input(uint64_t rb, uint64_t md) {
         if (vd && (vhold == 0 || (vhold > 18 && (vhold - 18) % 3 == 0))) mod_select(mod_idx + vd);
         vhold = vd ? vhold + 1 : 0;
     }
-    if ((md & B_Y_BIT) && mod_v[mod_grp][mod_row] != 0.0) { mod_v[mod_grp][mod_row] = 0.0; changed = 1; }   // a reset of what is already at its start changes nothing (no new round of decisions for the bones)
-    if (md & MB_X) { for (size_t q = 0; q < sizeof mod_v / sizeof(double); q++) if (((double *)mod_v)[q] != 0.0) changed = 1; memset(mod_v, 0, sizeof mod_v); }
+    if ((md & B_Y_BIT) && *mv(mod_grp, mod_row) != 0.0) { *mv(mod_grp, mod_row) = 0.0; changed = 1; }   // a reset of what is already at its start changes nothing (no new round of decisions for the bones)
+    if (md & MB_X) {
+        if (bmod_now()) { for (int k = 0; k < MP_N; k++) { if (*mv(0, k) != 0.0) changed = 1; *mv(0, k) = 0.0; } }
+        else { for (size_t q = 0; q < sizeof mod_v / sizeof(double); q++) if (((double *)mod_v)[q] != 0.0) changed = 1; memset(mod_v, 0, sizeof mod_v); }
+    }
     int dir = ((rb & B_RIGHT) ? 1 : 0) - ((rb & B_LEFT) ? 1 : 0);
     if (dir && (hold == 0 || (hold > 18 && (hold - 18) % 4 == 0))) {
         static const double step[MP_N] = {0.01, 0.002, 0.002, 0.002, 1.0};
-        double k = ((rb & MB_ZL) ? 0.2 : (rb & MB_ZR) ? 5.0 : 1.0) * (hold > 100 ? 4.0 : hold > 50 ? 2.0 : 1.0), v = mod_v[mod_grp][mod_row] + dir * step[mod_row] * k;
+        double k = ((rb & MB_ZL) ? 0.2 : (rb & MB_ZR) ? 5.0 : 1.0) * (hold > 100 ? 4.0 : hold > 50 ? 2.0 : 1.0), v = *mv(mod_grp, mod_row) + dir * step[mod_row] * k;
         v = (double)(long)(v * 10000.0 + (v < 0 ? -0.5 : 0.5)) / 10000.0;
         if (v < mod_lo[mod_row]) v = mod_lo[mod_row];
         if (v > mod_hi[mod_row]) v = mod_hi[mod_row];
-        if (v != mod_v[mod_grp][mod_row]) snd_req = 3;   // the slider's sound, only for a step that moved it
-        mod_v[mod_grp][mod_row] = v;
+        if (v != *mv(mod_grp, mod_row)) snd_req = 3;   // the slider's sound, only for a step that moved it
+        *mv(mod_grp, mod_row) = v;
         changed = 1;
     }
     hold = dir ? hold + 1 : 0;
-    if (changed) { modify_any_update(); ib_gen++; mod_dirty = 1; mod_log("changed", modify_row()); }
+    if (changed && bmod_now()) avatar_beard_fit_changed();
+    else if (changed) { modify_any_update(); ib_gen++; mod_dirty = 1; mod_log("changed", modify_row()); }
 }
 
 static void driver_fn(void *arg) {
@@ -1375,6 +1403,7 @@ static void driver_fn(void *arg) {
             else if ((md & MB_B) && !mod_open && !modify_wait_release && hair_tab_active() && !grid_focus() && cur_face <= 13) dialog_hide = 1;
             if (md & MB_DOWN) dn_edge = tick_count + 1;
             if (md & MB_UP) up_edge = tick_count + 1;
+            if ((md & B_A) && !mod_open && style_open() && grid_focus()) avatar_beard_fit_to_hair();   // a hairstyle was picked: Modify edits the hair again
             if (modify_on() && cur_ui && cur_face <= 13) modify_input(rb, md);
             {   // another hairstyle under the cursor: its parts are known again once its bones are decided
                 uint32_t idx = cur_grid ? LD32(cur_grid + 0xc) : 0;
@@ -1960,11 +1989,18 @@ int avatar_hair_modify_ui(char lines[48][72], int *open, int *sel) {
     int op = mod_open || mod_force;
     if (!op && !modify_cursor()) return 0;
     *open = op; *sel = -1;
-    int vis[MG_N], nv = mod_parts(vis), n = 0;
+    int vis[MG_N], nv = mod_parts(vis), n = 0, bm = bmod_now();
     for (int i = 0; i < nv && n + 7 <= 44; i++) {
         int g = vis[i];
-        double e[5]; mod_eff(g, e);
-        snprintf(lines[n++], 72, "#%s", mg_name[g]);
+        double e[5];
+        char title[40];
+        if (bm) {   // a facial-hair style: its own values, as they are (the scale as a factor)
+            double *b = avatar_beard_fit_values();
+            for (int k = 0; k < MP_N; k++) e[k] = b ? b[k] : 0.0;
+            e[0] += 1.0;
+            avatar_beard_fit_title(title, sizeof title);
+        } else { mod_eff(g, e); snprintf(title, sizeof title, "%s", mg_name[g]); }
+        snprintf(lines[n++], 72, "#%s", title);
         if (op && i * MP_N + 0 <= mod_idx && mod_idx < (i + 1) * MP_N) *sel = n + mod_idx % MP_N;
         // "label\tvalue\tposition": the position is where the value lies between the ends of its slider (0 to 1)
 #define SLIDER_POS(k) ((e[k] - sl_lo[k]) / (sl_hi[k] - sl_lo[k]))
@@ -1980,6 +2016,8 @@ int avatar_hair_modify_ui(char lines[48][72], int *open, int *sel) {
     }   // (no prompt while the cursor is on the row: A to go in is implied)
     return n;
 }
+
+int avatar_hair_modify_open(void) { return mod_open; }
 
 // The category list's scroll bar (runtime/ui/menu.cpp draws it like the grid's): shown while the list is windowed. *pos and *len are fractions of the track.
 int avatar_hair_listbar(float *pos, float *len) {

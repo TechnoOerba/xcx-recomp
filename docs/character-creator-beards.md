@@ -1,6 +1,6 @@
 # Character creator: facial hair
 
-Implementation in progress; no working extended feature yet. No builds or runtime tests in this implementation session yet. All addresses below are offsets in the 2.0.0 main.
+Results 1 and 2 are the first, single-style version; Result 3 (the end) is the shared style list of all male faces. All addresses below are offsets in the 2.0.0 main.
 
 ## Verified state and storage
 
@@ -67,3 +67,223 @@ Making the mod: `python tools/beard_mod.py --romfs build/extracted/upd/romfs --o
 Checked faces and options, as seen in the creator (profile view): face 0 mustache and beard show in the hair colour; face 1 mustache shows (dark hair), native goatee unchanged; face 2 mustache shows only faintly (the hair is light grey, so the band is nearly invisible); faces 3 to 6 are native. Things to look at: the mustache is a plain solid band, the cheek part of face 3's beard looks wide on face 0, and nothing was tried outside the creator (field, cutscenes) or after saving and loading.
 
 Not done: a choice among several mustache and beard types inside the game (every added draw would need its own component, a way to store the type in the avatar record, which has no spare field we know of, and longer Mustache and Beard grids), and a texture of its own for the added draws (blocked by the crash above). Face 3 to 6 are unchanged.
+
+## Result 3: one shared style list for every male face (branch facial-hair-styles, 2026-11-24)
+
+What the player gets: on every male face (0 to 6) the Mustache grid shows 5 items (none and 4 styles) and the Beard grid 8 (none and 7 styles), in rows of 4 like the hair grid, each item numbered by an overlay badge. The cursor over an item previews the style on the avatar, A picks it, the game's check mark sits on the picked item. Style n is the same shape on every face. The lists (`UPPER` and `LOWER` in `tools/beard_mod.py`): mustaches 1 to 4 are the mustaches of faces 3 to 6; beards 1 to 6 are the beards of faces 1 to 6 (1 and 2 the goatees), 7 the NPC goatee `fc181060`. (Until 2026-11-26 the list had eight beards, with the NPC full beard `fc181030` as 7; its texture is only the thin edge of a beard, the body is painted into the NPC's face texture, so it showed as a thin line on every face and was dropped. `fc181031` is byte-identical in its beard to `fc181030`.) Beard 7 has no separate mustache.
+
+### How it is built
+
+- **Heads** (`tools/beard_mod.py`, loose mod, all seven male heads). Each head gets one extended component per style, `higeU<n>` (attached to `JU_head`) and `higeD<n>` (`FC_jaw`). On the donor's own head a style is an alias: a second mesh entry on the same vertex buffer and material, so the face's own look keeps its texture. On every other head the donor's vertices are added (skinned to the recipient's bones by name, moved along z by the recipient's face surface as in Result 2) and drawn with the head's eyebrow material (`mayu*`; face 6 has none and uses its beard material `hige2`) with one flat texture coordinate, so they are solid hair-coloured shapes (`--material auto` uses the head's own beard material instead: tried on faces 1, 2 and 3 it gave a washed-out skin-toned smear, the eyebrow material gives a proper dark beard in the hair colour). Without a push forward they sank into the skin in places and showed as ragged patches; `--extra-z` (default 4 mm) pushes every added vertex forward and gives clean solid shapes, a whole-face beard like style 7 then looks like a mask. On face 6, which has no eyebrow material, the borrowed shapes come out dark grey-brown and murky. The game's own names (`higeUA`..`higeDD`) keep the native draws; a head without one (face 0: both, faces 1 and 2: the mustache) gets style 1 under that name too, so the game's switch still finds a component. The tool also writes `facial-hair-styles.txt` (the two counts) beside the RomFS folder; the runtime reads it to size the grids (`XCX_BEARD_STYLES=<upper>,<lower>` overrides, `0` turns the feature off).
+- **Every mesh needs an index buffer of its own.** Two meshes (an alias, or the same draw under two component names) on one index buffer crashed the game while the head loaded (`main+0x99f500`, a read through a garbage pointer made of two counts); every added mesh now gets a copy of the index data.
+- **The component float is a plain store** (`main+0x962e24`: float into entry +0xa4 of the runtime component array, entries of 0xb0 bytes, array at finder+0x10, count at Models+0x74), so the hook at its entry (`avatar_beard_component`) can write every `hige*` component of the avatar itself. For the creator's avatar the numbered component of the picked (or hovered) item is on and all others, including the game's own names, are off. Any other avatar (story characters, NPCs, the avatar outside the creator) keeps the game's behaviour with the numbered components off.
+- **Grids** (hooks in `recomp/avatar_beard.py`). The creator's grid builder (`main+0x76dd90`) fills a vector of item ids (2 for these grids) and loops over it. After the `ldp` that loads the vector's begin and end, the end is moved so the loop runs n times; for an item past the vector's end the id is the vector's second id, so every item shows the game's one icon. The grid widget takes the longer list and the cursor, scroll and check mark work as for the hair list.
+- **Pick and preview.** The pick handler (`main+0x778b90`) stores the grid index in UI +0x714 (Mustache) or +0x718 (Beard) and sets bit 5 or 6 of the record byte +0x57 to "index != 0". The record loader (`main+0x769ee0`, run again by every apply) collapses the words back to 0 or 1; `avatar_beard_loaded` puts the picked index back. The UI update (`avatar_beard_tick`) reads the grid cursor while a Mustache or Beard grid has the focus (UI +0x758) and, when the item the avatar should draw changes, sets bit 2 of the controller's dirty word (+0x2c0) so its loop runs again. The creator's controller is `[[[ui+0x69b30]+0x28]+0x7e8]` (the chain the game's own setters follow).
+- **Numbers on the items** (`beard_labels_draw` in `runtime/ui/menu.cpp`): the cells are laid out in the game's picture, first cell left edge at 0.2875 of its width and top at 0.2185 of its height, cells 0.054 wide, 0.0583 of the width and 0.1039 of the height apart; item 0 is "-". Hidden while the game's "Discard current edits" question is up. The border of the picked item is brighter.
+
+### Saving
+
+The game's record keeps on/off only, so the picked styles go in a sidecar file `<profile>/facial-hair.txt`, one line `<hash> <Mustache> <Beard>` per avatar. The key is an FNV-1a hash of the avatar record (the 0x94 bytes at UI +0xac) with the two on/off bits left out. It is written when an item is picked and when the record changes by a few bytes while a style is on (the player editing something else), and read when the creator loads a record that differs in more than 6 bytes from the one before (a preset, a saved avatar). A record that says "on" without a sidecar line gets the face's native style (faces 3 to 6) or style 1. Everything resets when the creator goes back to the base selection. Limits: two avatars whose records are identical apart from the two bits share a line (saving the same avatar with different beards to two avatar slots overwrites the earlier choice); the avatar in the field is not styled (it shows the game's own components); old entries are never deleted (the file keeps the last 512).
+
+### Cost
+
+Per head (decompressed vertex stream, numbers read back from the written mod): meshes 9 to 11 become 22 or 23, vertex buffers 8 or 9 become 19 to 22, index buffers 13 to 15 become 25 to 27, the vertex region grows about 64 to 74 KB (for example 454656 to 528384 bytes on face 0), the wimdo grows about 2 KB and the wismt 30 to 35 KB (compressed). Only the heads that are loaded count (the creator's and the avatars on screen), so the memory use is a few hundred KB at most. The first version's limit of face 1's free vertex space does not apply: the region is simply grown in 0x1000 steps.
+
+### What cannot be done
+
+- A new material: this was believed to crash (Result 2); Result 5 shows it does not, and borrowed draws can wear their donor's own material and texture.
+- More than 255 components or a grid that scrolls: a grid shows 8 or more rows, the lists need 3.
+- The facial hair of NPCs painted into their face texture.
+- A per-avatar record field: there is none, hence the sidecar.
+
+## Result 4: what the first test by the user found (2026-11-25)
+
+The user ran the Result 3 build and saw four faults. Each one with its cause, the evidence and the change.
+
+### A dark flat mask on the 3D avatar of the Base Selection
+
+Cause: the numbered components (`higeU<n>`, `higeD<n>`) exist only in the heads of `tools/beard_mod.py`, so the game never sets their float and it keeps the value a fresh head starts with: 1 (visible). The first version of `avatar_beard_component` switched them off only for an avatar that was not the creator's when the game's loop happened to set that very component, and the Base Selection avatar is a head the game builds fresh. Evidence: `XCX_BEARD_DUMP=1` logs the floats before every sweep; the first sweep of a new head reads `higeU1=1 higeUA=1 higeU2=1 ... higeD8=1`. Control: with `XCX_BEARD_NOFIX=1` (the old behaviour) the presets 1 to 9 and 11 of the male Base Selection show the mask, with the fix none of the 14 does, and presets 6 to 11 are the same pictures as with the mod switched off (so the game's own beards on them are untouched).
+
+Change: `avatar_beard_component` now sweeps all `hige*` components of the head whenever the game sets one of its own: the numbered ones are 0 unless this is the creator's avatar (controller found through `ui+0x69b30`) and the item picked or under the cursor is theirs; the game's own names are left to the game for every other avatar. The work is done when the game sets a component (when a model is built or its facial hair changes), not per draw. Not reached by a script yet: story characters, NPCs and the field avatar (the numbered components exist only in the seven player heads, and the sweep runs for any avatar that uses one).
+
+### The outline and the holes of the borrowed shapes
+
+Cause (two things, from close-ups of faces 1 and 5; the textures are looked at in the next section):
+1. The shape's silhouette is hard because every vertex has the same texture coordinate (the middle of the eyebrow strip, `brow_uv`), so the whole shape is one opaque colour; a real beard card gets its soft edge and its strands from an alpha texture that cannot be used here (no new materials, see Result 2). The jagged outline is the donor's polygon boundary, which the texture's alpha would have hidden. This stays.
+2. The holes inside the shape were triangles lying under the skin: each added vertex is moved along z to the recipient's face surface at its own (x, y), but the donor's triangles are 1 to 3 cm wide and a flat triangle between two vertices of a curved face (the chin, the jaw) lies below the skin in between. Pushing everything forward more (12 mm instead of 4) did not close them. `tools/beard_mod.py --subdivide n` (default 2) cuts every borrowed triangle into 4**n, so each vertex follows the surface on its own; the holes inside the shapes close (Beard 6 of face 1 shows it), the cost is wismt size: about 400 to 440 KB compressed per head instead of 170 to 185 KB.
+
+### Looking at the textures: why some shapes were ghosts, and the textured beards
+
+A head's textures are not in separate files: the small versions (the ones shown until the streamed full-size ones arrive) are Mibl blocks at the end of the vertex stream (`LBIM` footers; BC7 in Tegra block-linear order), and `tools/beard_mod.py` decodes them with Pillow (`material_alpha`). They are the same pictures as the full-size textures at a smaller size, which is enough to see which texels are opaque. What they show:
+- The eyebrow texture (`mayu*`, 32 x 8 or 32 x 16) is a thin arc on an empty background. The first rule for the flat point (the centre of the eyebrow triangle nearest the mean coordinate) fell beside the arc on some heads, so every borrowed shape was a ghost there (faces 2 and 3 almost invisible, face 1 fine). Now `flat_uv` takes the opaque texel farthest from every transparent one, and the v direction is found by checking that the mesh's own triangles land on opaque texels (`texture_flip`). With this rule all seven faces show all 12 styles as solid shapes in the hair colour (checked on every face).
+- A beard texture (`hige*`, 32 x 32 or 32 x 16) is the picture of one beard on an empty background, in the head's own layout (a jaw band, goatee only on faces 2, a jaw band plus a thin mustache arc on face 3, ...). `spread_uv` maps a borrowed shape into its opaque rows (the shape's height picks a row that has an opaque run, its width a position along the run), so the shape wears the beard texture, with its stubble and strands. Tried on every face: it looks right on faces 1, 5 and 6 (`TEXTURED` in `tools/beard_mod.py`: real stubble texture, a darker and richer colour than the flat shape), and on faces 2, 3 and 4 it leaves speckles or nothing, because the opaque part of their texture is a thin strip. Those and face 0 (no beard material) use the flat point of their eyebrow texture. The textured shapes show a zigzag weave where the rows of the strip shift; the real strands of a native beard look better.
+- Still true: a borrowed shape is the donor's geometry with one material, so only a face's own native mustache and beard (the aliases) look like the game's real facial hair.
+
+### The numbers on the items with the user's window
+
+The cells are laid out in the game's picture, which the game fits as a 16:9 interface in the middle of a wider picture (`res_ui_fit` in `runtime/resolution.c`), and the picture fills the window with `picture_fit = stretch`. `beard_labels_draw` took the picture as letterboxed, which was only right with `keep`. It now computes the picture's rectangle from `picture_fit`, the interface's from `res_ui_fit`, and places the badges in the interface's rectangle (checked with `output_res = 3440x1440`, `window_size = 2560x1440`, `picture_fit = stretch`). The list's scroll bar is the hair code's and stays inside the list panel.
+
+### What the hooks cost
+
+`XCX_BEARD_PERF=1` logs the time the three hooks take every 10 seconds. In the creator's Hair tab with the cursor moving over the Mustache grid: the UI update hook (once per frame, about 200 a second) takes 0.5 microseconds per call with the mod off and about 1 microsecond with it on; the component hook runs 3 to 18 times in 10 seconds (1 to 18 microseconds in all); the controller loop hook never takes a measurable time. The hooks do their work when a menu changes, not per draw. Frame rate of the same scene (`XCX_FPS_LIMIT=240`, the user's `xcx.ini`, another agent's game running on the same machine, so only differences of several percent mean anything): the build without the hooks 190 to 193 fps; my build with the mod off 187 to 189 early in the run; with the mod on 185. With the mod on the frame rate then drops over the minutes of the scene to 158 to 175 fps (a second run: 198 to 175) while the run without the mod stays at 190 to 205; the hook time cannot explain that (2 ms in 10 s), and the cause is not found. Open.
+
+### Accessors for the fitting window (Modify)
+
+`runtime/avatar_beard.h`: `avatar_beard_face()`, `avatar_beard_worn(upper)`, `avatar_beard_shown(upper)`, `avatar_beard_key(upper)` (= style * 7 + face, 0 for none) and `avatar_beard_last_kind()` (the creator's category kind of the last pick, 8 Mustache or 9 Beard). The fitting window itself is Result 6.
+
+
+## Result 5: the donor's own material and texture on another head (2026-11-25)
+
+The owner pointed out that a beard is not just a texture but a separate layer with its own material, and asked for the simplest test: take the beard of presets 3 and 4 (face 3, `fc121003`) and show it on the first preset (face 0, `fc111002`) with the donor's material. It works, and it replaces the flat and spread texture coordinates of Result 3 and Result 4.
+
+What was wrong with "a new material crashes" (Result 2): the crash was not the material. Adding a material alone (copy of the eyebrow material, materials array moved to the end of the wimdo, count raised by one) is harmless, and so is drawing meshes with it. The crash (`nvnMemoryPoolInitialize` with a size of `0xfffcc000`) came from rebuilding the streaming block of the wimdo when a texture was added: the block in the wimdo is 1116 bytes, the copy in the wismt header only 752, and the tail of the wimdo's block holds more structures the game reads. The first version of the rebuild copied only the first 752 bytes. Keeping the whole block where it is and moving only the three tables that grow (the indices of the full-size textures at +0x34/+0x38, the low-resolution textures at +0x3c, the chr texture names at +0x44/+0x48) to the end of the wimdo does not crash.
+
+What `tools/beard_mod.py --material donor` (the default now) does for every borrowed draw:
+1. The recipient gets one new material per donor material, a copy of its eyebrow material (`mayu*`, whose shader takes the hair colour) with the texture list of the donor's material (`hige1` and so on): `add_donor_materials`.
+2. The donor's small texture (the Mibl block in the donor's vertex stream) is appended to the end of the recipient's low-resolution region, and the low texture table, the index list and the chr name list get one entry each, so the game streams the donor's full-size texture by its name (the chr/tex files are shared by all models).
+3. The draw keeps the donor's own texture coordinates (`keep_uv`) and uses the new material. `--subdivide` defaults to 0 now; the tessellation of Result 4 can be set again with `--subdivide 2`.
+
+Looked at: face 0 with the beard and mustache of face 3, drawn plainly, shows the same dark beard as presets 6 and 7 do natively (screenshots under `xcx-recomp-tools/runs/*m5face0`); faces 1 and 2 as well. The colour is the donor texture's colour: a native beard in this game has one fixed colour and no colour option, so the borrowed one is the same. Then the full tool output through the real menus: Mustache styles 1 to 4 and Beards 1, 3, 4 and 6 look like the donors' own on every face; Beard 2 is a thin jaw line (its real shape: it looks the same on its own head); Beard 5 shows a gap near the cheek on faces 0 to 2. The NPC full beard `fc181030` was dropped from the list: its own texture is only the thin edge of a beard (the body of it is painted into that NPC's face texture), so it came out as a thin line on every face; the list has 7 beards now. All seven faces were checked through the real Mustache and Beard grids. `--subdivide 2` gave ragged textures with the donor's coordinates, so 0 stays the default.
+
+How it was tested: with the test bench in `xcx-recomp-tools` (`./xt build` for the fast build of this worktree, `scenarios/creator_shots.py` for a game that starts in the creator with a frame-numbered input script and a mod folder). The first start of a slot has no shader cache, so the avatar appears late (about frame 7500); take pictures from there.
+
+
+## Result 6: Modify for facial hair (2026-11-26)
+
+The Modify row of the hair tab (built for the hairstyles, `runtime/avatar_hair.c`) edits the Mustache or Beard style the player picked last; after a hairstyle is picked it edits the hair again. The window is the hair's: one part (named "Beard 3", "Mustache 2") with the same five rows, Scale, Left / right, Up / down, Back / forward and Tilt, and the same buttons (Left/Right change, ZL fine, ZR coarse, Y resets the row, X resets all, B closes).
+
+How a style moves. A facial-hair style has no bones of its own (it is skinned to the jaw and head bones that the face meshes use too), so the hair's way, rewriting the bind of the part's bones, would move the face with it. Its vertices are moved instead:
+1. `tools/beard_mod.py` writes one `mesh <head> <U|D><n> <vertex buffer offset> <stride> <first used vertex> <last used vertex> <bytes of the first> <bytes of the last> <used vertices>` line per numbered style mesh into `facial-hair-styles.txt` (`fit_manifest`).
+2. The runtime (`runtime/avatar_beard.c`, "the fit") finds the head's vertex stream in guest memory by those bytes: a background thread walks the committed heap and alias pages (about 2 GiB, 0.4 s, once per head) for the first vertex, checks the last vertex and every other style mesh at the stream-relative offsets (all 11 matched on face 0). The stream exists in several copies (up to 4 are edited); the originals of every vertex are taken once from a copy that still has the file's bytes and kept, so a head that is loaded again (another preset, back from the base selection) is found again by its weight words and texture coordinates (which the edits never touch) and gets the values put back; the memory is looked through again every half minute or so while a head is being fitted (the search key is the weight word and texture coordinates, which edits never change).
+3. The values (scale, shifts, tilt about the left/right axis through the middle of the style) become new positions (and the packed normals and tangents are turned with the tilt) from the vertices as they were found; the page's write tracking carries them to the GPU. Writes happen on the UI update (a guest thread), never on the window's helper thread.
+4. The values are kept per face, kind and style in `<profile>/facial-hair-fit.txt` (written a second after the last change) and put back when the head is found again.
+
+Test aids: `XCX_BEARD_FITTEST="scale change,x,y,z,tilt"` gives every shown style these values (metres, degrees); with `XCX_BEARD_TRACE=1` every change is logged and, with `XCX_BEARD_SHOT=<name>`, photographed with the overlay.
+
+The Modify row's picture follows the row edited (the Mustache or Beard row's picture while a style of those is picked): the category list is built again when the player is back on it (`icon_beard_built` in `avatar_hair.c`).
+
+
+## Result 7: hover fix, built-in fits, turn of the creator model (2026-11-28)
+
+- **Hover no longer drops the other pick.** While the grid's cursor is on an item the game loads preview records of its own whose bytes differ (8 on face 3). `avatar_beard_loaded` took that for another avatar and cleared both picks, so on a face that came with its own beard the beard vanished as soon as the Mustache grid was entered. A record that arrives while the cursor is on an item is no longer a new avatar (`runtime/avatar_beard.c`, `avatar_beard_loaded`).
+- **Built-in fits.** `runtime/avatar_beard_fits.inc` lists `{face, upper, style, {scale change, x, y, z, tilt}}`. A style without a saved fit in the profile starts with it. It is not copied into `facial-hair-fit.txt` until the player changes it. The table is empty for now: the fits for face 0 were not finished.
+- **The creator's model turns in jumps.** Each flick of the right stick moves it to the next stop and it only sways in between; the stops are not the same in every run. The model's angle is not in the character holder, the entity or the controller (floats that change, 1024 objects reached by pointers), and a scan of guest memory for Y rotations found only tables. A virtual pad would not change this. The reference pictures (tools repository, `database/character-creator/facial-hair/native-presets`) are named by view instead of by angle.
+- **Mouse in Modify.** The Modify window keeps the mouse captured (`input_cursor_allowed`, `input_block_view`), so the mouse turns the character.
+
+## Result 8: the game's own facial hair against the mod's (2026-11-28)
+
+The first reference pictures of each preset's own facial hair were wrong, not the mod. They were taken on the wrong faces for two presets (Man B uses face 6 and Old Man face 5, in the game's list order, the script had them the other way round) and with the wrong style on, because the script assumed the grid cursor starts on item 1 and that only face 3 comes with facial hair. Faces 3 and 5 come with their own mustache and beard on (the grid cursor starts on the worn style: mustache 1 and beard 3 on face 3, mustache 3 and beard 5 on face 5). A beard of another face on a face is a borrowed shape, and that is what some of the first pictures showed, for example face 6's beard hanging off the chin of face 5.
+
+Checked again, one style at a time, in the game without the mod and with it (xcx-recomp-tools `scenarios/facial_hair_native.py`, `--vanilla` for the game's own grids): on the face a style was made for, the mod's style looks the same as the game's piece, for the beards of faces 1 to 6 and the mustaches of faces 3 to 6. So the own-face styles of the mod are the game's own look and need no change. The pictures are in `database/character-creator/facial-hair/native-presets/` of the tools repository, with the side-by-side checks in `_mod-vs-game/`. Faces 1 and 2 have a beard only (no Mustache row in the game's Hair page); the game's beard on them is a small goatee (face 1) and a thin chin line (face 2).
+
+What is left is the borrowed styles on other faces, preset 1 first (see Result 9).
+
+## Result 9: borrowed styles laid on the skin of the face (2026-11-28)
+
+The borrowed styles on preset 1 (face 0) were wrong in a way the Modify values cannot repair. Measured on the heads: every style lies 0.3 to 0.8 mm off the skin of the face it was made for, all over. The first way of laying a style on another face (`tools/beard_mod.py`, `transplant`: shift each vertex along z by the difference of the two faces' front depth at its x and y, plus 4 mm) left the vertices 3 to 4 mm off the skin of face 0 on average, and a tail of them 8 to 29 mm off: the vertices on the underside of the chin had no skin in front of them to measure against, so they took the shift of the chin's front. On screen that was a beard jutting forward off the chin in profile and thin straps floating under it. A single scale, shift and tilt for the whole style could not undo that.
+
+So the laying is done per vertex now (`--wrap`, on by default; a negative value gives the old way back):
+- Where the donor's skin faces front (normal z above 0.5: the mouth and the front of the chin) the vertex keeps its x and y and rides the recipient's surface depth there, plus the distance it had from the donor's skin plus 0.6 mm.
+- Everywhere else the vertex goes to the point of the recipient's skin that is nearest to the point of the donor's skin it lay on, along the skin's normal, at the same distance plus 0.6 mm. The nearest point alone slid mustaches and the small goatee into the creases of face 6; the front-facing rule keeps them where they were.
+- A flat triangle between vertices of a curved face dips under the skin. Where the middle of a triangle or of one of its edges is closer than 0.3 mm to the skin (`--wrap-clear`), its vertices are lifted off the skin by the difference, at most 6 mm in all.
+- `SkinWrap` in `tools/beard_mod.py` finds the nearest point on a head's face skin (a grid over the triangles).
+
+Checked on the heads (distance of the vertices and of the middles of the triangles from the skin): on face 0 the vertices of all 11 borrowed styles are 0.6 to 1.4 mm off the skin (before: median 3.3 to 4.2 mm, 95th percentile up to 29 mm) and at most 0.5 percent of the points of a style lie under it (before: up to 12 percent). On face 6 up to 5 percent for most styles, 15 percent for the thin strap of beard 2. In the game (xcx-recomp-tools `scenarios/facial_hair_borrowed.py`: one style after the other on a face, the model turned through its five views) preset 1 wears all four mustaches and all seven beards the way the pictures of their own faces show them, and faces 2 and 6 were checked with a few of them. Pictures: `database/character-creator/facial-hair/preset1-borrowed/` in the tools repository.
+
+The other six presets were run the same way (preset 2 to 7, every mustache and beard that is not the preset's own, from five views each). That run found the sitting of the styles on the skin right but not their height; see Result 10.
+
+What this means for the built-in fits (Result 7): the table `runtime/avatar_beard_fits.inc` stays empty. The base placement of a borrowed style is right on every face now, so a default fit has nothing to correct; Modify still works on top of it, and a fit the player saves is kept as before.
+
+Two things seen on the way:
+- The grid of the Mustache or Beard row opened on item 1, not on the style that was worn, when the player had picked that style in the same visit (from no style it opens on item 0). A player with beard 5 on who opened the grid again found the cursor on beard 1. Fixed in `avatar_beard_tick` (`runtime/avatar_beard.c`): in the first four ticks after a Mustache or Beard grid gets the focus its cursor is put on the picked style. Checked in the game: after a pick the grid reopens on that style, and the number of RIGHT presses from there reaches every style.
+- The mods folder the game is given (`XCX_MOD_DIR`) needs a `romfs-enabled.txt` that names the mod folder inside it; the folder `tools/beard_mod.py --out <mods folder>/<name>` writes is not loaded without it.
+
+## Result 10: every style moved to the height of the mouth of the face (2026-11-29)
+
+Result 9 laid the styles on the skin but left them at the height they have on the face they were made for. The mouth and the nose do not sit at the same height on the seven creator faces, so a mustache of face 3 floated up against the nose of face 6 (and looked like a smear under the nose on face 0), and beards hung too high or too low in the same way.
+
+Measured on the heads (`xcx-recomp-tools/scenarios/facial_hair_fitcalc.py` helpers): for every style the patch of skin under it on its own face (depth of the skin seen from the front over the style's footprint, 6 mm around its vertices) was slid up and down over every other face's skin until the two depth maps agreed best. The mustaches agree to 1.5 to 2.5 mm after the slide (4.5 to 5 mm before it); the beards agree less well (4 to 10 mm, the chin and the neck differ), so the 42 results of the beards, weighted lower, and of the mustaches were solved together for one value per face. The mouth of each face above the mouth of face 6:
+
+| head | face | mouth above face 6's |
+|---|---|---|
+| fc111002 | 0 (preset 1) | 3.4 mm |
+| fc121001 | 1 (preset 2) | 11.3 mm |
+| fc121002 | 2 (preset 3) | 17.2 mm |
+| fc121003 | 3 (preset 4) | 18.1 mm |
+| fc131001 | 4 (preset 5) | 14.0 mm |
+| fc131002 | 5 (preset 7) | 12.9 mm |
+| fc131003 | 6 (preset 6) | 0 |
+
+`tools/beard_mod.py` has them as `MOUTH` and moves every borrowed vertex up or down by the difference of the recipient's and the donor's value before laying it on the skin (the same front-facing rule and nearest-point rule of Result 9, applied at the moved place; `--no-mouth` gives Result 9 back). The NPC goatee (beard 7) has no value (its head is not a creator face) and is treated like face 6's. The styles on their own face are not touched (the vertex bytes of the own-face styles are identical to the build before; `ownsame` check).
+
+The mouth height was right in the 1080p pictures (all four mustaches sit under the nose on the upper lip on every preset, including Man B, where the mustaches had floated). Looking at the beards at 4K (Result 11) found a second kind of fault that the small pictures hid.
+
+## Result 11: skin showing through the beards (2026-11-29)
+
+Looked at in 4K close-ups (`scenarios/facial_hair_borrowed.py run --window 3840x2160`; the head is about 1200 px high), the borrowed beards had holes where the skin showed: a split at the front of the chin, gaps along the jaw, thin sideburns, and dark flat plates behind the jaw. Three causes, each fixed in `tools/beard_mod.py`:
+
+1. **A step between the two rules of Result 9.** The front-facing vertices (normal z above 0.5) rode the recipient's depth at their own x and y, all others went to the nearest point of the skin. Where one rule handed over to the other the shape was torn open. Now the two places are blended between normal z 0.3 and 0.7 (smoothstep), so there is no step. Before the change the mouth and chin front of a borrowed beard did not join the jaw part.
+2. **Coarse triangles.** A donor's triangles are 5 to 10 mm long; between their corners the skin of another face bulges through (1 to 2 mm for up to 1 percent of the surface of beards 3 and 5, measured with 6 points per triangle; before only the middle and edge middles were measured). `--subdivide 2` (now the default) cuts each triangle into 16 and averages the texture coordinates and the packed direction words, so the shape follows the curve of the face. The textures show as before. Mods grow from about 26 KB to about 500 KB per head in the vertex data.
+3. **Hanging vertices.** A vertex that ended up more than 0.8 mm farther off the recipient's skin than it was off the donor's is put back on the skin at its own distance, and the lift against triangles that dip under the skin is limited to 1.5 mm (it was 6 mm and made flat plates).
+
+Tried and dropped, for the record: leaving out the triangles that lie on skin facing straight down (stair-stepped holes), and sinking the shape into the skin there (a pale flat strip of bare chin underside; with a wide range, holes). What stays: behind the jaw, where the skin faces down, a short dark flat edge of the beard sticks out a little in the side view on some presets (beards 3 and 5, mostly). The game's own beards do not have it because their jaw is the one they were made for.
+
+Checked in the game at 4K, every mustache and every beard on all seven presets, 4 views each (pictures in `database/character-creator/facial-hair/mod-styles/`). The check with the dense points: of all the styles on preset 2, the points under the skin fell from up to 1.0 percent to 0.3 percent at most.
+
+Not retested: the Modify window with a borrowed style, and saving and restarting the game with one worn (the mesh format did not change, only the vertex positions and how many there are).  A mustache worn together with a beard was checked on every preset with the mod of Result 10 (mustache 3 with each beard) but not again with this one; the two kinds are separate shapes, so they should stack as before.
+
+## Result 12: close-ups at full size, beards stretched from the chin (2026-11-30)
+
+The 4K sheets of Result 11 were cut small; looked at at full size (the lower face, `facial_hair_borrowed.py run --window 3840x2160`, about 1350 px wide per picture) three things were still wrong, and the first two are fixed in `tools/beard_mod.py`:
+
+1. **Skin through the beards, again.** Cause: each vertex of a borrowed shape was placed on its own, and neighbours landed at different distances apart than they had on the donor, so the hair texture came out stretched into streaks and cracks opened along the lower rim. Now every shape is carried over by one smooth field: a thin-plate spline (`scipy.interpolate.RBFInterpolator`, `--smooth 1e-5`) through the places of the original vertices, and the subdivided vertices are then moved at most 6 mm (`--smooth-fix`) along the skin's normal to the distance they had from the donor's skin. A clamp of 0 or 1 mm left holes where the lip and chin differ most (preset 3 beards 3 and 5); 3 mm left some; 6 mm left none in the pictures. `--smooth 0` gives the old places back.
+2. **Beards too high, on the lower lip.** Result 10 moved a beard as a whole by the difference of the nose-based mouth heights of the two faces (`MOUTH`), but the beard hangs from the lower lip and the chin is at the same height (1.5395 m) on all heads, so on the faces with the highest mouths (presets 3 and 4) the beard's top came up to the lip and the whole beard was lifted off the chin. Now a beard is stretched from the chin: `y' = chin + (y - chin) * s` with `s = (66.5 mm + lip height of the recipient) / (66.5 mm + lip height of the donor)` (`MOUTH_B`, the height of the lower lip above face 6's, measured on the middle line of each head: face 0 1 mm, face 1 8, face 2 14, face 3 14, face 4 10, face 5 10, face 6 0; the NPC goatee takes 8 mm). The mustaches keep the shift of Result 10 (`MOUTH`). `--no-stretch` gives the shift back.
+3. Not fixed: see below.
+
+Checked in the game at full size, every mustache and every beard on all seven presets, from the most frontal and the side views (`database/character-creator/facial-hair/mod-styles/preset<N>/preset<N>-*-closeup.png`). The mustaches sit under the nose on every preset; the beards start under the lower lip and end on the chin; no skin shows through any beard in the pictures.
+
+Left, seen in the same pictures:
+- (The ragged lower rim of the NPC goatee listed here is fixed in Result 13.)
+- On preset 1 a short dark flat edge of beard 6 hangs under the jaw in the side view; on presets 3 and 4 a small dark corner of beard 3 shows under the chin. These are the shape's own flat underside seen edge-on; leaving the triangles out gave stair-stepped holes, sinking them gave a pale strip of bare chin or holes (`--sink-under`, off), so they stay.
+- Tests with a mod built for only some of the heads (`--heads`) show several styles at once on a face in the game; only a mod with all heads is meaningful.
+
+Not tested: the Modify window with a borrowed style, saving and restarting with one worn, and a mustache worn together with a beard on this build.
+
+## Result 13: lip clearance re-checked on all presets, goatee cleaned up (2026-11-30)
+
+Every preset was looked at again at 3840x2160, mustaches and beards, from the most frontal view and the side views, for two things: a beard on the lower lip, and skin showing through. Two settings changed from Result 12:
+
+- `--wrap` default 0.0012 (was 0.0006): shapes sit 1.2 mm off the skin, which closed the remaining pale gaps at the sides and under the chin.
+- `--beard-shrink` default 0.93: the stretch from the chin of Result 12 is scaled by 0.93, which brings the top edge of the beards clear of the lower lip on the presets with high mouths (3, 4) without leaving a gap on the others.
+
+The NPC goatee (beard 7, head `fc181060`) had a crumpled flap along its lower rim and, on preset 3, loose pieces under the jaw. `GOATEE_CUT` in `transplant` now drops the triangles whose skin faces straight down (normal y below -0.6) and then keeps only the largest connected piece (pieces under half its size go): the cut leaves a second island of 71 triangles next to the main patch of 291 on preset 3, and that island was the loose piece. (A test on height against the chin did nothing, since these heads' coordinates put the goatee above 1.5395 m; a cut on islands under 60 triangles missed the 71-triangle island.)
+
+Per preset, at full size (the pictures are in `database/character-creator/facial-hair/mod-styles/`): the four mustaches sit under the nose with no skin showing on all seven presets; beards 1 to 7 start under the lower lip and end on the chin on all seven. Remaining flaws:
+- A flat dark edge under the jaw on beards 3 and 5 seen from the front on several presets, and on beard 6 on preset 1 from the side (the shape's own underside; see Result 12).
+- Beard 3 has a faint stubble line below the lip on several presets, and on preset 1 a disconnected notch at the sideburn.
+- Beard 6's centre patch is thin on preset 3.
+- Presets 4 and 7 come with a native beard, which shows in the mustache pictures.
+
+Not tested: the Modify window with a borrowed style, saving and restarting with one worn, and a mustache worn together with a beard on this build.
+
+## Result 14: beards anchored on each face's chin tip, crash and pick fixes (2026-11-30)
+
+Found by looking at the beard in the creator itself (the game's `xcx.fit7` build with the in-game fit on), not only at the test pictures:
+
+- **Beards rode above the tip of the chin.** The stretch of Result 12 pinned every beard at one height, `CHIN_Y` 1.5395 m, which is the underside of the chin at the neck. The bottom of the chin's front differs by up to 17 mm between the heads (`chin_front` in `tools/beard_mod.py`: face 0 1.5623 m, face 1 1.5673, face 2 1.5729, face 3 1.5692, face 4 1.5668, face 5 1.5639, face 6 1.5560), so beard 2 (face 2's thin chin line, which lies on the chin tip there) came out about 9 mm too high on face 6 and 2 to 3 mm on the others. The beard is now stretched between the chin tip and the lower lip of the recipient: `y' = chin_R + (y - chin_D) * s`, `s = (lip_R - chin_R) / (lip_D - chin_D) * BEARD_SHRINK`, with the lip heights of `MOUTH_B`. `--beard-shrink` now defaults to 0.98 (was 0.93, which had been a stand-in for the wrong anchor). Checked at full size on faces 6, 0 and 4.
+- **Crash in the in-game fit** (`runtime/avatar_beard.c`, `fit_scan_fn`): the memory search for a head's vertex stream checked the last vertex of every style mesh at an address that could lie past the end of the committed block it was found in, and read unmapped memory on the scan thread (face 0, 3rd candidate stream). Every range a check reads must now lie in one committed run (`range_readable`). The test harness runs the fit off by default (`XCX_HAIR_FIT=0`), which is why the crash was not seen earlier; `XT_BORROWED_HAIRFIT=1` and `XT_BORROWED_BUILD=<build folder>` turn it on and pick another build in `scenarios/facial_hair_borrowed.py`.
+- **Picks lost when the hairstyle changed** (`avatar_beard_loaded`): a hairstyle or hair colour change loads a record that differs in more than 6 bytes, which was taken for another avatar and reset the picks (or gave the face's own style). A record the sidecar does not know, loaded after the preset was chosen, now keeps the picks and the sidecar learns them for the new record. Confirmed in the game by the user.
+- **Avatar kept the game's default after a hairstyle change** (`tick_body`): changing the hairstyle builds the creator's avatar again with a new model controller; its first run of the facial-hair loop came before the UI update knew the controller, so every numbered style was off and nothing ran the loop again. A new controller now counts as "the avatar draws something else" and the loop is run again. Confirmed by the user.
+- **Check mark and highlight jumped to item 1 when a grid was entered again** (`tick_body`): the game builds the Mustache and Beard grids from the words at UI +0x714 / +0x718 (check mark and cursor go to the item the word names). The record loader collapses the words to 0 or 1 on every apply and they were put back only outside a preview, so after a pick the next grid build read 1. The words now carry the picked item on every UI update. Confirmed by the user.
+- **Saved fits are per profile** (`facial-hair-fit.txt`): fits saved against an older mod keep being applied on top of a newer one. A test profile with old fits showed face 0 and face 4 wrong; clear the file when the mod changes.
+
+Left: the pictures of `mod-styles/` are from Result 13 (before the chin anchor); a small dark flap sticks out past the jaw at the right edge of beards 1, 2 and 4 on face 6; the mustaches were not re-checked for the same offset.
+
+## Result 15: every preset checked with the in-game fit, selector fix (2026-11-30)
+
+All seven faces were run through the test harness with the current mod and the in-game vertex fit on (`XT_BORROWED_HAIRFIT=1`, build copy `fit7`, window 2560 x 1440): mustaches 1 to 4 and beards 1 to 7 on each, pictures in the tools repository's `database/character-creator/facial-hair/mod-styles/` (presets 1, 2, 3, 4, 5, 7, 6 are faces 0 to 6).
+
+- **Fits.** All four mustaches sit on the upper lip on every face. Beards 1 to 7 sit on the chin tip and under the lip on every face; beard 7 (goatee) has no loose pieces on any face. The chin anchor of Result 14 holds on all seven faces.
+- **Open: a dark fin behind the jaw angle.** The rear end of the strip beards (1, 2, 6; beard 1 and 6 mostly) sticks out behind the jaw angle as a flat dark fin: clearest on face 6 (preset 6) beards 1 and 2, also face 2 beards 1 and 6, face 4 beard 6, face 1 beards 5 and 6, face 5 beard 6, face 3 beard 5. Tried without success: cutting the rear 4 mm (`--end-trim`, default 0.004, kept; it only shortens each side's last 4 mm) and 12 mm off the rear of the strip beards, and `--sink-under` (leaves ragged holes through which the skin shows). Measured on the finished face 6 head: every beard vertex lies within 3 mm of the face skin and within 1 mm sideways of it, and no triangle's middle is more than 5 mm off the skin, so the fin is not a bridge over air as seen by the skin mesh. The cause may be in the skin weights (the beard is skinned to `FC_jaw`, and the face skin at the jaw angle is driven by other bones), which was not checked.
+- **Selector.** The check mark and cursor of the Mustache and Beard grids come from the words at UI +0x714 / +0x718 when the grid is built; the record loader collapses them to 0 or 1 and they were not restored during a preview, so the check mark and highlight jumped to item 1 when a grid was entered again. `tick_body` now writes the picked item into both words on every UI update. The hairstyle change redraw (a new model controller counts as "the avatar draws something else") is in the same function. Both confirmed by the user in the game (`xcx.fit10`).
+- **Test harness caveat.** The harness camera is not the same between runs, so before-and-after pictures of one style show different angles; compare the same crop of the same pose number only when the pose number and the camera match.

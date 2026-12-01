@@ -11,7 +11,8 @@ int avatar_hair_hige(Cpu *c);
 int avatar_hair_hint(int *page, int *male, int *source, int *family, int *symbol);
 int avatar_hair_tick(Cpu *c);
 int avatar_hair_hud(char *buf, int n);
-int avatar_hair_modify_ui(char lines[48][72], int *open, int *sel);   // the window of the Modify row (runtime/ui/menu.cpp draws it)
+int avatar_hair_modify_ui(char lines[48][72], int *open, int *sel);
+int avatar_hair_modify_open(void);   // the Modify window is open (the Mustache and Beard numbers stay away while it covers their grid)   // the window of the Modify row (runtime/ui/menu.cpp draws it)
 int avatar_hair_listbar(float *pos, float *len);
 int avatar_hair_dialog(void);
 void avatar_hair_snd(Cpu *c);   // the category list's scroll bar while it shows 7 of 8 rows

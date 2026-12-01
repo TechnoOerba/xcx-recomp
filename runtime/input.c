@@ -439,10 +439,11 @@ static void poll_merged(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx
         if (ikb_foreground()) {
             uint8_t down[KEY_COUNT] = {0};
             // Mouse buttons count only while the cursor is captured, and a button already held when the capture began
-            // (the click that refocused the window) is ignored until it is released.
+            // (the click that refocused the window) is ignored until it is released. The Modify window (g_view) lets go of the
+            // cursor, but its keyboard layout puts "reset" and "fine" on the mouse buttons: they count there too.
             static int was_captured;
             static uint8_t mouse_ignore[KEY_COUNT];
-            int cap = ikb_captured();
+            int cap = ikb_captured() || (g_view == 1 && !menu_is_open());
             for (int k = 1; k < KEY_COUNT; k++) {
                 down[k] = ikb_down(k);
                 if (k < KEY_MOUSE_L || k > KEY_MOUSE_X2) continue;
@@ -504,11 +505,12 @@ static void poll_merged(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx
 
 int input_cursor_allowed(void) {
     const char *in = cfg_get("XCX_INPUT");
-    return g_block != 1 && g_menu != 1 && mouse_sens_get() > 0 && !(in && !strcmp(in, "none"));
+    return (g_block != 1 || g_view == 1) && g_menu != 1 && mouse_sens_get() > 0 && !(in && !strcmp(in, "none"));
 }
 
 void input_block_view(int on) {
     plat_xchg32(&g_view, on ? 1 : 0);
+    ikb_cursor_update();   // the Modify window keeps the mouse captured: the mouse turns the character as the right stick does
 }
 
 void input_block(int on) {

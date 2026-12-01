@@ -287,3 +287,16 @@ All seven faces were run through the test harness with the current mod and the i
 - **Open: a dark fin behind the jaw angle.** The rear end of the strip beards (1, 2, 6; beard 1 and 6 mostly) sticks out behind the jaw angle as a flat dark fin: clearest on face 6 (preset 6) beards 1 and 2, also face 2 beards 1 and 6, face 4 beard 6, face 1 beards 5 and 6, face 5 beard 6, face 3 beard 5. Tried without success: cutting the rear 4 mm (`--end-trim`, default 0.004, kept; it only shortens each side's last 4 mm) and 12 mm off the rear of the strip beards, and `--sink-under` (leaves ragged holes through which the skin shows). Measured on the finished face 6 head: every beard vertex lies within 3 mm of the face skin and within 1 mm sideways of it, and no triangle's middle is more than 5 mm off the skin, so the fin is not a bridge over air as seen by the skin mesh. The cause may be in the skin weights (the beard is skinned to `FC_jaw`, and the face skin at the jaw angle is driven by other bones), which was not checked.
 - **Selector.** The check mark and cursor of the Mustache and Beard grids come from the words at UI +0x714 / +0x718 when the grid is built; the record loader collapses them to 0 or 1 and they were not restored during a preview, so the check mark and highlight jumped to item 1 when a grid was entered again. `tick_body` now writes the picked item into both words on every UI update. The hairstyle change redraw (a new model controller counts as "the avatar draws something else") is in the same function. Both confirmed by the user in the game (`xcx.fit10`).
 - **Test harness caveat.** The harness camera is not the same between runs, so before-and-after pictures of one style show different angles; compare the same crop of the same pose number only when the pose number and the camera match.
+
+## Result 16: what the dark fin behind the jaw angle is not
+
+The fin of Result 15 (the rear end of a strip beard, most visible on face 6) was tested against four causes, each in the creator harness on face 6 with the mod loaded (the game log lists the mod's `romfs mods:` lines, which is the check that the mod was in use):
+
+- **Skin weights.** Giving every beard vertex the bone weights of the nearest face-skin vertex (so it moves exactly like the skin under it) left the picture unchanged.
+- **The in-game vertex fit.** With the fit off (`XCX_HAIR_FIT=0`) the fin is the same.
+- **Geometry off the skin.** Seen from the side and from above, every beard triangle lies inside the skin's outline; the tail is a thin taper along the jaw's lower edge that ends about 25 mm behind the jaw angle.
+- **Triangles on skin that faces down.** Dropping the beard triangles lying wholly on such skin behind the chin changed 12 to 100 triangles per style and did not remove the fin.
+
+Cutting the rear 25 mm (`--end-trim 0.025`) makes the fin smaller but leaves a fringe and shortens every beard, so the default stays at 4 mm. The fin is still open. What is left to look at is the strip's last texture rows (opaque and dark where the donor's sideburn covers them).
+
+A test pitfall: `tools/beard_mod.py` writes the `mm` folder only; the mod folder needs a `romfs-enabled.txt` containing `mm` beside it, or the game ignores the mod and the pictures show the game's own beards.

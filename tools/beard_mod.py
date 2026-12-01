@@ -808,6 +808,9 @@ def transplant(recipient, parts, aliases, material, extra_z=0.0, levels=0, sprea
                         z0 = min(zs) + END_TRIM
                         tris = [tr for tr in tris if not all(side * wrapped[k][0] > 0.02 and wrapped[k][2] < z0 for k in tr)]
                 idx = [k for tr in tris for k in tr]
+        # vertices no triangle uses any more (after the cuts above) are not written
+        used = sorted(set(idx))
+        local = {o: n for n, o in enumerate(used)}
         # the mustache's own texture coordinates (a corner of face 3's beard texture) fall on the transparent part of the
         # eyebrow texture it has to wear here, so it samples the middle of the eyebrow instead; the beard's work as they are
         use_flat = P['flat'] and not keep_uv

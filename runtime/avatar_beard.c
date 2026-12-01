@@ -106,6 +106,13 @@ static const char *side_path(char *out, size_t cap) {
     if (!dir || snprintf(out, cap, "%s/facial-hair.txt", dir) >= (int)cap) return NULL;
     return out;
 }
+// The picture file of the grids' icons (runtime/ui/beard_icons.h), in the profile folder; NULL without one.
+const char *avatar_beard_icons_path(void) {
+    static char path[1100];
+    const char *dir = rt_config()->profile;
+    if (!dir || snprintf(path, sizeof path, "%s/facial-hair-icons.bin", dir) >= (int)sizeof path) return NULL;
+    return path;
+}
 static void side_load(void) {
     if (side_read) return;
     side_read = 1;

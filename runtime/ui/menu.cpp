@@ -20,6 +20,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"   // SetFocusID, NavCursorVisible
 #include "backends/imgui_impl_vulkan.h"
+#include "ui/beard_icons.h"
 #include "ui/binds_page.h"
 extern "C" {
 #include "input_glyphs.h"
@@ -247,6 +248,7 @@ static void make_context(void) {
 
 static void vk_down(void) {
     if (!g_vk_ok) return;
+    beard_icons_release();
     ImGui_ImplVulkan_Shutdown();
     g_vk_ok = 0;
     g_font_scale = 0;
@@ -1655,6 +1657,7 @@ extern "C" const char *avatar_hair_shot_tag(void);
 extern "C" int avatar_hair_listbar(float *pos, float *len);
 extern "C" int avatar_hair_dialog(void);
 extern "C" int avatar_beard_labels(int *kind, int *cursor, int *checked, int *first_row);   // facial-hair styles: the numbers on the Mustache and Beard grids
+extern "C" int avatar_beard_face(void);   // facial-hair styles: the face (0 to 6) of the creator's avatar, -1 when it is not a male one
 extern "C" const char *avatar_beard_shot_tag(void);   // facial-hair styles (runtime/avatar_beard.c): test shot of a frame with the overlay on it
 extern "C" float res_ui_fit(void);   // facial-hair styles (runtime/resolution.c): the 16:9 interface's share of a wider picture's width
 
@@ -1987,6 +1990,7 @@ static void beard_labels_draw(const MenuTarget *t) {
     int kind, cur, checked, first;
     int n = avatar_beard_labels(&kind, &cur, &checked, &first);
     if (n <= 0 || avatar_hair_dialog()) return;
+    int face = avatar_beard_face();
     // The picture's rectangle in the window (picture_fit: stretch fills the window, keep leaves bars) and, inside it, the interface's: the game fits a
     // 16:9 interface in the middle of a wider picture (res_ui_fit), so on 3440x1440 the cells sit in the middle 0.744 of the picture's width.
     float gw = t->image_w > 0 ? (float)t->image_w : 16.f, gh = t->image_h > 0 ? (float)t->image_h : 9.f;
@@ -2004,6 +2008,19 @@ static void beard_labels_draw(const MenuTarget *t) {
         int row = i / 4 - first, col = i % 4;
         if (row < 0) continue;
         float x0 = ux + uw * 0.2875f + pitch * (float)col, y0 = oy + ph * 0.2185f + rowp * (float)row;
+        // The picture of this face wearing the style (the icon file of runtime/ui/beard_icons.h), a little inside the cell so the game's frame stays; the game's own
+        // icon is under it (and is all there is without the file). Item 0 ("none") keeps the game's. The check mark of the game is under the picture, so it is drawn again.
+        uint64_t tex;
+        float uv[4];
+        if (i > 0 && face >= 0 && beard_icon_get(t, face, kind, i, &tex, uv)) {
+            float in = cellw * 0.045f;
+            dl->AddImageRounded((ImTextureID)(uintptr_t)tex, ImVec2(x0 + in, y0 + in), ImVec2(x0 + cellw - in, y0 + cellh - in), ImVec2(uv[0], uv[1]), ImVec2(uv[2], uv[3]),
+                                IM_COL32_WHITE, cellw * 0.04f);
+            if (i == checked) {
+                ImVec2 tick[3] = {ImVec2(x0 + cellw * 0.66f, y0 + cellh * 0.20f), ImVec2(x0 + cellw * 0.76f, y0 + cellh * 0.30f), ImVec2(x0 + cellw * 0.92f, y0 + cellh * 0.08f)};
+                dl->AddPolyline(tick, 3, IM_COL32(44, 246, 200, 255), 0, std::max(2.f, cellw * 0.045f));
+            }
+        }
         char buf[8];
         snprintf(buf, sizeof buf, i ? "%d" : "-", i);
         ImVec2 ts = ImGui::CalcTextSize(buf);

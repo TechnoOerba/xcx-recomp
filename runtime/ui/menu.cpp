@@ -1989,7 +1989,12 @@ static void legend_draw(const MenuTarget *t, bool f1) {
 static void beard_labels_draw(const MenuTarget *t) {
     int kind, cur, checked, first;
     int n = avatar_beard_labels(&kind, &cur, &checked, &first);
-    if (n <= 0 || avatar_hair_dialog()) return;
+    if (n <= 0) return;
+    // A confirmation box (discard the edits and return to the base selection) is drawn by the game over the grid and dims everything behind it to half. The
+    // pictures stay, dimmed the same way, but not over the box: each cell is drawn in the pieces of the picture around the box's rectangle (a centred box a quarter
+    // of the interface's width and 0.256 of its height, measured on a recording).
+    bool dlg = avatar_hair_dialog() != 0;
+    float dim = dlg ? 0.5f : 1.f;
     int face = avatar_beard_face();
     // The picture's rectangle in the window (picture_fit: stretch fills the window, keep leaves bars) and, inside it, the interface's: the game fits a
     // 16:9 interface in the middle of a wider picture (res_ui_fit), so on 3440x1440 the cells sit in the middle 0.744 of the picture's width.
@@ -2004,32 +2009,48 @@ static void beard_labels_draw(const MenuTarget *t) {
     float cellw = 0.054f * uw, cellh = 0.096f * ph, pitch = 0.0583f * uw, rowp = 0.1039f * ph;
     ImDrawList *dl = ImGui::GetForegroundDrawList();
     float fs = std::min(cellw, cellh) * 0.30f;
+    ImVec2 bx0(ux + uw * 0.372f, oy + ph * 0.370f), bx1(ux + uw * 0.628f, oy + ph * 0.632f);   // the box's rectangle, a little larger than the box
+    auto shade = [dim](ImU32 c) { return IM_COL32((int)(((c >> IM_COL32_R_SHIFT) & 255) * dim), (int)(((c >> IM_COL32_G_SHIFT) & 255) * dim), (int)(((c >> IM_COL32_B_SHIFT) & 255) * dim), (int)((c >> IM_COL32_A_SHIFT) & 255)); };
     for (int i = 0; i < n; i++) {
         int row = i / 4 - first, col = i % 4;
         if (row < 0) continue;
         float x0 = ux + uw * 0.2875f + pitch * (float)col, y0 = oy + ph * 0.2185f + rowp * (float)row;
-        // The picture of this face wearing the style (the icon file of runtime/ui/beard_icons.h), a little inside the cell so the game's frame stays; the game's own
-        // icon is under it (and is all there is without the file). Item 0 ("none") keeps the game's. The check mark of the game is under the picture, so it is drawn again.
-        uint64_t tex;
-        float uv[4];
-        if (i > 0 && face >= 0 && beard_icon_get(t, face, kind, i, &tex, uv)) {
-            float in = cellw * 0.045f;
-            dl->AddImageRounded((ImTextureID)(uintptr_t)tex, ImVec2(x0 + in, y0 + in), ImVec2(x0 + cellw - in, y0 + cellh - in), ImVec2(uv[0], uv[1]), ImVec2(uv[2], uv[3]),
-                                IM_COL32_WHITE, cellw * 0.04f);
-            if (i == checked) {
-                ImVec2 tick[3] = {ImVec2(x0 + cellw * 0.66f, y0 + cellh * 0.20f), ImVec2(x0 + cellw * 0.76f, y0 + cellh * 0.30f), ImVec2(x0 + cellw * 0.92f, y0 + cellh * 0.08f)};
-                dl->AddPolyline(tick, 3, IM_COL32(44, 246, 200, 255), 0, std::max(2.f, cellw * 0.045f));
-            }
+        // The cell in up to four pieces around the box (one piece when the box is not up or does not touch it)
+        ImVec4 clips[4];
+        int nc = 0;
+        if (!dlg || x0 + cellw <= bx0.x || x0 >= bx1.x || y0 + cellh <= bx0.y || y0 >= bx1.y) clips[nc++] = ImVec4(x0 - 4, y0 - 4, x0 + cellw + 4, y0 + cellh + 4);
+        else {
+            if (y0 < bx0.y) clips[nc++] = ImVec4(x0 - 4, y0 - 4, x0 + cellw + 4, bx0.y);
+            if (y0 + cellh > bx1.y) clips[nc++] = ImVec4(x0 - 4, bx1.y, x0 + cellw + 4, y0 + cellh + 4);
+            if (x0 < bx0.x) clips[nc++] = ImVec4(x0 - 4, std::max(y0 - 4, bx0.y), bx0.x, std::min(y0 + cellh + 4, bx1.y));
+            if (x0 + cellw > bx1.x) clips[nc++] = ImVec4(bx1.x, std::max(y0 - 4, bx0.y), x0 + cellw + 4, std::min(y0 + cellh + 4, bx1.y));
         }
-        char buf[8];
-        snprintf(buf, sizeof buf, i ? "%d" : "-", i);
-        ImVec2 ts = ImGui::CalcTextSize(buf);
-        float k = fs / ImGui::GetFontSize(), tw = ts.x * k, th = ts.y * k, pad = fs * 0.28f;
-        ImVec2 b1(x0 + cellw - pad * 0.6f, y0 + cellh - pad * 0.6f), b0(b1.x - tw - pad * 2, b1.y - th - pad);
-        bool on = i == cur;
-        dl->AddRectFilled(b0, b1, on ? IM_COL32(25, 70, 78, 235) : IM_COL32(6, 14, 22, 215), pad * 0.8f);
-        dl->AddRect(b0, b1, i == checked ? IM_COL32(44, 246, 246, 255) : IM_COL32(120, 215, 235, 150), pad * 0.8f, 0, std::max(1.f, pad * 0.35f));
-        dl->AddText(nullptr, fs, ImVec2(b0.x + pad, b0.y + pad * 0.5f), IM_COL32(245, 250, 252, 255), buf);
+        for (int c = 0; c < nc; c++) {
+            dl->PushClipRect(ImVec2(clips[c].x, clips[c].y), ImVec2(clips[c].z, clips[c].w), false);
+            // The picture of this face wearing the style (the icon file of runtime/ui/beard_icons.h), a little inside the cell so the game's frame stays; the game's own
+            // icon is under it (and is all there is without the file). Item 0 ("none") keeps the game's. The check mark of the game is under the picture, so it is drawn again.
+            uint64_t tex;
+            float uv[4];
+            if (i > 0 && face >= 0 && beard_icon_get(t, face, kind, i, &tex, uv)) {
+                float in = cellw * 0.045f;
+                dl->AddImageRounded((ImTextureID)(uintptr_t)tex, ImVec2(x0 + in, y0 + in), ImVec2(x0 + cellw - in, y0 + cellh - in), ImVec2(uv[0], uv[1]), ImVec2(uv[2], uv[3]),
+                                    shade(IM_COL32_WHITE), cellw * 0.04f);
+                if (i == checked) {
+                    ImVec2 tick[3] = {ImVec2(x0 + cellw * 0.66f, y0 + cellh * 0.20f), ImVec2(x0 + cellw * 0.76f, y0 + cellh * 0.30f), ImVec2(x0 + cellw * 0.92f, y0 + cellh * 0.08f)};
+                    dl->AddPolyline(tick, 3, shade(IM_COL32(44, 246, 200, 255)), 0, std::max(2.f, cellw * 0.045f));
+                }
+            }
+            char buf[8];
+            snprintf(buf, sizeof buf, i ? "%d" : "-", i);
+            ImVec2 ts = ImGui::CalcTextSize(buf);
+            float k = fs / ImGui::GetFontSize(), tw = ts.x * k, th = ts.y * k, pad = fs * 0.28f;
+            ImVec2 b1(x0 + cellw - pad * 0.6f, y0 + cellh - pad * 0.6f), b0(b1.x - tw - pad * 2, b1.y - th - pad);
+            bool on = i == cur && !dlg;
+            dl->AddRectFilled(b0, b1, shade(on ? IM_COL32(25, 70, 78, 235) : IM_COL32(6, 14, 22, 215)), pad * 0.8f);
+            dl->AddRect(b0, b1, shade(i == checked ? IM_COL32(44, 246, 246, 255) : IM_COL32(120, 215, 235, 150)), pad * 0.8f, 0, std::max(1.f, pad * 0.35f));
+            dl->AddText(nullptr, fs, ImVec2(b0.x + pad, b0.y + pad * 0.5f), shade(IM_COL32(245, 250, 252, 255)), buf);
+            dl->PopClipRect();
+        }
     }
 }
 

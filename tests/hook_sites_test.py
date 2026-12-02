@@ -1,4 +1,4 @@
-"""The generator's hook modules (recomp/mod_state.py): every site a hook changes is checked.
+"""The generator's hook modules (recomp/mod_state.py, recomp/regions.py): every site a hook changes is checked.
 
 A hook module adds C at chosen addresses of one build. Its verified() compares an instruction word at each listed
 address with the build's, so a hook on a moved or different instruction stops the generation instead of running.
@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'recomp'))
 
 import mod_state  # noqa: E402
+import regions  # noqa: E402
 
 BASE = 0x7000000000
 
@@ -94,6 +95,22 @@ class HookSites(unittest.TestCase):
     def test_mod_state(self):
         self.check(mod_state)
         self.mismatch(mod_state)
+
+    def test_regions(self):
+        self.check(regions)
+        self.mismatch(regions)
+
+    def test_regions_patch_guard(self):
+        # a patch on any hooked site (a checked word, an entry, an after site, a hooked call) stops the generation
+        class Table:
+            def __init__(self, *offsets):
+                self.sites = {'main': {o: None for o in offsets}}
+        for off in (regions.SITE, regions.SEG_INIT, sorted(regions.SLOT_SITES)[0], sorted(regions.LOOP_SKIPS)[0],
+                    sorted(regions.INTEL_COUNT_STORES)[0], regions.INTEL_FILL_CALL):
+            with self.assertRaises(ValueError, msg=hex(off)):
+                regions.validate_patches(Table(off))
+        regions.validate_patches(Table(0x100))   # elsewhere: fine
+        regions.validate_patches(Table())
 
 
 if __name__ == '__main__':

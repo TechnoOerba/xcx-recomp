@@ -48,6 +48,31 @@ reads rows by id in the data the game loaded, whatever put them there ([installe
 - **Panel rows**: for the panels below, menu layouts with a row for each mod region (the game's layouts have exactly as
   many rows as it fills).
 
+## Placing a region in the lists
+
+By default a mod region's row comes after the game's regions (before Mira on Region Intel, after Skell on Map Shortcuts).
+Its entry in `mod.json` ([mod-ids.md](mod-ids.md)) may name a neighbor instead, with `"after"` or `"before"`:
+
+```json
+"regions": [ { "name": "ashen-shoal", "id": 24, "after": "cauldros" },
+             { "name": "ashen-reef", "id": 25, "after": "ashen-shoal" } ]
+```
+
+- The neighbor is a game region: `primordia`, `noctilum`, `oblivia`, `sylvalum`, `cauldros`, `industrial-district`,
+  `commercial-district`, `residential-district`, `undeveloped-area`, `administrative-district`, `armory-alley`
+  (Map Shortcuts' NLA Armory Alley), `blade-barracks`; or a region of the same mod by its name; or another mod's
+  region as `"<mod id>/<name>"`.
+- Regions that name the same neighbor go in the Mods tab's priority order (highest first) and, within one mod, in
+  `mod.json` order: `after` ones below the neighbor, `before` ones above it. A region placed next to a mod region goes
+  right beside it, and the regions placed next to that one come along with it. So mods that know nothing of each other
+  still get one order, the same on every start.
+- A panel that doesn't show the neighbor (the FrontierNav tab shows the five continents only, Map Shortcuts has no
+  districts) puts the region after the nearest game region before it in the list above that the panel does show, else
+  before the nearest one after it.
+- A region without a neighbor goes at the end in priority order (a mod without `mod.json`: by region id), and so does
+  one whose neighbor isn't found (no such region, or regions placed next to each other in a circle); the log says why.
+- The Survey Reward List's extra pages and the Segments tab's region list follow the same order.
+
 ## What the game then does
 
 - **Segments tab**: the region's hexagons and markers, with its name and survey rate. For ids 20 and 23 the minimap
@@ -105,8 +130,9 @@ region every hook returns what the game had.
 - What the panels show is capped by the mod's layouts and by the code, which grows each list to 16 rows: the Segments
   tab's region list holds 24 entries (the five continents and 19 mod regions); Region Intel on the Segments tab and on
   the Map tab has 16 rows (the game's 11 regions and Mira, so 4 mod regions), on the FrontierNav tab 16 (the game's 5,
-  so 11 mod regions); Map Shortcuts 16 entries (the game's 8, so 8 mod regions). Mod regions go in id order; one past
-  a cap, or past the rows its layout has, is left out of that panel, and the log says so once.
+  so 11 mod regions); Map Shortcuts 16 entries (the game's 8, so 8 mod regions). A mod region past a cap, or past the
+  rows its layout has (the bottom of the list, see "Placing a region in the lists"), is left out of that panel, and the
+  log says so once.
 - The Enemy Index's "Region Found" filter has fixed checkboxes for the five continents and "Other"; enemies of a far
   region are listed under "Other".
 - A region whose hexagons the game can't find (no `SEG_TerminalZone<id>`) is not a mod region, even if other tables

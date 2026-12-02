@@ -1,6 +1,7 @@
 # The mod manager's tests on Linux and Windows: zip layouts, the layout planner, manual library entries, RAR
 # through xcx-unpack (built from deps/libarchive by tools/build_unpack.py) and the F1 Mods tab's library list (headless
-# ImGui), and the mod state (runtime/mod_state.c with stubbed game memory, recomp/mod_state.py's checked hook sites).
+# ImGui), the mod state (runtime/mod_state.c with stubbed game memory, recomp/mod_state.py's checked hook sites) and
+# where mod regions go in the map's lists (runtime/region_order.c).
 # Windows builds with MSYS2 UCRT64 clang, the mingw target the release's llvm-mingw has; Linux with the
 # runner's clang. No game files.
 name: Mod manager tests
@@ -54,7 +55,7 @@ jobs:
           # fails the job.
           "$XCX_CLANG" --version
           for t in tests/mods_archive_test.py tests/mods_library_test.py tests/mods_manager_test.py \
-                   tests/mod_state_test.py tests/hook_sites_test.py; do
+                   tests/mod_state_test.py tests/hook_sites_test.py tests/region_order_test.py; do
             python "$t" -v 2>&1 | tee test.log
             test "${PIPESTATUS[0]}" -eq 0
             if grep -E "\.\.\. skipped|skipped=" test.log; then echo "::error::$t skipped tests"; exit 1; fi

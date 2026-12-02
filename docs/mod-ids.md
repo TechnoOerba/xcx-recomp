@@ -33,7 +33,10 @@ ones it was given, wherever its tables hold them; the game only ever sees the gi
 
 - **Regions** (ids 24 to 255: past the game's 24 segment slots, ids 0 to 23, and within a byte of the world raster):
   `id`, which a region must have, is the region id the mod's own files use: its `FLD_FieldNameList` row, its
-  region-named tables (`SEG_TerminalZone<id>` and the others below). Every author may write 24. A bare number (`"regions": [24, 25]`, also accepted) is a region named after its number (`#24`).
+  region-named tables (`SEG_TerminalZone<id>` and the others below). Every author may write 24. A bare number
+  (`"regions": [24, 25]`, also accepted) is a region named after its number (`#24`). `"after"` or `"before"`
+  (optional) places it in the map's lists next to a game region or another region ([regions.md](regions.md), "Placing
+  a region in the lists").
 - **Flags** (0xC000 to 0xFFFE) and **rewards** (0x8000 to 0xFFFF): `id` / `index` is optional. Without one, the name
   is used only through `@flag:` / `@reward:` cells (below).
 - **Sites** (110 to 143): a FrontierNav site's number is its row of `FnetVeinList`, which the game's FrontierNav keeps

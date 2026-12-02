@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #define MOD_ID_NAME 96     // a name's bytes, with its NUL
+#define MOD_ID_SPOT 160    // a region's "after"/"before" value's bytes, with its NUL ("<mod id>/<name>" at most)
 #define MOD_ID_REFS 8      // (table, column) pairs a row may name
 
 // FrontierNav site numbers handed out: a site's number is its FnetVeinList row, and the game's FrontierNav manager
@@ -27,6 +28,8 @@ typedef struct {
     uint32_t table;            // a row: its table's name hash
     uint32_t refs[2 * MOD_ID_REFS];
     int nrefs;
+    char spot[MOD_ID_SPOT];    // a region: the neighbor its "after" or "before" names ("" none; runtime/region_order.c)
+    uint8_t before;            // 1: "before" it
 } ModIdDecl;
 
 #define MOD_MANIFEST_FEATURES 8   // features a mod.json may name (mod_state_feature)
@@ -57,6 +60,14 @@ BdatId *mod_ids_of(const char *mod, int *n);
 // 1 when one of the numbers of the mod in folder mod is not the one its own files use: its data tables must be rewritten even when it is the
 // only mod that has them.
 int mod_ids_moved(const char *mod);
+// The regions that got a number, in Mod priority order (highest first), each mod's in its mod.json order: up to cap of
+// them into out; how many. The strings stay valid until the next hand-out (a change of the enabled mods).
+typedef struct {
+    uint32_t number;
+    const char *mod, *name, *spot;   // the mod's id (mod.json's), the region's name, its "after"/"before" value
+    int before;
+} ModIdRegion;
+int mod_ids_regions(ModIdRegion *out, int cap);
 // Line i (from 0) of what the hand-out did, for the Mods tab; 0 past the
 // last: first a line per mod ("ashen-shoal: regions 24, 25; 46 flag(s), ...; 0 moved from its own number(s)"), then
 // one per number moved or name that got none. *kind: 0 nothing moved, 1 moved, 2 a name that got none.

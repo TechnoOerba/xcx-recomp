@@ -419,6 +419,20 @@ BdatId *mod_ids_of(const char *mod, int *n) {
     return out;
 }
 
+int mod_ids_regions(ModIdRegion *out, int cap) {
+    ids_refresh();
+    plat_mutex_lock(&ids_lock);
+    int n = 0;
+    for (int i = 0; i < ids_nman; i++)
+        for (int d = 0; d < ids_man[i].n && n < cap; d++) {
+            const ModIdDecl *e = &ids_man[i].decls[d];
+            if (e->kind != BDAT_ID_REGION || ids_nums[i][d] == UINT32_MAX) continue;
+            out[n++] = (ModIdRegion){ids_nums[i][d], ids_man[i].id, e->name, e->spot, e->before};
+        }
+    plat_mutex_unlock(&ids_lock);
+    return n;
+}
+
 int mod_ids_moved(const char *mod) {
     ids_refresh();
     plat_mutex_lock(&ids_lock);

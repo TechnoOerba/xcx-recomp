@@ -42,14 +42,14 @@ uint64_t region_reward_region(uint64_t panel, uint64_t vanilla);
 
 // Region Intel (hold ZL on the Segments tab) lists 11 regions and Mira in 12 rows, one per "mc_List%02d" node of its
 // menu layout, and has room for exactly 12. When a mod region exists as the panel is made, these give the panel room
-// for 16 rows and widgets past its end, and the fill puts the mod regions (in id order) between the game's 11 and
-// Mira, as many as the layout has rows for (a layout with 12 rows: none; the panel is still made bigger, unused). With no mod
-// region every function leaves the game's values. Called by the generated C:
-// size: after the panel's allocation size is set (the game's size in, the size to allocate out);
-// alloced: after the allocation (c->x[0] = the new panel); init: at the start of the list's constructor (x19 = the list);
-// count / set_count / block / max: at each use of the list's widget count, widget block and widget limit (list =
-// the list; the game's value in, the value to use out); fill: after the game filled the 12 rows; row: at the entry
-// of the row callback (returns 1 when it drew a row past the game's 12); free: at the panel's destructor's entry.
+// for 16 rows and widgets past its end, and the fill puts the mod regions (where their mod.json places them, else at
+// the end) among the game's 11, before Mira, as many as the layout has rows for (a layout with 12 rows: none; the panel
+// is still made bigger, unused). With no mod region every function leaves the game's values. Called by the generated C:
+// size: after the panel's allocation size is set (the game's size in, the size to allocate out); alloced: after the
+// allocation (c->x[0] = the new panel); init: at the start of the list's constructor (x19 = the list); count /
+// set_count / block / max: at each use of the list's widget count, widget block and widget limit (list = the list; the
+// game's value in, the value to use out); fill: after the game filled the 12 rows; row: at the entry of the row
+// callback (returns 1 when it drew a row past the game's 12); free: at the panel's destructor's entry.
 uint64_t region_intel_size(uint64_t size);
 void region_intel_alloced(Cpu *c);
 void region_intel_init(uint64_t list);
@@ -62,12 +62,12 @@ int region_intel_row(Cpu *c);
 void region_intel_free(Cpu *c);
 
 
-// Map Shortcuts (X on the map) lists 8 fixed entries. When a mod region exists as the panel is made, the panel's
-// list moves past its end with room for 16 (size / alloced / init / count / set_count / block / max, as for Region
-// Intel above), and each mod region (id order) becomes an entry after the 8th, as many as the layout has rows for.
-// The entry functions take over the game's function of the same job for such an entry and return 1, else return 0:
-// name (w1 = entry, x8 = string out), row (the row callback), select (the pick), can_jump / jump (the map's: a mod
-// region is shown as a continent is, at its MNU_MapZoneInfo place).
+// Map Shortcuts (X on the map) lists 8 fixed entries. When a mod region exists as the panel is made, the panel's list
+// moves past its end with room for 16 (size / alloced / init / count / set_count / block / max, as for Region Intel
+// above), and each mod region becomes an entry after the 8th, shown where its mod.json places it, as many as the layout
+// has rows for. The entry functions take over the game's function of the same job for such an entry and return 1, else
+// return 0: name (w1 = entry, x8 = string out), row (the row callback), select (the pick), can_jump / jump (the map's:
+// a mod region is shown as a continent is, at its MNU_MapZoneInfo place).
 uint64_t region_shortcut_size(uint64_t size);
 void region_shortcut_alloced(Cpu *c);
 void region_shortcut_init(uint64_t list);

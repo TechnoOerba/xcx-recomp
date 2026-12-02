@@ -379,6 +379,13 @@ int mod_manifest_read(const char *folder, ModManifest *m) {
                         if (jeq(k2, kn2, "name") && jstr(&j, &s, &n)) {
                             bad_name |= !plain(s, n) || s[0] == ' ' || s[n - 1] == ' ';   // the records file's rule
                             long_name |= !jcopy(d.name, sizeof d.name, s, n);
+                        } else if (kind == BDAT_ID_REGION && (jeq(k2, kn2, "after") || jeq(k2, kn2, "before")) &&
+                                   jstr(&j, &s, &n)) {
+                            // its neighbor in the panels' lists (runtime/region_order.c): a game region's key, a
+                            // region of this mod by name, or "<mod id>/<name>"; the last of after/before counts
+                            bad_name |= !plain(s, n) || (n && (s[0] == ' ' || s[n - 1] == ' '));
+                            long_name |= !jcopy(d.spot, sizeof d.spot, s, n);
+                            d.before = jeq(k2, kn2, "before");
                         } else if (kind == BDAT_ID_FLAG && jeq(k2, kn2, "type")) {
                             d.type = jnum(&j);
                         } else if (jeq(k2, kn2, kind == BDAT_ID_REWARD ? "index" : "id")) {

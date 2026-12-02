@@ -20,6 +20,7 @@
 // which then stands in for the top mod's copy. When it can't be merged, the top mod's copy is served as before (or,
 // with only JSON tables, the game's own copy). The game reads them only at start-up, so a list changed later can be
 // merged ahead for the next start (romfs_mods_premerge).
+#include "mod_ids.h"
 #include "romfs_mods.h"
 #include <ctype.h>
 #include <stdio.h>
@@ -570,6 +571,23 @@ static int lookup(const char *key, char *out, size_t cap, const char *mount) {
         return 0;
     }
     int merge = table && (nj || f->nalts >= 2);
+    if (table && !merge && mount && out) {
+        // one mod's copy: merged all the same when the numbers it was given aren't the ones its files use
+        // (runtime/mod_ids.c), asked outside the map's lock (the hand-out reads the enabled mods' mod.json files)
+        char one[80];
+        id_of(f->host, one, sizeof one);
+        plat_mutex_unlock_shared(&lock);
+        int moved = mod_ids_moved(one);
+        plat_mutex_lock_shared(&lock);
+        if (!(f = find(key))) {   // the map was rebuilt meanwhile, without it
+            plat_mutex_unlock_shared(&lock);
+            return 0;
+        }
+        nj = 0;   // and its JSON tables as the map has them now
+        json_range(key, &lo, &hi);
+        for (size_t i = lo; i < hi; i++) nj += (size_t)is_json_of(files[i].key, strlen(key) - 4);
+        merge = moved || f->nalts >= 2 || nj;
+    }
     if (!merge || !mount || !out) {
         // A table to merge, opened before the RomFS is mounted (no game copy to merge onto): the top mod's whole copy,
         // or the archive's when only JSON mods change it. Said once, since the merge waits for the mount.
@@ -975,7 +993,7 @@ static void premerge_run(void *arg) {
         set_sig(keys[k], sig, t);
         plat_mutex_unlock_shared(&lock);
         // as the next start would: merged where there is something to merge; else one mod's copy or the game's own
-        if (ok && merge && mount[0]) bdat_merge_prepare(mount, keys[k], in, nin);
+        if (ok && (merge || (nin == 1 && mod_ids_moved(in[0].id))) && mount[0]) bdat_merge_prepare(mount, keys[k], in, nin);
         free_gathered(in, nin);
         done[nd].key = strdup(keys[k]);
         done[nd].path = strdup(sig);

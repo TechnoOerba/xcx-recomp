@@ -1993,18 +1993,22 @@ static void beard_labels_draw(const MenuTarget *t) {
     // A confirmation box (discard the edits and return to the base selection) is drawn by the game over the grid and dims everything behind it to half. The
     // pictures stay, dimmed the same way, but not over the box: each cell is drawn in the pieces of the picture around the box's rectangle (a centred box a third
     // of the interface's width and 0.256 of its height, measured on a recording).
-    // The game starts to dim (and draws the box) 3 frames after the box's flag is up and ends it 1 frame after the flag is down, as measured on a recording at 60 frames
-    // a second, so the overlay follows the flag with the same delays; without them the pictures flicker against the game's own icon in the first cell.
+    // The game starts to dim (and draws the box) 3 frames after the box's flag is up and ends it 1 frame after the flag is down, as measured on recordings at 60 frames
+    // a second, so the overlay follows the flag with the same delays in seconds (the overlay draws at the game's frame rate, which can be higher than 60, so counting its
+    // own frames made it run ahead); without them the pictures flicker against the game's own icon in the first cell.
     static bool dlg_flag, dlg_applied;
-    static int dlg_frame;
+    static double dlg_time, dlg_applied_time;
     bool flag = avatar_hair_dialog() != 0;
-    if (flag != dlg_flag) { dlg_flag = flag; dlg_frame = ImGui::GetFrameCount(); }
-    static int dlg_applied_frame;
-    if (ImGui::GetFrameCount() - dlg_frame >= (flag ? 3 : 1) && dlg_applied != flag) { dlg_applied = flag; dlg_applied_frame = ImGui::GetFrameCount(); }
+    double now_s = ImGui::GetTime();
+    if (flag != dlg_flag) { dlg_flag = flag; dlg_time = now_s; }
+    if (now_s - dlg_time >= (flag ? 3.0 / 60 : 1.0 / 60) && dlg_applied != flag) { dlg_applied = flag; dlg_applied_time = now_s; }
     bool dlg = dlg_applied;
-    // The box itself fades in: it starts about 5 frames after the dim and is opaque about 9 frames later (measured on a recording; it vanishes in one frame). Until
-    // then the game's own icons show through it, so the pictures stay over the box's area with the opacity the box lacks.
-    float box_a = dlg ? std::min(1.f, std::max(0.f, (float)(ImGui::GetFrameCount() - dlg_applied_frame - 5) / 9.f)) : 0.f;
+    // The box itself fades in: its opacity rises about linearly from 3 frames after the dim to 12 frames after it (measured on a recording from the box's border and text;
+    // it vanishes in one frame). Until then the game's own icons show through it. The pictures stay over the box's area, with the opacity they must have so that the
+    // icons stay hidden without the box disappearing: the square root of the box's missing opacity (with the plain missing opacity the icons showed through a quarter
+    // at the most, with this an eighth).
+    float box_a = dlg ? std::min(1.f, std::max(0.f, (float)((now_s - dlg_applied_time - 3.0 / 60) / (9.0 / 60)))) : 0.f;
+    float under_a = sqrtf(1.f - box_a);
     float dim = dlg ? 0.5f : 1.f;
     int face = avatar_beard_face();
     // The picture's rectangle in the window (picture_fit: stretch fills the window, keep leaves bars) and, inside it, the interface's: the game fits a
@@ -2047,7 +2051,7 @@ static void beard_labels_draw(const MenuTarget *t) {
             if (x0 + cellw > bx1.x) { ams[nc] = 1.f; clips[nc++] = ImVec4(bx1.x, std::max(y0 - 4, bx0.y), x0 + cellw + 4, std::min(y0 + cellh + 4, bx1.y)); }
         }
         if (dlg && box_a < 1.f && x0 + cellw > bx0.x && x0 < bx1.x && y0 + cellh > bx0.y && y0 < bx1.y) {   // the part under the box, drawn while the box is not opaque yet
-            ams[nc] = 1.f - box_a;
+            ams[nc] = under_a;
             clips[nc++] = ImVec4(std::max(x0 - 4, bx0.x), std::max(y0 - 4, bx0.y), std::min(x0 + cellw + 4, bx1.x), std::min(y0 + cellh + 4, bx1.y));
         }
         for (int c = 0; c < nc; c++) {

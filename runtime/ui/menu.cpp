@@ -2021,6 +2021,7 @@ static void beard_labels_draw(const MenuTarget *t) {
     ImDrawList *dl = ImGui::GetForegroundDrawList();
     float fs = std::min(cellw, cellh) * 0.30f;
     ImVec2 bx0(ux + uw * 0.327f, oy + ph * 0.370f), bx1(ux + uw * 0.673f, oy + ph * 0.630f);   // the box's rectangle (0.332 to 0.668 of the interface's width and 0.372 to 0.628 of its height), a little larger
+    bx0 = ImVec2(roundf(bx0.x), roundf(bx0.y)); bx1 = ImVec2(roundf(bx1.x), roundf(bx1.y));   // whole pixels: the pieces share these edges and a fractional edge left a one-pixel gap between them (the Vulkan scissor takes the offset and the size from the floats separately)
     float am = 1.f;   // opacity of the piece being drawn
     auto shade = [&](ImU32 c) { return IM_COL32((int)(((c >> IM_COL32_R_SHIFT) & 255) * dim), (int)(((c >> IM_COL32_G_SHIFT) & 255) * dim), (int)(((c >> IM_COL32_B_SHIFT) & 255) * dim), (int)(((c >> IM_COL32_A_SHIFT) & 255) * am)); };
     for (int i = 0; i < n; i++) {
@@ -2044,7 +2045,7 @@ static void beard_labels_draw(const MenuTarget *t) {
         }
         for (int c = 0; c < nc; c++) {
             am = ams[c];
-            dl->PushClipRect(ImVec2(clips[c].x, clips[c].y), ImVec2(clips[c].z, clips[c].w), false);
+            dl->PushClipRect(ImVec2(roundf(clips[c].x), roundf(clips[c].y)), ImVec2(roundf(clips[c].z), roundf(clips[c].w)), false);
             // The picture of this face wearing the style (the icon file of runtime/ui/beard_icons.h), a little inside the cell so the game's frame stays; the game's own
             // icon is under it (and is all there is without the file). Item 0 ("none") keeps the game's. The check mark of the game is under the picture, so it is drawn again.
             uint64_t tex;

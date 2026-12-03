@@ -969,28 +969,8 @@ int avatar_beard_iconno(Cpu *c) {
     return 1;
 }
 
-// ---- the picture of a cell: the face's picture of the style, resampled to the cell, with the style's number in a badge at the bottom right (the game's cell frame, check
-// mark and cursor frame are the game's own), then BC7 mode 6 blocks.
-static const uint8_t digit_font[8][5] = {{0}, {2, 6, 2, 2, 7}, {7, 1, 7, 4, 7}, {7, 1, 7, 1, 7}, {5, 5, 7, 1, 1}, {7, 4, 7, 1, 7}, {7, 4, 7, 5, 7}, {7, 1, 2, 2, 2}};
-static float font_at(int d, float u, float v) {   // the digit's bitmap (3 x 5) read smoothly at u, v in pixels (the centre of a pixel at +0.5)
-    float fu = u - 0.5f, fv = v - 0.5f;
-    int u0 = (int)floorf(fu), v0 = (int)floorf(fv);
-    float au = fu - (float)u0, av = fv - (float)v0, r = 0.f;
-    for (int j = 0; j < 2; j++)
-        for (int i = 0; i < 2; i++) {
-            int x = u0 + i, y = v0 + j;
-            float w = (i ? au : 1.f - au) * (j ? av : 1.f - av), on = x >= 0 && x < 3 && y >= 0 && y < 5 ? (float)((digit_font[d][y] >> (2 - x)) & 1) : 0.f;
-            r += w * on;
-        }
-    return r;
-}
-static void blend_px(uint8_t *p, float r, float g, float b, float a) {
-    if (a <= 0.f) return;
-    if (a > 1.f) a = 1.f;
-    p[0] = (uint8_t)(p[0] + (r - p[0]) * a + 0.5f);
-    p[1] = (uint8_t)(p[1] + (g - p[1]) * a + 0.5f);
-    p[2] = (uint8_t)(p[2] + (b - p[2]) * a + 0.5f);
-}
+// ---- the picture of a cell: the face's picture of the style, resampled to the cell (the game's cell frame, check mark and cursor frame
+// are the game's own), then BC7 mode 6 blocks. No number is drawn into the picture.
 static void cell_pic(uint8_t *out, int sz, int face, int kind, int style) {
     uint32_t col = kind ? 3u + (uint32_t)style : (uint32_t)style - 1u;
     const uint8_t *src = atlas + 16 + ((size_t)face * at_tile * at_cols + col) * at_tile * 4;   // row face, column col; lines are at_cols * at_tile pixels
@@ -1012,21 +992,6 @@ static void cell_pic(uint8_t *out, int sz, int face, int kind, int style) {
             uint8_t *o = out + ((size_t)y * (size_t)sz + (size_t)x) * 4;
             for (int c = 0; c < 3; c++) o[c] = (uint8_t)(wsum > 0 ? acc[c] / wsum + 0.5f : 0);
             o[3] = 255;
-        }
-    // the badge
-    float s = (float)sz / 104.f, bw = 34.f * s, m = 5.f * s, rad = 7.f * s, bx1 = (float)sz - m, by1 = (float)sz - m, bx0 = bx1 - bw, by0 = by1 - bw, cx = (bx0 + bx1) / 2, cy = (by0 + by1) / 2;
-    float px = 4.f * s;   // one pixel of the digit's bitmap
-    for (int y = (int)by0 - 1; y <= (int)by1 + 1 && y < sz; y++)
-        for (int x = (int)bx0 - 1; x <= (int)bx1 + 1 && x < sz; x++) {
-            if (x < 0 || y < 0) continue;
-            float dx = fabsf((float)x + 0.5f - cx) - (bw / 2 - rad), dy = fabsf((float)y + 0.5f - cy) - (bw / 2 - rad);
-            float d = sqrtf(fmaxf(dx, 0.f) * fmaxf(dx, 0.f) + fmaxf(dy, 0.f) * fmaxf(dy, 0.f)) + fminf(fmaxf(dx, dy), 0.f) - rad;   // signed distance to the rounded square
-            float inside = fminf(fmaxf(0.5f - d, 0.f), 1.f), ring = fminf(fmaxf(0.5f - fabsf(d + 1.2f * s), 0.f), 1.f) * 0.9f;
-            uint8_t *p = out + ((size_t)y * (size_t)sz + (size_t)x) * 4;
-            blend_px(p, 6, 14, 22, inside * 0.92f);
-            blend_px(p, 120, 215, 235, ring * inside);
-            float u = ((float)x + 0.5f - (cx - 1.5f * px)) / px, v = ((float)y + 0.5f - (cy - 2.5f * px)) / px;
-            blend_px(p, 245, 250, 252, font_at(style, u, v) * inside);
         }
 }
 

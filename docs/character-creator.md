@@ -260,7 +260,7 @@ What is still an overlay (to be made native, in this order of annoyance):
 | Number badges without pictures | `beard_labels_draw` | numbers on the Mustache and Beard items when there is no `facial-hair-icons.bin` | paint the number into a native icon cell, as the pictures are |
 | Hair HUD (debug) | `hud_draw` (`XCX_HAIR_HUD=1`) | what the fit did to the hair under the cursor | none needed: a test aid |
 
-Already native: the style pictures and numbers of the Mustache and Beard grids (Result 18), the hair grid's numbers and "does not fit" marks on the icon sheet (`avatar_icon_patch`), the "Modify" row's label and picture (item copy and text setter hooks), the Mustache and Beard tabs and grids themselves.
+Already native: the style pictures of the Mustache and Beard grids (Result 18), the hair grid's numbers and "does not fit" marks on the icon sheet (`avatar_icon_patch`), the "Modify" row's label and picture (item copy and text setter hooks), the Mustache and Beard tabs and grids themselves.
 
 ## Pages: own gender, other gender, story characters
 

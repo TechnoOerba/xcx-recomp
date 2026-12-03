@@ -36,5 +36,7 @@ int avatar_hair_iconid(Cpu *c);
 // generation plus 1 at level 0 of a sheet, else 0. avatar_icon_gen changes when the overlay does, and a texture painted
 // with an older one is uploaded again.
 uint32_t avatar_icon_patch(uint32_t w, uint32_t h, int bpb, int bw, unsigned level, uint8_t *dst, uint32_t rb, uint32_t rows);
+void avatar_icon_changed(void);    // something painted on the sheet changed: the sheet is uploaded again at its next use
+int avatar_hair_worn_cell(void);   // the cell of the worn hairstyle's icon on the sheet, -1 when unknown
 uint32_t avatar_icon_gen(void);
 

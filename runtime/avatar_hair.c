@@ -369,6 +369,7 @@ int avatar_hair_avt(Cpu *c) {
 // The IconID reader: a story character's row answers with the icon of its colour's cell. c->x[0] points at the row's
 // handle (its first word is the row number).
 int avatar_hair_iconid(Cpu *c) {
+    if (avatar_beard_iconid(c)) return 1;   // a facial-hair style item's virtual row (native icons, runtime/avatar_beard.c)
     if (!n_npc || cur_face > 13) return 0;
     uint32_t row = LD32(c->x[0]);
     for (int i = 0; i < n_npc; i++) {
@@ -624,6 +625,7 @@ static void sheet_load(int sheet) {   // under ov_lock
 }
 
 uint32_t avatar_icon_gen(void) { return __atomic_load_n(&ov_gen, __ATOMIC_RELAXED); }
+void avatar_icon_changed(void) { plat_mutex_lock(&ov_lock); ov_gen++; plat_mutex_unlock(&ov_lock); }
 
 // A BC7 block that is one colour: mode 6, both endpoints the colour (its p-bits are 1, so the 8-bit channels are odd),
 // every index 0.
@@ -700,6 +702,12 @@ static void number_paint(uint8_t *dst, uint32_t rb, uint32_t x0, uint32_t y0, un
         }
 }
 
+// The cell of the worn hairstyle's icon (the Style row of the category list shows it): the UI's position word (+0x70c) is a position in the grid's order.
+int avatar_hair_worn_cell(void) {
+    if (!cur_ui || page != 0) return -1;
+    uint32_t pos = LD32(cur_ui + 0x70c);
+    return pos < grid_n ? row_cell(grid_order[pos]) : -1;
+}
 uint32_t avatar_icon_patch(uint32_t w, uint32_t h, int bpb, int bw, unsigned level, uint8_t *dst, uint32_t rb, uint32_t rows) {
     static __thread int sheet = -2;   // -2 not a hair icon sheet, 0 male, 1 female
     static __thread uint32_t gen;
@@ -709,7 +717,7 @@ uint32_t avatar_icon_patch(uint32_t w, uint32_t h, int bpb, int bw, unsigned lev
     static __thread int sex, mypage, nbad;
     if (level == 0) {
         sheet = -2;
-        if (!n_extra || w != SHEET_W || h != SHEET_H || bpb != 16 || bw != 4) return 0;
+        if ((!n_extra && !avatar_beard_native_possible()) || w != SHEET_W || h != SHEET_H || bpb != 16 || bw != 4) return 0;
         uint64_t hash = 1469598103934665603ull;
         for (size_t i = 0, len = (size_t)rb * rows; i < len; i++) hash = (hash ^ dst[i]) * 1099511628211ull;
         sheet = hash == sheet_hash[0] ? 0 : hash == sheet_hash[1] ? 1 : -2;
@@ -779,6 +787,7 @@ uint32_t avatar_icon_patch(uint32_t w, uint32_t h, int bpb, int bw, unsigned lev
             number_paint(dst, rb, x0 + w1 + 2, y0 + h1 - h2, mynum[c] + 1u, sc);   // two blocks apart: "1 2" does not read as twelve
         }
     }
+    if (level <= 1 && sheet == 0) avatar_beard_icon_paint(dst, rb, rows, level);   // the facial-hair styles' pictures (runtime/avatar_beard.c), when a grid of them is on show
     return level == 0 ? gen + 1 : 0;
 }
 

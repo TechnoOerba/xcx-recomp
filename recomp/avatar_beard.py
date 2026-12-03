@@ -14,6 +14,10 @@ style of the head models made by tools/beard_mod.py, and pick which style the av
   main+0x778d78  after `str w20, [x19, #0x718]`: the Beard item
   main+0x76a000  after `str w8, [x20, #0x718]` in the loader of the creator's words from a record (main+0x769ee0, record in x19,
                  UI in x20): the picked item (the game keeps only on/off) is put back
+  main+0x76e230  after `ldr x28, [x19, #0x3f38]` where the Mustache loop's ways of getting an item's id meet (main+0x76e420 for the Beard): the id is final, native icons set it
+  main+0x5ac3d0  after `ldrh w22, [x8, #2]` in the grid widget's item-icon setter (main+0x5ac2b0, one call per item): the item's icon kind;
+                 a style item of the Mustache or Beard grid is drawn from the hair icon sheet (kind 0)
+  main+0x546aec  entry: the icon cell of an icon id (struct {u32 id, u16 kind} in x0); a style item's virtual id answers the cell its picture is painted on
 """
 import os
 import avatar_hair
@@ -27,7 +31,11 @@ WORDS = {0x962e24: 0xf9400808,   # ldr x8, [x0, #0x10]: the setter of a componen
          0x76e45c: 0x2a1603fa,   # the same, Beard loop
          0x778d3c: 0xb9071674,   # str w20, [x19, #0x714]
          0x778d78: 0xb9071a74,   # str w20, [x19, #0x718]
-         0x76a000: 0xb9071a88}   # str w8, [x20, #0x718]
+         0x76a000: 0xb9071a88,   # str w8, [x20, #0x718]
+         0x76e230: 0xf95f9e7c,   # ldr x28, [x19, #0x3f38]: where the Mustache loop's two ways of getting an item's id meet
+         0x76e420: 0xf95f9e7c,   # the same, Beard loop
+         0x5ac3d0: 0x79400516,   # ldrh w22, [x8, #2]: the icon kind of the matched pair
+         0x546aec: 0xb9400008}   # ldr w8, [x0]: the icon id's reader of the cell number
 
 
 def verified(mod):
@@ -51,6 +59,8 @@ def entry(mod, address):
         return 'avatar_beard_ctl(c);'
     if offset == 0x768d50:
         return 'avatar_beard_tick(c);'
+    if offset == 0x546aec:
+        return 'if (avatar_beard_iconno(c)) return;'
     return ''
 
 
@@ -67,4 +77,8 @@ def after(mod, address):
         return 'avatar_beard_pick(x19, 0, (uint32_t)x20);'
     if offset == 0x76a000:
         return 'avatar_beard_loaded(x20, x19);'
+    if offset in (0x76e230, 0x76e420):   # the item's id is final here (w26): a style item gets its virtual id (native icons), whether or not the game's id vector had the entry
+        return f'c->x[26] = avatar_beard_id(x19, {7 if offset == 0x76e230 else 8}, (uint32_t)c->x[22], (uint32_t)c->x[26]);'
+    if offset == 0x5ac3d0:   # x10 = the item's kind, x23 = the item array, x24 = the item's index; x22 = the icon kind just loaded
+        return 'c->x[22] = avatar_beard_iconkind((uint32_t)c->x[10], c->x[23] + (uint64_t)(int64_t)(int32_t)c->x[24] * 12, (uint32_t)c->x[22]);'
     return None

@@ -17,6 +17,19 @@ uint32_t avatar_beard_item(uint64_t ui, int kind, uint32_t index, uint32_t cur, 
 
 // The player picked item index of the Mustache (upper = 1) or Beard grid (main+0x778b90).
 void avatar_beard_pick(uint64_t ui, int upper, uint32_t index);
+
+// Native icons (docs/character-creator-beards.md): the style items of the Mustache and Beard grids are drawn from the game's hair icon sheet.
+// After the item-icon setter's load of the icon kind (main+0x5ac3d0): the icon kind to use for the item (0 for a style item).
+// After the game's id vector had its say about item index of the Mustache (kind 7) or Beard (8) grid (main+0x76e230 / +0x76e420): the id the item gets.
+uint32_t avatar_beard_id(uint64_t ui, int kind, uint32_t index, uint32_t id);
+uint64_t avatar_beard_iconkind(uint32_t kind, uint64_t item, uint32_t cur);   // item: the grid's 12 byte entry {u16 kind, u32 row, u16 flags}
+// Entry of the cell lookup (main+0x546aec, struct {u32 id, u16 kind} in x0): 1 when it answered (the cell is in x0) and the function must return at once.
+int avatar_beard_iconno(Cpu *c);
+// Called first by the hair row's icon id reader's entry hook (avatar_hair_iconid): x0 = the row's struct; a style item's virtual row answers itself. 1 when it answered.
+int avatar_beard_iconid(Cpu *c);
+// The male icon sheet's upload (runtime/avatar_hair.c): paints the cells of the styles on show (level 0 and 1). Whether a picture file exists (the sheet is tracked then).
+void avatar_beard_icon_paint(uint8_t *dst, uint32_t rb, uint32_t rows, unsigned level);
+int avatar_beard_native_possible(void);
 // The creator's words were just loaded from a record (main+0x769ee0): the picked items are put back.
 void avatar_beard_loaded(uint64_t ui, uint64_t record);
 

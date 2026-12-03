@@ -245,6 +245,23 @@ Not done: cursor start when the current hair is a story or bonus row, female pre
 
 **What was tried at run time.** The per-frame pose feed (`main+0x3177a0`) hands each skin bone's pose matrix to the part (a 64-byte matrix on the stack at sp+0x80, then the setter at `main+0x9bc8b4`, which copies it). A hook after its last store (`main+0x317a60`) sees the part, the wearer's skeleton (`[chr+0x28]+8` is the skeleton file in memory, the head's rig) and the bone mapping by name. For every part the log shows the part's bind and the wearer's bind agree (differences under 0.001) for parts that belong to their wearer. Two things did not work: the other-gender hair never showed up in that hook, and changing the pose matrix there (lifting every bone of the male skeleton by 30 cm) did not move the character in the creator at all. So the character shown in the creator is not fed through this function, or its pose is written elsewhere afterwards. The palette builder (`main+0x9bc940`) reads the inverse binds straight from the model file in memory (`this+0x130`), and is the other place to change them.
 
+## Overlays in the creator, and the native-first rule
+
+Anything the creator shows is made by the game first: a hook that changes the data the game builds its widgets from (an item array, an icon id, a texture the game uploads) beats a host overlay, because the game then draws, dims, fades, frames, clips and animates it like everything else. An overlay (`runtime/ui/menu.cpp`, ImGui over the finished picture) sits on top of the game's own pixels, so whatever the game draws underneath shows whenever the game fades or covers the place, and every such case has to be measured and fitted by hand (see "Why not an overlay" in `docs/character-creator-beards.md`, Result 18). New creator features start native; an overlay needs a reason written next to it.
+
+What is still an overlay (to be made native, in this order of annoyance):
+
+| Overlay | Where | What it shows | Native route to look for |
+|---|---|---|---|
+| Modify window | `modify_draw`, `runtime/ui/menu.cpp` | the window with the part list and sliders over the grid's place (Modify row, `docs/character-creator.md`) | the game's own panel and slider widgets (the Size tab's sliders are the model to look at; not examined yet) |
+| Modify button legend | `legend_draw` | the bottom-left button hints of the Modify window | the game's help line (`View Model`, `Save/Load Avatar Data`); not examined yet |
+| List scroll bar | `listbar_draw` | the scroll bar of the category list when it windows 8 rows in 7 slots (faces 3 to 6) | the list widget's own bar (the 8th row crashed the widget, so the window is virtual: look at its scroll state) |
+| Page hint | `corner_draw` (`avatar_hair_hint`) | "Change page" with the button glyph and the page's name | the game's help line as above (an earlier look found no room for an extra entry; to be re-examined) |
+| Number badges without pictures | `beard_labels_draw` | numbers on the Mustache and Beard items when there is no `facial-hair-icons.bin` | paint the number into a native icon cell, as the pictures are |
+| Hair HUD (debug) | `hud_draw` (`XCX_HAIR_HUD=1`) | what the fit did to the hair under the cursor | none needed: a test aid |
+
+Already native: the style pictures and numbers of the Mustache and Beard grids (Result 18), the hair grid's numbers and "does not fit" marks on the icon sheet (`avatar_icon_patch`), the "Modify" row's label and picture (item copy and text setter hooks), the Mustache and Beard tabs and grids themselves.
+
 ## Pages: own gender, other gender, story characters
 
 The hair grid shows 56 to 70 icons at once, which is too many to scroll through when it holds both genders and the story characters. The grid is therefore split into three pages, and one button turns the page while the Style category is open (`driver_fn` in `runtime/avatar_hair.c`; `XCX_HAIR_PAGING=0` turns it off, `XCX_HAIR_PAGE=0|1|2` sets the page the creator opens on). The button is Switch Y: Triangle on a PlayStation pad and the top button of an Xbox pad (the Xbox layout puts Switch Y there), the west button with the Nintendo layout, and whatever Y is bound to on the keyboard (the left mouse button by default). The right stick and the arrow keys are not used: they turn the character in the creator. Switch X is taken too (Save/Load Avatar Data), which a first attempt with X found out. One press goes to the next page and wraps from 3 to 1.

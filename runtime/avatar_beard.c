@@ -211,6 +211,14 @@ uint32_t avatar_beard_count(uint64_t ui, int kind, uint32_t real) {
     return n;
 }
 
+static int native_ready(void);
+#define VROW 0x4000u             // the ids of the style items when their icons are native (below): VROW (+ 0x100 for the Beard) + the style's number
+#define VROW_END (VROW + 0x200)
+// The item's id once the game's own id vector has had its say (items 0 and 1 come from it): a style item's virtual id, so that it has an icon of its own (native icons).
+uint32_t avatar_beard_id(uint64_t ui, int kind, uint32_t index, uint32_t id) {
+    if (index >= 1 && feature_on() && face_of(ui) <= 6 && native_ready()) return VROW + (kind == 8 ? 0x100u : 0u) + index;
+    return id;
+}
 uint32_t avatar_beard_item(uint64_t ui, int kind, uint32_t index, uint32_t cur, uint64_t vec) {
     (void)kind;
     if (index < 2 || !feature_on() || face_of(ui) > 6) return cur;
@@ -841,6 +849,271 @@ static void tick_body(Cpu *c) {
     }
 }
 
+// ---- native icons
+//
+// The styles' pictures are real icons of the game's own hair icon sheet, so the game draws, dims, fades and frames them like any other icon (an overlay drawn over the
+// game's own icon let that icon show through whenever the game faded or covered the cell: docs/character-creator-beards.md, "Native icons").
+//
+// How the game draws a grid item (the item-icon setter main+0x5ac2b0): the item is {u16 kind, u32 row, u16 flags}; the kind picks the icon kind (the pairs 1..10 map to
+// themselves), and a Mustache (7) or Beard (8) item's row is read as an id of that kind's icon table (MNU_AvrIconMoustacheList, MNU_AvrIconBeardList: two rows each, a
+// sheet of two cells each), while a hair item (kind 5) goes through the hair row's icon id to the hair icon table. Three hooks send the style items to the hair route: the icon
+// kind of an item with a virtual row id (VROW and up) becomes 5, the icon id reader answers the virtual row itself, and the cell lookup (main+0x546aec) answers the cell of
+// that virtual id. The male hair sheet (1664 x 416, 64 cells of 104 texels) has five blank cells (59 to 63);
+// a Beard grid needs seven, so its styles 6 and 7 borrow two hair icons (58, 57, 56 in turn: the first two that are not the worn hairstyle's, which the Style row shows)
+// for as long as the grid is on show. avatar_icon_patch (runtime/avatar_hair.c) paints the cells whenever the sheet is uploaded, and the grid's switch to or from
+// these cells raises the sheet's generation so that it is uploaded again before the frame that shows it is drawn. Item 0 ("none") keeps the game's icon.
+#define N_NAT 7
+static const uint8_t nat_free[5] = {59, 60, 61, 62, 63};
+static const uint8_t nat_lend[3] = {58, 57, 56};
+static PlatMutex nat_lock = PLAT_MUTEX_INIT;
+static struct { int on, face, kind; uint8_t cell[N_NAT + 1]; } nat;   // kind 0 Mustache, 1 Beard; cell[n] is the cell of style n
+static uint8_t *atlas;           // the picture file (runtime/ui/beard_icons.h): the pixels, after its 16 byte header
+static uint32_t at_tile, at_cols, at_rows;
+static int atlas_state;          // 0 not tried, 1 loaded, -1 none
+
+static int atlas_load(void) {
+    if (atlas_state) return atlas_state > 0;
+    atlas_state = -1;
+    const char *path = avatar_beard_icons_path();
+    uint64_t size = 0;
+    uint8_t *f = path ? plat_file_read(path, &size) : NULL;
+    if (!f) return 0;
+    uint32_t hd[4] = {0, 0, 0, 0};
+    if (size >= 16) memcpy(hd, f, sizeof hd);
+    uint32_t tile = hd[1], cols = hd[2], rows = hd[3];
+    if (size < 16 || memcmp(f, "XFIC", 4) || !tile || tile > 1024 || cols < 11 || rows < 7 || size < 16 + (uint64_t)tile * tile * 4 * cols * rows) { free(f); return 0; }
+    atlas = f; at_tile = tile; at_cols = cols; at_rows = rows;
+    atlas_state = 1;
+    rt_log("avatar beard: the picture file %s is read (tile %u, %u x %u pictures): the grids' icons are native", path, tile, cols, rows);
+    return 1;
+}
+static int native_ready(void) { return feature_on() && atlas_load(); }
+int avatar_beard_native_possible(void) { return atlas_load(); }
+
+// The cells of the styles on the male sheet: the five blank ones, then the first two of the lent ones that are not the worn hairstyle's.
+static void nat_assign(uint8_t cell[N_NAT + 1]) {
+    int worn = avatar_hair_worn_cell(), k = 0;
+    cell[0] = 0;
+    for (int i = 0; i < 5; i++) cell[1 + i] = nat_free[i];
+    for (int i = 0; i < 3 && k < N_NAT - 5; i++)
+        if (nat_lend[i] != worn) cell[6 + k++] = nat_lend[i];
+}
+static void nat_on(int kind) {
+    if (!b_ui) return;
+    int face = (int)face_of(b_ui);
+    uint8_t cell[N_NAT + 1];
+    nat_assign(cell);
+    int change;
+    plat_mutex_lock(&nat_lock);
+    change = !nat.on || nat.face != face || nat.kind != kind || memcmp(nat.cell, cell, sizeof cell);
+    if (change) { nat.on = 1; nat.face = face; nat.kind = kind; memcpy(nat.cell, cell, sizeof cell); }
+    plat_mutex_unlock(&nat_lock);
+    if (change) {
+        avatar_icon_changed();
+        if (verbose()) rt_log("avatar beard: native icons on for the %s grid of face %d (cells %u %u %u %u %u %u %u)", kind ? "Beard" : "Mustache", face, cell[1], cell[2], cell[3], cell[4], cell[5], cell[6], cell[7]);
+    }
+}
+static void nat_off(void) {
+    int change;
+    plat_mutex_lock(&nat_lock);
+    change = nat.on;
+    nat.on = 0;
+    plat_mutex_unlock(&nat_lock);
+    if (change) {
+        avatar_icon_changed();
+        if (verbose()) rt_log("avatar beard: native icons off");
+    }
+}
+
+// Hook after the item-icon setter's load of the icon kind: x22 is the kind the pair table gave (the same as the item's kind for the Mustache and Beard grids).
+// The cell's sub-pane for an icon kind is chosen by the kind and the item's flags word (+8), which the hair grid's builder fills from the avatar's gender and the Mustache and
+// Beard builders from another word of the creator; a style item drawn from the hair sheet takes the flags the hair items carry (noted when the hair grid is built).
+static uint32_t hair_flags = ~0u;
+uint64_t avatar_beard_iconkind(uint32_t kind, uint64_t item, uint32_t cur) {
+    if (kind == 5) {   // the hair grid is built: the sheet shows hair again
+        if (hair_flags != LD16(item + 8) && verbose()) rt_log("avatar beard: the hair items carry flags %u", (unsigned)LD16(item + 8));
+        hair_flags = LD16(item + 8);
+        nat_off();
+        return cur;
+    }
+    uint32_t row = LD32(item + 4);
+    if ((kind == 7 || kind == 8) && row >= VROW && row < VROW_END && native_ready() && hair_flags != ~0u) {
+        ST16(item + 8, hair_flags);
+        nat_on(kind == 8);
+        return 5;   // the hair icon kind: the setter then reads the row as an icon id of the hair icon table and asks the cell lookup
+    }
+    return cur;
+}
+// Entry hook of the hair row's icon id reader (called through avatar_hair_iconid, runtime/avatar_hair.c): x0 = the row's struct, whose first word is the row. A style item's
+// virtual row is its own icon id (the cell lookup below knows it); returns 1 when it answered.
+int avatar_beard_iconid(Cpu *c) {
+    uint64_t s = c->x[0];
+    if (!s) return 0;
+    uint32_t row = LD32(s);
+    if (row < VROW || row >= VROW_END) return 0;
+    c->x[0] = row;
+    return 1;
+}
+// Entry hook of the cell lookup: x0 = {u32 id, u16 kind}. A virtual id of the hair icon kind (5) answers its style's cell (x0) and returns 1.
+int avatar_beard_iconno(Cpu *c) {
+    uint64_t s = c->x[0];
+    if (!s) return 0;
+    uint32_t id = LD32(s);
+    if (LD16(s + 4) != 5 || id < VROW || id >= VROW_END) return 0;
+    uint32_t n = id & 0xff;
+    uint32_t cell = 0;
+    plat_mutex_lock(&nat_lock);
+    if (n >= 1 && n <= N_NAT) cell = nat.cell[n];
+    plat_mutex_unlock(&nat_lock);
+    c->x[0] = cell;
+    return 1;
+}
+
+// ---- the picture of a cell: the face's picture of the style, resampled to the cell, with the style's number in a badge at the bottom right (the game's cell frame, check
+// mark and cursor frame are the game's own), then BC7 mode 6 blocks.
+static const uint8_t digit_font[8][5] = {{0}, {2, 6, 2, 2, 7}, {7, 1, 7, 4, 7}, {7, 1, 7, 1, 7}, {5, 5, 7, 1, 1}, {7, 4, 7, 1, 7}, {7, 4, 7, 5, 7}, {7, 1, 2, 2, 2}};
+static float font_at(int d, float u, float v) {   // the digit's bitmap (3 x 5) read smoothly at u, v in pixels (the centre of a pixel at +0.5)
+    float fu = u - 0.5f, fv = v - 0.5f;
+    int u0 = (int)floorf(fu), v0 = (int)floorf(fv);
+    float au = fu - (float)u0, av = fv - (float)v0, r = 0.f;
+    for (int j = 0; j < 2; j++)
+        for (int i = 0; i < 2; i++) {
+            int x = u0 + i, y = v0 + j;
+            float w = (i ? au : 1.f - au) * (j ? av : 1.f - av), on = x >= 0 && x < 3 && y >= 0 && y < 5 ? (float)((digit_font[d][y] >> (2 - x)) & 1) : 0.f;
+            r += w * on;
+        }
+    return r;
+}
+static void blend_px(uint8_t *p, float r, float g, float b, float a) {
+    if (a <= 0.f) return;
+    if (a > 1.f) a = 1.f;
+    p[0] = (uint8_t)(p[0] + (r - p[0]) * a + 0.5f);
+    p[1] = (uint8_t)(p[1] + (g - p[1]) * a + 0.5f);
+    p[2] = (uint8_t)(p[2] + (b - p[2]) * a + 0.5f);
+}
+static void cell_pic(uint8_t *out, int sz, int face, int kind, int style) {
+    uint32_t col = kind ? 3u + (uint32_t)style : (uint32_t)style - 1u;
+    const uint8_t *src = atlas + 16 + ((size_t)face * at_tile * at_cols + col) * at_tile * 4;   // row face, column col; lines are at_cols * at_tile pixels
+    size_t line = (size_t)at_cols * at_tile * 4;
+    float k = (float)at_tile / (float)sz;
+    for (int y = 0; y < sz; y++)
+        for (int x = 0; x < sz; x++) {
+            float y0 = (float)y * k, y1 = y0 + k, x0 = (float)x * k, x1 = x0 + k, acc[3] = {0, 0, 0}, wsum = 0;
+            for (int sy = (int)y0; sy < (int)ceilf(y1) && (uint32_t)sy < at_tile; sy++) {
+                float wy = fminf(y1, (float)(sy + 1)) - fmaxf(y0, (float)sy);
+                for (int sx = (int)x0; sx < (int)ceilf(x1) && (uint32_t)sx < at_tile; sx++) {
+                    float w = wy * (fminf(x1, (float)(sx + 1)) - fmaxf(x0, (float)sx));
+                    const uint8_t *q = src + (size_t)sy * line + (size_t)sx * 4;
+                    float a = q[3] / 255.f;
+                    acc[0] += w * (q[0] * a + 14 * (1 - a)); acc[1] += w * (q[1] * a + 20 * (1 - a)); acc[2] += w * (q[2] * a + 28 * (1 - a));
+                    wsum += w;
+                }
+            }
+            uint8_t *o = out + ((size_t)y * (size_t)sz + (size_t)x) * 4;
+            for (int c = 0; c < 3; c++) o[c] = (uint8_t)(wsum > 0 ? acc[c] / wsum + 0.5f : 0);
+            o[3] = 255;
+        }
+    // the badge
+    float s = (float)sz / 104.f, bw = 34.f * s, m = 5.f * s, rad = 7.f * s, bx1 = (float)sz - m, by1 = (float)sz - m, bx0 = bx1 - bw, by0 = by1 - bw, cx = (bx0 + bx1) / 2, cy = (by0 + by1) / 2;
+    float px = 4.f * s;   // one pixel of the digit's bitmap
+    for (int y = (int)by0 - 1; y <= (int)by1 + 1 && y < sz; y++)
+        for (int x = (int)bx0 - 1; x <= (int)bx1 + 1 && x < sz; x++) {
+            if (x < 0 || y < 0) continue;
+            float dx = fabsf((float)x + 0.5f - cx) - (bw / 2 - rad), dy = fabsf((float)y + 0.5f - cy) - (bw / 2 - rad);
+            float d = sqrtf(fmaxf(dx, 0.f) * fmaxf(dx, 0.f) + fmaxf(dy, 0.f) * fmaxf(dy, 0.f)) + fminf(fmaxf(dx, dy), 0.f) - rad;   // signed distance to the rounded square
+            float inside = fminf(fmaxf(0.5f - d, 0.f), 1.f), ring = fminf(fmaxf(0.5f - fabsf(d + 1.2f * s), 0.f), 1.f) * 0.9f;
+            uint8_t *p = out + ((size_t)y * (size_t)sz + (size_t)x) * 4;
+            blend_px(p, 6, 14, 22, inside * 0.92f);
+            blend_px(p, 120, 215, 235, ring * inside);
+            float u = ((float)x + 0.5f - (cx - 1.5f * px)) / px, v = ((float)y + 0.5f - (cy - 2.5f * px)) / px;
+            blend_px(p, 245, 250, 252, font_at(style, u, v) * inside);
+        }
+}
+
+static const float bc7_w[16] = {0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64};
+// One BC7 mode 6 block (7 bit endpoints with the p-bit set, 4 bit indices, opaque) from 16 RGB pixels: the endpoints lie on the pixels' principal axis.
+static void bc7_fit(uint8_t *out, const uint8_t px[16][4]) {
+    float m[3] = {0, 0, 0};
+    for (int i = 0; i < 16; i++) for (int c = 0; c < 3; c++) m[c] += px[i][c] / 16.f;
+    float cov[3][3] = {{0}};
+    for (int i = 0; i < 16; i++)
+        for (int a = 0; a < 3; a++) for (int b = 0; b < 3; b++) cov[a][b] += (px[i][a] - m[a]) * (px[i][b] - m[b]);
+    float ax[3] = {0.57f, 0.58f, 0.58f};
+    for (int it = 0; it < 6; it++) {
+        float nx[3];
+        for (int a = 0; a < 3; a++) nx[a] = cov[a][0] * ax[0] + cov[a][1] * ax[1] + cov[a][2] * ax[2];
+        float len = sqrtf(nx[0] * nx[0] + nx[1] * nx[1] + nx[2] * nx[2]);
+        if (len < 1e-3f) break;
+        for (int a = 0; a < 3; a++) ax[a] = nx[a] / len;
+    }
+    float tmin = 1e9f, tmax = -1e9f;
+    for (int i = 0; i < 16; i++) {
+        float t = (px[i][0] - m[0]) * ax[0] + (px[i][1] - m[1]) * ax[1] + (px[i][2] - m[2]) * ax[2];
+        if (t < tmin) tmin = t;
+        if (t > tmax) tmax = t;
+    }
+    int q[2][3];
+    float e[2][3];
+    for (int c = 0; c < 3; c++) {
+        float lo = m[c] + ax[c] * tmin, hi = m[c] + ax[c] * tmax;
+        lo = fminf(fmaxf(lo, 0.f), 255.f); hi = fminf(fmaxf(hi, 0.f), 255.f);
+        q[0][c] = (int)fminf(fmaxf(floorf((lo - 1.f) / 2.f + 0.5f), 0.f), 127.f);
+        q[1][c] = (int)fminf(fmaxf(floorf((hi - 1.f) / 2.f + 0.5f), 0.f), 127.f);
+        e[0][c] = (float)(q[0][c] * 2 + 1); e[1][c] = (float)(q[1][c] * 2 + 1);
+    }
+    float d[3] = {e[1][0] - e[0][0], e[1][1] - e[0][1], e[1][2] - e[0][2]}, dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+    int idx[16];
+    for (int i = 0; i < 16; i++) {
+        float t = dd > 1e-3f ? ((px[i][0] - e[0][0]) * d[0] + (px[i][1] - e[0][1]) * d[1] + (px[i][2] - e[0][2]) * d[2]) / dd : 0.f;
+        t = fminf(fmaxf(t, 0.f), 1.f);
+        int best = 0;
+        float bd = 1e9f;
+        for (int k = 0; k < 16; k++) { float dk = fabsf(t - bc7_w[k] / 64.f); if (dk < bd) { bd = dk; best = k; } }
+        idx[i] = best;
+    }
+    if (idx[0] > 7) {   // the first pixel's index has three bits: swap the endpoints
+        for (int c = 0; c < 3; c++) { int t = q[0][c]; q[0][c] = q[1][c]; q[1][c] = t; }
+        for (int i = 0; i < 16; i++) idx[i] = 15 - idx[i];
+    }
+    unsigned __int128 v = (unsigned __int128)1 << 6;
+    unsigned ep[8] = {(unsigned)q[0][0], (unsigned)q[1][0], (unsigned)q[0][1], (unsigned)q[1][1], (unsigned)q[0][2], (unsigned)q[1][2], 127, 127};
+    for (int i = 0; i < 8; i++) v |= (unsigned __int128)ep[i] << (7 + 7 * i);
+    v |= (unsigned __int128)3 << 63;   // both p-bits
+    v |= (unsigned __int128)idx[0] << 65;
+    for (int p = 1; p < 16; p++) v |= (unsigned __int128)idx[p] << (68 + 4 * (p - 1));
+    for (int i = 0; i < 16; i++) out[i] = (uint8_t)(v >> (8 * i));
+}
+
+// Called by the sheet's upload (avatar_icon_patch, runtime/avatar_hair.c) for level 0 and 1 of the male icon sheet: paints the cells of the styles on show.
+void avatar_beard_icon_paint(uint8_t *dst, uint32_t rb, uint32_t rows, unsigned level) {
+    if (level > 1 || atlas_state <= 0) return;
+    int on, face, kind;
+    uint8_t cell[N_NAT + 1];
+    plat_mutex_lock(&nat_lock);
+    on = nat.on; face = nat.face; kind = nat.kind;
+    memcpy(cell, nat.cell, sizeof cell);
+    plat_mutex_unlock(&nat_lock);
+    if (!on || face < 0 || face >= (int)at_rows) return;
+    if (verbose()) rt_log("avatar beard: native icons painted on the sheet (level %u, face %d, %s)", level, face, kind ? "Beard" : "Mustache");
+    int sz = level ? 52 : 104;
+    uint32_t cb = (uint32_t)sz / 4;
+    uint8_t *pic = malloc((size_t)sz * (size_t)sz * 4);
+    if (!pic) return;
+    for (int n = 1; n <= (kind ? 7 : 4); n++) {
+        cell_pic(pic, sz, face, kind, n);
+        uint32_t x0 = (cell[n] % 16u) * cb, y0 = (cell[n] / 16u) * cb;
+        if ((x0 + cb) * 16 > rb || y0 + cb > rows) continue;
+        for (uint32_t by = 0; by < cb; by++)
+            for (uint32_t bx = 0; bx < cb; bx++) {
+                uint8_t blk[16][4];
+                for (int py = 0; py < 4; py++)
+                    for (int pxl = 0; pxl < 4; pxl++) memcpy(blk[py * 4 + pxl], pic + ((size_t)(by * 4 + (uint32_t)py) * (size_t)sz + (size_t)(bx * 4 + (uint32_t)pxl)) * 4, 4);
+                bc7_fit(dst + (size_t)(y0 + by) * rb + (size_t)(x0 + bx) * 16, blk);
+            }
+    }
+    free(pic);
+}
+
 // ---- the overlay
 static int labels_core(int *kind, int *cursor, int *checked, int *first_row);
 int avatar_beard_labels(int *kind, int *cursor, int *checked, int *first_row) {
@@ -851,6 +1124,7 @@ int avatar_beard_labels(int *kind, int *cursor, int *checked, int *first_row) {
     return n;
 }
 static int labels_core(int *kind, int *cursor, int *checked, int *first_row) {
+    if (native_ready()) return 0;   // the pictures are the game's own icons then (native icons): nothing is drawn over them
     if (!b_ui || !creator_shown() || !feature_on() || avatar_hair_modify_open()) return 0;
     uint64_t ui = b_ui;
     if (LD16(ui + UI_TAB) != 5) return 0;

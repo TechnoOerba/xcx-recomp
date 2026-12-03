@@ -1993,7 +1993,14 @@ static void beard_labels_draw(const MenuTarget *t) {
     // A confirmation box (discard the edits and return to the base selection) is drawn by the game over the grid and dims everything behind it to half. The
     // pictures stay, dimmed the same way, but not over the box: each cell is drawn in the pieces of the picture around the box's rectangle (a centred box a quarter
     // of the interface's width and 0.256 of its height, measured on a recording).
-    bool dlg = avatar_hair_dialog() != 0;
+    // The game starts to dim (and draws the box) 3 frames after the box's flag is up and ends it 1 frame after the flag is down, as measured on a recording at 60 frames
+    // a second, so the overlay follows the flag with the same delays; without them the pictures flicker against the game's own icon in the first cell.
+    static bool dlg_flag, dlg_applied;
+    static int dlg_frame;
+    bool flag = avatar_hair_dialog() != 0;
+    if (flag != dlg_flag) { dlg_flag = flag; dlg_frame = ImGui::GetFrameCount(); }
+    if (ImGui::GetFrameCount() - dlg_frame >= (flag ? 3 : 1)) dlg_applied = flag;
+    bool dlg = dlg_applied;
     float dim = dlg ? 0.5f : 1.f;
     int face = avatar_beard_face();
     // The picture's rectangle in the window (picture_fit: stretch fills the window, keep leaves bars) and, inside it, the interface's: the game fits a

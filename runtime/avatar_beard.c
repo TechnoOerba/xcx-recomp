@@ -186,7 +186,13 @@ static uint64_t creator_ctl(uint64_t ui) {   // the model controller of the avat
 static uint32_t eff(int i) { return hov[i] >= 0 ? (uint32_t)hov[i] : st[i]; }
 static int last_kind;                    // the category kind of the last pick (8 Mustache, 9 Beard), 0 before any
 
-int avatar_beard_face(void) { uint32_t f = b_ui && creator_live() ? face_of(b_ui) : 7; return f <= 6 ? (int)f : -1; }
+// The creator's grid is still on the screen while a confirmation box (discard the edits and return to the base selection) is up over it, but the box stops the
+// creator's update, so creator_live() runs out. The overlay keeps the grid's pictures for as long as the box stays, up to two minutes after the last update.
+int avatar_hair_dialog(void);
+static int creator_shown(void) {
+    return b_ui && (creator_live() || (avatar_hair_dialog() && (unsigned)frame_step_ticks() - tick_seen < 7200));
+}
+int avatar_beard_face(void) { uint32_t f = creator_shown() ? face_of(b_ui) : 7; return f <= 6 ? (int)f : -1; }
 uint32_t avatar_beard_worn(int upper) { return avatar_beard_face() >= 0 ? st[upper ? 0 : 1] : 0; }
 uint32_t avatar_beard_shown(int upper) { return avatar_beard_face() >= 0 ? eff(upper ? 0 : 1) : 0; }
 uint32_t avatar_beard_key(int upper) { int f = avatar_beard_face(); uint32_t s = avatar_beard_worn(upper); return f >= 0 && s ? s * AVATAR_BEARD_FACES + (uint32_t)f : 0; }
@@ -832,7 +838,7 @@ static void tick_body(Cpu *c) {
 
 // ---- the overlay
 int avatar_beard_labels(int *kind, int *cursor, int *checked, int *first_row) {
-    if (!b_ui || !creator_live() || !feature_on() || avatar_hair_modify_open()) return 0;
+    if (!b_ui || !creator_shown() || !feature_on() || avatar_hair_modify_open()) return 0;
     uint64_t ui = b_ui;
     if (LD16(ui + UI_TAB) != 5) return 0;
     uint32_t k = cat_kind(ui);
@@ -844,6 +850,12 @@ int avatar_beard_labels(int *kind, int *cursor, int *checked, int *first_row) {
     *cursor = LD32(ui + UI_FOCUS) == 1 ? (int)LD32(g + 0xc) : -1;
     *checked = (int)st[k == KIND_BEARD];
     *first_row = 0;   // the longest grid (9 items) is 3 rows, the grid shows 8 or more: it never scrolls
+    {   // test aid: a picture (XCX_BEARD_SHOT) when a confirmation box opens over the grid
+        static int dlg_was;
+        int dlg = avatar_hair_dialog();
+        if (dlg && !dlg_was) shot_request();
+        dlg_was = dlg;
+    }
     return n;
 }
 

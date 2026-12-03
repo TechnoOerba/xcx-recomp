@@ -1991,7 +1991,7 @@ static void beard_labels_draw(const MenuTarget *t) {
     int n = avatar_beard_labels(&kind, &cur, &checked, &first);
     if (n <= 0) return;
     // A confirmation box (discard the edits and return to the base selection) is drawn by the game over the grid and dims everything behind it to half. The
-    // pictures stay, dimmed the same way, but not over the box: each cell is drawn in the pieces of the picture around the box's rectangle (a centred box a quarter
+    // pictures stay, dimmed the same way, but not over the box: each cell is drawn in the pieces of the picture around the box's rectangle (a centred box a third
     // of the interface's width and 0.256 of its height, measured on a recording).
     // The game starts to dim (and draws the box) 3 frames after the box's flag is up and ends it 1 frame after the flag is down, as measured on a recording at 60 frames
     // a second, so the overlay follows the flag with the same delays; without them the pictures flicker against the game's own icon in the first cell.
@@ -1999,8 +1999,12 @@ static void beard_labels_draw(const MenuTarget *t) {
     static int dlg_frame;
     bool flag = avatar_hair_dialog() != 0;
     if (flag != dlg_flag) { dlg_flag = flag; dlg_frame = ImGui::GetFrameCount(); }
-    if (ImGui::GetFrameCount() - dlg_frame >= (flag ? 3 : 1)) dlg_applied = flag;
+    static int dlg_applied_frame;
+    if (ImGui::GetFrameCount() - dlg_frame >= (flag ? 3 : 1) && dlg_applied != flag) { dlg_applied = flag; dlg_applied_frame = ImGui::GetFrameCount(); }
     bool dlg = dlg_applied;
+    // The box itself fades in: it starts about 5 frames after the dim and is opaque about 9 frames later (measured on a recording; it vanishes in one frame). Until
+    // then the game's own icons show through it, so the pictures stay over the box's area with the opacity the box lacks.
+    float box_a = dlg ? std::min(1.f, std::max(0.f, (float)(ImGui::GetFrameCount() - dlg_applied_frame - 5) / 9.f)) : 0.f;
     float dim = dlg ? 0.5f : 1.f;
     int face = avatar_beard_face();
     // The picture's rectangle in the window (picture_fit: stretch fills the window, keep leaves bars) and, inside it, the interface's: the game fits a
@@ -2016,23 +2020,30 @@ static void beard_labels_draw(const MenuTarget *t) {
     float cellw = 0.054f * uw, cellh = 0.096f * ph, pitch = 0.0583f * uw, rowp = 0.1039f * ph;
     ImDrawList *dl = ImGui::GetForegroundDrawList();
     float fs = std::min(cellw, cellh) * 0.30f;
-    ImVec2 bx0(ux + uw * 0.372f, oy + ph * 0.370f), bx1(ux + uw * 0.628f, oy + ph * 0.632f);   // the box's rectangle, a little larger than the box
-    auto shade = [dim](ImU32 c) { return IM_COL32((int)(((c >> IM_COL32_R_SHIFT) & 255) * dim), (int)(((c >> IM_COL32_G_SHIFT) & 255) * dim), (int)(((c >> IM_COL32_B_SHIFT) & 255) * dim), (int)((c >> IM_COL32_A_SHIFT) & 255)); };
+    ImVec2 bx0(ux + uw * 0.327f, oy + ph * 0.370f), bx1(ux + uw * 0.673f, oy + ph * 0.630f);   // the box's rectangle (0.332 to 0.668 of the interface's width and 0.372 to 0.628 of its height), a little larger
+    float am = 1.f;   // opacity of the piece being drawn
+    auto shade = [&](ImU32 c) { return IM_COL32((int)(((c >> IM_COL32_R_SHIFT) & 255) * dim), (int)(((c >> IM_COL32_G_SHIFT) & 255) * dim), (int)(((c >> IM_COL32_B_SHIFT) & 255) * dim), (int)(((c >> IM_COL32_A_SHIFT) & 255) * am)); };
     for (int i = 0; i < n; i++) {
         int row = i / 4 - first, col = i % 4;
         if (row < 0) continue;
         float x0 = ux + uw * 0.2875f + pitch * (float)col, y0 = oy + ph * 0.2185f + rowp * (float)row;
         // The cell in up to four pieces around the box (one piece when the box is not up or does not touch it)
-        ImVec4 clips[4];
+        ImVec4 clips[5];
+        float ams[5];
         int nc = 0;
-        if (!dlg || x0 + cellw <= bx0.x || x0 >= bx1.x || y0 + cellh <= bx0.y || y0 >= bx1.y) clips[nc++] = ImVec4(x0 - 4, y0 - 4, x0 + cellw + 4, y0 + cellh + 4);
+        if (!dlg || x0 + cellw <= bx0.x || x0 >= bx1.x || y0 + cellh <= bx0.y || y0 >= bx1.y) { ams[nc] = 1.f; clips[nc++] = ImVec4(x0 - 4, y0 - 4, x0 + cellw + 4, y0 + cellh + 4); }
         else {
-            if (y0 < bx0.y) clips[nc++] = ImVec4(x0 - 4, y0 - 4, x0 + cellw + 4, bx0.y);
-            if (y0 + cellh > bx1.y) clips[nc++] = ImVec4(x0 - 4, bx1.y, x0 + cellw + 4, y0 + cellh + 4);
-            if (x0 < bx0.x) clips[nc++] = ImVec4(x0 - 4, std::max(y0 - 4, bx0.y), bx0.x, std::min(y0 + cellh + 4, bx1.y));
-            if (x0 + cellw > bx1.x) clips[nc++] = ImVec4(bx1.x, std::max(y0 - 4, bx0.y), x0 + cellw + 4, std::min(y0 + cellh + 4, bx1.y));
+            if (y0 < bx0.y) { ams[nc] = 1.f; clips[nc++] = ImVec4(x0 - 4, y0 - 4, x0 + cellw + 4, bx0.y); }
+            if (y0 + cellh > bx1.y) { ams[nc] = 1.f; clips[nc++] = ImVec4(x0 - 4, bx1.y, x0 + cellw + 4, y0 + cellh + 4); }
+            if (x0 < bx0.x) { ams[nc] = 1.f; clips[nc++] = ImVec4(x0 - 4, std::max(y0 - 4, bx0.y), bx0.x, std::min(y0 + cellh + 4, bx1.y)); }
+            if (x0 + cellw > bx1.x) { ams[nc] = 1.f; clips[nc++] = ImVec4(bx1.x, std::max(y0 - 4, bx0.y), x0 + cellw + 4, std::min(y0 + cellh + 4, bx1.y)); }
+        }
+        if (dlg && box_a < 1.f && x0 + cellw > bx0.x && x0 < bx1.x && y0 + cellh > bx0.y && y0 < bx1.y) {   // the part under the box, drawn while the box is not opaque yet
+            ams[nc] = 1.f - box_a;
+            clips[nc++] = ImVec4(std::max(x0 - 4, bx0.x), std::max(y0 - 4, bx0.y), std::min(x0 + cellw + 4, bx1.x), std::min(y0 + cellh + 4, bx1.y));
         }
         for (int c = 0; c < nc; c++) {
+            am = ams[c];
             dl->PushClipRect(ImVec2(clips[c].x, clips[c].y), ImVec2(clips[c].z, clips[c].w), false);
             // The picture of this face wearing the style (the icon file of runtime/ui/beard_icons.h), a little inside the cell so the game's frame stays; the game's own
             // icon is under it (and is all there is without the file). Item 0 ("none") keeps the game's. The check mark of the game is under the picture, so it is drawn again.

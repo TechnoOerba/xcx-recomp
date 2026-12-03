@@ -2022,6 +2022,10 @@ static void beard_labels_draw(const MenuTarget *t) {
     float fs = std::min(cellw, cellh) * 0.30f;
     ImVec2 bx0(ux + uw * 0.327f, oy + ph * 0.370f), bx1(ux + uw * 0.673f, oy + ph * 0.630f);   // the box's rectangle (0.332 to 0.668 of the interface's width and 0.372 to 0.628 of its height), a little larger
     bx0 = ImVec2(roundf(bx0.x), roundf(bx0.y)); bx1 = ImVec2(roundf(bx1.x), roundf(bx1.y));   // whole pixels: the pieces share these edges and a fractional edge left a one-pixel gap between them (the Vulkan scissor takes the offset and the size from the floats separately)
+    // The box has a dark frame about 0.4% of the interface's width wide on its left side (the game's own icons show through it, faintly): the cut-out starts at the box's
+    // border and the frame is drawn from the pictures with a dark layer over them, so no icon of the game shows in it.
+    float fx0 = bx0.x;
+    bx0.x = roundf(ux + uw * 0.3315f);
     float am = 1.f;   // opacity of the piece being drawn
     auto shade = [&](ImU32 c) { return IM_COL32((int)(((c >> IM_COL32_R_SHIFT) & 255) * dim), (int)(((c >> IM_COL32_G_SHIFT) & 255) * dim), (int)(((c >> IM_COL32_B_SHIFT) & 255) * dim), (int)(((c >> IM_COL32_A_SHIFT) & 255) * am)); };
     for (int i = 0; i < n; i++) {
@@ -2029,14 +2033,16 @@ static void beard_labels_draw(const MenuTarget *t) {
         if (row < 0) continue;
         float x0 = ux + uw * 0.2875f + pitch * (float)col, y0 = oy + ph * 0.2185f + rowp * (float)row;
         // The cell in up to four pieces around the box (one piece when the box is not up or does not touch it)
-        ImVec4 clips[5];
-        float ams[5];
+        ImVec4 clips[6];
+        float ams[6];
+        bool frame[6] = {};
         int nc = 0;
-        if (!dlg || x0 + cellw <= bx0.x || x0 >= bx1.x || y0 + cellh <= bx0.y || y0 >= bx1.y) { ams[nc] = 1.f; clips[nc++] = ImVec4(x0 - 4, y0 - 4, x0 + cellw + 4, y0 + cellh + 4); }
+        if (!dlg || x0 + cellw <= fx0 || x0 >= bx1.x || y0 + cellh <= bx0.y || y0 >= bx1.y) { ams[nc] = 1.f; clips[nc++] = ImVec4(x0 - 4, y0 - 4, x0 + cellw + 4, y0 + cellh + 4); }
         else {
             if (y0 < bx0.y) { ams[nc] = 1.f; clips[nc++] = ImVec4(x0 - 4, y0 - 4, x0 + cellw + 4, bx0.y); }
             if (y0 + cellh > bx1.y) { ams[nc] = 1.f; clips[nc++] = ImVec4(x0 - 4, bx1.y, x0 + cellw + 4, y0 + cellh + 4); }
-            if (x0 < bx0.x) { ams[nc] = 1.f; clips[nc++] = ImVec4(x0 - 4, std::max(y0 - 4, bx0.y), bx0.x, std::min(y0 + cellh + 4, bx1.y)); }
+            if (x0 < fx0) { ams[nc] = 1.f; clips[nc++] = ImVec4(x0 - 4, std::max(y0 - 4, bx0.y), fx0, std::min(y0 + cellh + 4, bx1.y)); }
+            if (x0 < bx0.x && x0 + cellw + 4 > fx0) { ams[nc] = 1.f; frame[nc] = true; clips[nc++] = ImVec4(std::max(x0 - 4, fx0), std::max(y0 - 4, bx0.y), std::min(x0 + cellw + 4, bx0.x), std::min(y0 + cellh + 4, bx1.y)); }
             if (x0 + cellw > bx1.x) { ams[nc] = 1.f; clips[nc++] = ImVec4(bx1.x, std::max(y0 - 4, bx0.y), x0 + cellw + 4, std::min(y0 + cellh + 4, bx1.y)); }
         }
         if (dlg && box_a < 1.f && x0 + cellw > bx0.x && x0 < bx1.x && y0 + cellh > bx0.y && y0 < bx1.y) {   // the part under the box, drawn while the box is not opaque yet
@@ -2068,6 +2074,7 @@ static void beard_labels_draw(const MenuTarget *t) {
             dl->AddRectFilled(b0, b1, shade(on ? IM_COL32(25, 70, 78, 235) : IM_COL32(6, 14, 22, 215)), pad * 0.8f);
             dl->AddRect(b0, b1, shade(i == checked ? IM_COL32(44, 246, 246, 255) : IM_COL32(120, 215, 235, 150)), pad * 0.8f, 0, std::max(1.f, pad * 0.35f));
             dl->AddText(nullptr, fs, ImVec2(b0.x + pad, b0.y + pad * 0.5f), shade(IM_COL32(245, 250, 252, 255)), buf);
+            if (frame[c]) dl->AddRectFilled(ImVec2(clips[c].x, clips[c].y), ImVec2(clips[c].z, clips[c].w), IM_COL32(22, 20, 26, (int)(224.f * box_a)));
             dl->PopClipRect();
         }
     }

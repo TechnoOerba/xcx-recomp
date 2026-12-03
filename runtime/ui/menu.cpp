@@ -2025,6 +2025,7 @@ static void beard_labels_draw(const MenuTarget *t) {
     // The box has a dark frame about 0.4% of the interface's width wide on its left side (the game's own icons show through it, faintly): the cut-out starts at the box's
     // border and the frame is drawn from the pictures with a dark layer over them, so no icon of the game shows in it.
     float fx0 = bx0.x;
+    bx0.y += 1.f;   // the box's top row is half transparent (the game's icons show through it as a dark line): the pictures cover it, so the cut-out starts at the border's first full row
     bx0.x = roundf(ux + uw * 0.3315f);
     float am = 1.f;   // opacity of the piece being drawn
     auto shade = [&](ImU32 c) { return IM_COL32((int)(((c >> IM_COL32_R_SHIFT) & 255) * dim), (int)(((c >> IM_COL32_G_SHIFT) & 255) * dim), (int)(((c >> IM_COL32_B_SHIFT) & 255) * dim), (int)(((c >> IM_COL32_A_SHIFT) & 255) * am)); };

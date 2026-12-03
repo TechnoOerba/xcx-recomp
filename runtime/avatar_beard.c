@@ -189,8 +189,13 @@ static int last_kind;                    // the category kind of the last pick (
 // The creator's grid is still on the screen while a confirmation box (discard the edits and return to the base selection) is up over it, but the box stops the
 // creator's update, so creator_live() runs out. The overlay keeps the grid's pictures for as long as the box stays, up to two minutes after the last update.
 int avatar_hair_dialog(void);
+// The box's flag goes down a tick before the creator's update runs again (measured: one frame with neither), so the grid also counts as shown for 30 ticks
+// after the box was last seen.
 static int creator_shown(void) {
-    return b_ui && (creator_live() || (avatar_hair_dialog() && (unsigned)frame_step_ticks() - tick_seen < 7200));
+    static unsigned box_seen;
+    unsigned now = (unsigned)frame_step_ticks();
+    if (avatar_hair_dialog()) box_seen = now ? now : 1;
+    return b_ui && (creator_live() || (box_seen && now - box_seen < 30 && now - tick_seen < 7200) || (avatar_hair_dialog() && now - tick_seen < 7200));
 }
 int avatar_beard_face(void) { uint32_t f = creator_shown() ? face_of(b_ui) : 7; return f <= 6 ? (int)f : -1; }
 uint32_t avatar_beard_worn(int upper) { return avatar_beard_face() >= 0 ? st[upper ? 0 : 1] : 0; }
@@ -837,7 +842,15 @@ static void tick_body(Cpu *c) {
 }
 
 // ---- the overlay
+static int labels_core(int *kind, int *cursor, int *checked, int *first_row);
 int avatar_beard_labels(int *kind, int *cursor, int *checked, int *first_row) {
+    int n = labels_core(kind, cursor, checked, first_row);
+    static int had = -1;
+    if ((n > 0) != had && verbose()) rt_log("avatar beard: pictures %s (box %d, live %d, tick %u, last update %u)", n > 0 ? "on" : "off", avatar_hair_dialog(), creator_live(), (unsigned)frame_step_ticks(), tick_seen);
+    had = n > 0;
+    return n;
+}
+static int labels_core(int *kind, int *cursor, int *checked, int *first_row) {
     if (!b_ui || !creator_shown() || !feature_on() || avatar_hair_modify_open()) return 0;
     uint64_t ui = b_ui;
     if (LD16(ui + UI_TAB) != 5) return 0;

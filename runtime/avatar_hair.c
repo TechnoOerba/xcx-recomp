@@ -715,6 +715,16 @@ uint32_t avatar_icon_patch(uint32_t w, uint32_t h, int bpb, int bw, unsigned lev
     static __thread typeof(ov) mine;
     static __thread uint8_t mybad[sizeof ov_bad], mynum[sizeof ov_num];
     static __thread int sex, mypage, nbad;
+    static __thread int small;       // 1 the Moustache icon sheet, 2 the Beard one (208 x 104, two cells; runtime/avatar_beard.c paints the row thumbnails)
+    static __thread uint32_t sgen;
+    if (level == 0) {
+        small = 0;
+        if (w == 208 && h == 104) { sgen = avatar_icon_gen(); small = avatar_beard_thumb_sheet(w, h, bpb, bw, dst, rb, rows); }
+    }
+    if (small) {
+        if (level <= 1) avatar_beard_thumb_paint(small, dst, rb, rows, level);
+        return level == 0 ? sgen + 1 : 0;
+    }
     if (level == 0) {
         sheet = -2;
         if ((!n_extra && !avatar_beard_native_possible()) || w != SHEET_W || h != SHEET_H || bpb != 16 || bw != 4) return 0;
@@ -1205,6 +1215,7 @@ uint64_t avatar_hair_cats(uint64_t ui, uint64_t cursor) {
         }
         rt_log("avatar hair: category vector begin %#llx end %#llx cap %#llx", (unsigned long long)b, (unsigned long long)e, (unsigned long long)cap);
     }
+    avatar_beard_cat_items(b, n);   // the Mustache and Beard rows' thumbnails: the cell the picked style is painted on
     if (LD16(e - CAT_BYTES + 0xa) == KIND_MODIFY) return cursor;
     // the template of the Modify item: the row whose picture it should show (modify_icon_kind: Style, later the Mustache or Beard row the player confirmed), else the Roots & Tips
     // Color item (a row with a colour swatch), else the first one; plain data, copied by value like the game's own vector code does. Only a swatch template has its count zeroed.

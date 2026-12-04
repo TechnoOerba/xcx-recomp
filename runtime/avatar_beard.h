@@ -28,6 +28,9 @@ int avatar_beard_iconno(Cpu *c);
 // Called first by the hair row's icon id reader's entry hook (avatar_hair_iconid): x0 = the row's struct; a style item's virtual row answers itself. 1 when it answered.
 int avatar_beard_iconid(Cpu *c);
 // The male icon sheet's upload (runtime/avatar_hair.c): paints the cells of the styles on show (level 0 and 1). Whether a picture file exists (the sheet is tracked then).
+int avatar_beard_thumb_sheet(uint32_t w, uint32_t h, int bpb, int bw, const uint8_t *dst, uint32_t rb, uint32_t rows);   // 1 the Moustache icon sheet, 2 the Beard one, 0 another texture
+void avatar_beard_thumb_paint(int which, uint8_t *dst, uint32_t rb, uint32_t rows, unsigned level);
+void avatar_beard_cat_items(uint64_t items, uint32_t n);   // the category list's Mustache and Beard rows use the second cell of their icon sheets
 void avatar_beard_icon_paint(uint8_t *dst, uint32_t rb, uint32_t rows, unsigned level);
 int avatar_beard_native_possible(void);
 // The creator's words were just loaded from a record (main+0x769ee0): the picked items are put back.

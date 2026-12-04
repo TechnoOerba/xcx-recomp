@@ -2,7 +2,7 @@
 
 How the game's character creator builds its hairstyle list, what stores the choice, and what that means for offering more hairstyles. It is the base for making every hairstyle in the game choosable ([game-data-tables.md](game-data-tables.md) explains how the tables were read).
 
-Status: the tables and the code were read for the 2.0.0 `main`. A test hook exists (uncommitted, for the 2.0.0 `main` only) and was checked in the game on Linux with scripted input and by the owner; see the tests below. Nothing was run on Windows. Items marked "not checked" were not tested.
+Status: work in progress. The tables and the code were read for the 2.0.0 `main`. The hooks (`recomp/avatar_hair.py`, `recomp/avatar_beard.py`, built with `gen.py --avatar-hair-hook`) are for the 2.0.0 `main` only and were checked in the game on Linux with scripted input and by hand; see the tests below. Nothing was run on Windows. Items marked "not checked" were not tested. "Overlays in the creator" lists what the runtime still draws over the game's picture instead of through the game.
 
 ## Overview
 

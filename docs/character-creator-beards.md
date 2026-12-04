@@ -22,7 +22,7 @@ Initial inspection output is build/beard-research/heads.json. WARNING: its hige_
 
 Identify the enabling mesh flags; isolate a donor upper/lower component while retaining its material and stream dependencies. Test on face 0 using a separate binary and profile, then implement per-wearer selection. Do not replace the whole head or globally alter a shared donor. Storage must preserve native saves and retain independent donor selections. NPC heads need a complete survey, including facial hair incorporated into ordinary face geometry.
 
-Use runtime/avatar_beard.c/.h and recomp/avatar_beard.py; leave the concurrent hair work untouched. Every build uses /tmp/xcx-build.lock and Fedora-Tools clang; every harness run uses /tmp/xcx-harness.lock and BIN=xcx.beard, run names prefixed b. Never kill the owner game. No commit or push.
+The code is in runtime/avatar_beard.c/.h and recomp/avatar_beard.py; the hair work is in runtime/avatar_hair.c and recomp/avatar_hair.py.
 
 Further inspection: mesh flags1 bit 0x100 distinguishes the facial-hair draws in fc121003: meshes 9 and 10 use material 9, vertex buffer 5, index buffers 13 and 14, extended component indexes 0 and 1. Ordinary meshes have bit 0x100 clear. heads.json now has extended_meshes filtered by this bit; validate its runtime meaning before merging.
 
@@ -30,7 +30,6 @@ Further inspection: mesh flags1 bit 0x100 distinguishes the facial-hair draws in
 
 New runtime/avatar_beard.c/.h and recomp/avatar_beard.py register an entry hook at 0x962e24 (verified instruction 0xf9400808) via --avatar-hair-hook. XCX_BEARD_COMPONENTS=log logs named hige setters; =show forces their scalar to 1 for experiments. No extended selection feature is enabled by this hook.
 
-Build hairB1 started under flock /tmp/xcx-build.lock, with live exec session 95136. First it waited for the concurrent hair24 build; it then began generation at 22:17:09. Do not restart without checking this process/session and hairB1-status.txt.
 
 Isolated mod root: build/beard-research/mods (use absolute XCX_MOD_DIR). donor/romfs/chr/fc/fc112002.wimdo contains fc121003 with its draw list reduced to the two facial-hair meshes, with the extended-component bit cleared to test unconditional rendering. Its matching donor wismt is served as fc112002.wismt. All other dependencies remain intact. This temporary experiment replaces a hair, not the final feature. Run with BIN=xcx.beard, XCX_HAIR_FIT=0 initially, and a unique b-prefixed run/profile under the harness lock after the build succeeds. Inspect the screenshot before interpreting the result.
 

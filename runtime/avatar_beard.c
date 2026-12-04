@@ -548,12 +548,19 @@ static void fit_capture(FitMesh *m, uint64_t S) {
     m->orig = o;
 }
 
+// One scan at a time across all faces: the scan's buffers (fresh[], scan_lo, scan_len, scan_nr) are shared, and a change of face can ask for a
+// scan while another face's is still walking the heap. fit_locate takes the flag; the scan gives it back after its result is published.
+static volatile int scan_busy;
+static void fit_scan_done(int face, int state) {
+    __atomic_store_n(&fit_state[face], state, __ATOMIC_RELEASE);
+    __atomic_store_n(&scan_busy, 0, __ATOMIC_RELEASE);
+}
 static void fit_scan_fn(void *arg) {
     int face = (int)(intptr_t)arg;
     uint64_t t0 = now_ns();
     int first = -1, total = 0;
     for (int i = 0; i < fmesh_n; i++) if (fmesh[i].face == face) { total++; if (first < 0) first = i; }
-    if (first < 0) { fit_state[face] = 3; return; }
+    if (first < 0) { fit_scan_done(face, 3); return; }
     FitMesh *m0 = &fmesh[first];
     // the first mesh's first vertex is looked for by the 12 bytes an edit never changes (the weight word and the texture coordinates, bytes 12 to 24): its position
     // may have been moved already
@@ -578,15 +585,16 @@ static void fit_scan_fn(void *arg) {
     if (found) for (int i = 0; i < fmesh_n; i++) if (fmesh[i].face == face) finst[i] = fresh[i];
     rt_log("avatar beard fit: face %d: %d stream copies found, %d candidates in %llu MiB, %llu ms", face, found, nh, (unsigned long long)(fit_scanned >> 20), (unsigned long long)((now_ns() - t0) / 1000000));
     if (!found) fit_fail_ns[face] = now_ns();
-    fit_state[face] = found ? 2 : 3;
     fit_dirty = 1;
+    fit_scan_done(face, found ? 2 : 3);
 }
 
 static void fit_locate(int face) {
     fit_read_manifest();
     if (face < 0 || face > 6 || !fmesh_n || fit_state[face]) return;
+    if (__atomic_exchange_n(&scan_busy, 1, __ATOMIC_ACQ_REL)) return;   // another scan runs: this face is looked for on a later tick
     fit_state[face] = 1;
-    if (!plat_thread_spawn(fit_scan_fn, (void *)(intptr_t)face, "beard fit scan", 1 << 20)) fit_state[face] = 3;
+    if (!plat_thread_spawn(fit_scan_fn, (void *)(intptr_t)face, "beard fit scan", 1 << 20)) fit_scan_done(face, 3);
 }
 
 // The values: per face, kind and style: [0] the change of the scale factor (0.1 = x1.1), [1..3] the shifts left/right, up/down, back/forward in metres, [4] the tilt in degrees.

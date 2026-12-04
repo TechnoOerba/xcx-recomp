@@ -255,7 +255,7 @@ What is still an overlay (to be made native, in this order of annoyance):
 |---|---|---|---|
 | Modify window | `modify_draw`, `runtime/ui/menu.cpp` | the window with the part list and sliders over the grid's place (Modify row, `docs/character-creator.md`) | the game's own panel and slider widgets (the Size tab's sliders are the model to look at; not examined yet) |
 | Modify button legend | `legend_draw` | the bottom-left button hints of the Modify window | the game's help line (`View Model`, `Save/Load Avatar Data`); not examined yet |
-| List scroll bar | `listbar_draw` | the scroll bar of the category list when it windows 8 rows in 7 slots (faces 3 to 6) | the list widget's own bar (the 8th row crashed the widget, so the window is virtual: look at its scroll state) |
+| List scroll bar | `listbar_draw` | the scroll bar of the category list when it windows 8 rows in 7 slots (faces 3 to 6), only when the 8-row layout can't be made | replaced by the native 8-row list ("The 8-row category list"); kept as the fallback |
 | Page hint | `corner_draw` (`avatar_hair_hint`) | "Change page" with the button glyph and the page's name | the game's help line as above (an earlier look found no room for an extra entry; to be re-examined) |
 | Number badges without pictures | `beard_labels_draw` | numbers on the Mustache and Beard items when there is no `facial-hair-icons.bin` | paint the number into a native icon cell, as the pictures are |
 | Hair HUD (debug) | `hud_draw` (`XCX_HAIR_HUD=1`) | what the fit did to the hair under the cursor | none needed: a test aid |
@@ -429,18 +429,60 @@ The Modify item is a copy of the item of another row, and the game draws that ro
 
 The Mustache (kind 8) and Beard (kind 9) rows have items of their own, so a copy of one gives the Modify row that row's picture; the row follows the row the window edits (`modify_icon_kind`), and those rows show the picked style's picture natively (docs/character-creator-beards.md, "The rows' thumbnails"). When a fitting for facial hair exists, the intended rule is that the row shows the category the player last entered (confirmed), and the window edits what that row shows. The category's kind is at `item + 0xa` of the item under `ui + 0x708`; entering it is the focus moving into the grid (`grid_focus`). Changing the picture while the tab stays open means rewriting the Modify item in the vector in place, then the game's own row refresh; this has not been tried.
 
-### Showing the Modify row without scrolling (investigated 2026-12-03, not done)
+### The 8-row category list
 
-The category list cannot show an 8th row without editing the game's layout. What was found:
+The category list shows all 8 rows on the faces 3 to 6, drawn by the game. There is nothing to install: when the game
+loads the list's layout, the runtime serves a copy with room for an 8th row, made from the game's own file
+(`runtime/creator_layout.c`). It is made at the first load of each run and written to
+`<profile>/creator-layout/parts04-<hash>.wilay`, named after a SHA-256 of the game's copy (a few KB per game version). It is served only in builds lifted with `--avatar-hair-hook` (the text setter's hook has run) and while the Modify
+row is on (`XCX_HAIR_MODIFY` not `0`). A loose RomFS mod that replaces the same file wins, and a file that is not the
+layout the edit expects is left alone; either way the list keeps its window of 7 of the 8 rows and the scroll bar (above,
+"Faces 3 to 6"), and the log says why (`creator layout:`).
 
-- The list is the layout `/ui/image/10020_avatarmake_parts04.wilay` (21,827 bytes, magic `LAGP`, version 0x2713) in `sts.ard`. Archive members are addressed by `xxh64` of the path **with** the leading slash (`tools/beard_mod.py`, `Archive`; the paths without the slash are not in the table). `XCX_ROMFS_PATHS=1` makes the game log every path it opens (`romfs path: ...`), which is how the file was found: the ui layouts are the `ui/image/*.wilay` files, not separate layout files, and `/param/devxml/UI.bin` is not in the archive.
-- The layout holds the panes `mc_Top`, `rect_Blur`, `rect_Window`, `mc_List01` to `mc_List07` (each with `rect_CommonSquareHold`, `rect_CommonSquareOn`, `rect_CommonCursor`, `rect_Sample`, `rect_TextParts`) and the names `lay01` to `lay05`. The names `lay01` to `lay05` are **animation segments** (frame ranges 5 to 9, 10 to 14, 15 to 19, 20 to 24 and the next) that the widget plays by name (`lay%02d` with the row count minus 2, `main+0x5ad99c`): each moves and shows or hides the panes and sizes the window for 3 to 7 rows. There is no `lay06`, and no `mc_List08`.
-- Each row pane has its own block of animations (`pause`, `wait`, `sel_loop`, `push`, `unsel`, `hold`, `hold_loop`, `unhold`), 0x554 bytes per row, identical word for word from row to row (so a row's block holds no absolute offsets). The file's header is a table of contents of sections with relative offsets (the first words after the magic: 0x70, 0x44f7, 0xac, 0x160); the format is not documented and no tool for it exists in this repository.
-- `10020_avatarmake_parts07.wilay` is a list of the same kind with `mc_List01` to `mc_List10` and only `lay01`, `lay02`.
-- So an 8-row list needs: a new pane subtree `mc_List08` with its animation blocks, new keyframes for the new `lay06` range on every animated pane (window height, row positions and visibility), the layout's tables and offsets rewritten for the longer data, a mod file replacing the layout in the romfs mods, and the widget's row slots raised from 7 to 8 (it has 7 row slots and 7 panes; an 8th item crashes `main+0x5ad610`). Nothing of this was started: it needs a parser and writer for the `LAGP` format first.
-- Second look (the same day): the layout's pane names appear in tree order (`mc_Top`, `rect_Blur`, `rect_Window`, `mc_List07` with its five children, then `mc_List06` to `mc_List01` with none), so `mc_List07` is the full definition and the other rows are instances of it. A table of 0x40 byte records at 0x160 to 0x5c0 holds the animation segments (`lay01` to `lay05` are 5 frame ranges: 5 to 9, 10 to 14, 15 to 19, 20 to 24, 25 to 29) with absolute file offsets (0x498, 0x6e8, ...) into the data after it, and that data is packed animation tracks (quantised keyframes, index tables of bytes, half-precision floats such as `3f7ffc00`), not plain positions. So the positions of the rows and the height of the window for each row count are not stored as numbers one could read off and extend. The open-source `xc3_lib` (`lagp.rs`) reads the `LAGP` container only for the images in it and treats the rest as unknown. Decoding the tracks (from the game's own loader and by changing bytes in a mod file and looking at the result) would be a project of days, not hours.
-- Ways round it that need no layout change, each with a cost: start the scrolled list on the last 7 rows so Modify is visible and Style is the row that scrolls away (nothing lost, one row hidden); or fold two rows into one (every row does something, so this needs a decision about which).
-- Without that, the list keeps its window of 7 of the 8 rows and scrolls (above, "Faces 3 to 6").
+**The layout.** The list is the layout `/ui/image/10020_avatarmake_parts04.wilay` (21,827 bytes, magic `LAGP`, version
+10003) in `sts.ard`. Archive members are addressed by `xxh64` of the path with the leading slash (`tools/beard_mod.py`,
+`Archive`). `XCX_ROMFS_PATHS=1` makes the game log every path it opens. All offsets in the file are relative to the
+start of their section, so the edit appends new data at the end and points the existing offsets at it. The parts it uses
+(the open-source xc3_lib reads the container for its images and names the rest `unkN`):
+
+- Header word at 0x3c: the **symbols** (movie clips): (offset, count) of 28-byte records, here `top`, `mc_Top`,
+  `mc_List07` to `mc_List01`. A record: 0, children, frame labels, display list, rect items, frame info, name; all
+  relative to the section. Children are (flags, track << 16 | 0xffff): `mc_Top` has the window, the blur and the seven
+  rows. `mc_List06` to `mc_List01` are copies of `mc_List07`'s record: instances of one row symbol. The display list
+  holds (flag, slot, slot, instance) per child and the slots that are rows. Frame labels are 44-byte records (id, data
+  offset, name offset from the data, length in seconds); a range label's data has its first and last frame at +12 and +14:
+  `lay01` 0-4, `lay02` 5-9, `lay03` 10-14, `lay04` 15-19, `lay05` 20-25. The section's word 2 points to an instance
+  table (one 8-word record per instance plus a header) and word 3 to a list of instance numbers.
+- Header word at 0x18: the **tracks**, one per child of a symbol's timeline: (offset, count) of 0x40-byte records. A
+  track: key count, key frames (u32), position values (two floats each), a second channel (scale pairs or colours), one
+  index byte per key into each channel, the channel count, a kind, the last key frame and the end frame. A value is
+  stored once and the keys pick it by index.
+- The window (`rect_Window`) has a key at frames 0, 5, 10, 15 and 20 with a y scale of 0.700, 0.895, 1.090, 1.285 and
+  1.480: one step of 0.195 per row; the blur steps 0.119. Rows 4 to 7 have two keys, hidden (colour 0x00ffffff) from
+  frame 0 and shown from frame 5, 10, 15 or 20; rows 1 to 3 one key. The rows are 0.1386 apart.
+
+The edit adds a track and an instance `mc_List08` (a copy of `mc_List06`'s record) under row 7, keys at frame 25 (8 rows:
+the window and blur one step taller, `mc_List08` shown) and 30 (the same window, `mc_List08` in row 1's place and the
+seven rows one row down), and the labels `lay06` (25-29) and `lay07` (30-35); `lay05` ends at 24. The other labels show
+what they showed, so the other tabs, which use the same layout, are unchanged (checked on the Skin tab and on the Hair tab
+of an unmodified build).
+
+**The widget** keeps 7 rows: its pane buttons are a fixed array of 7 (56 bytes each) at `+0x1c0` with the count right
+after it at `+0x348`, its row data 7 x 0x90 bytes from `+0x4d0` (each row's pointer at `+0x88`), and it lies inside the
+creator's UI object (`ui + 0x2058`, pointed to by `ui + 0x2918`). Its init (`main+0x5ad0a0`) binds `mc_List01` to `07`;
+`main+0x5ad2d0` builds the row data from each pane's part; the layout call (`main+0x5ad99c`) plays `lay%02d` with
+clamp(n, 3, 7) - 2; the row drawer (`main+0x5ad610`, widget, row, cursor row) draws item n into pane `mc_List{n+1}` with
+row data n. So the game keeps its 7 interactive rows and the window of 7 of the 8 items (`avatar_hair_cats`), and
+`avatar_hair_listlay` (after the layout call returns to the hair tab's builder, `main+0x76dd5c`):
+
+- plays `lay06` while the window is on rows 1 to 7 and `lay07` while it is on rows 2 to 8, so the seven bound panes sit
+  where their items belong and `mc_List08` takes the row the window leaves out;
+- draws that row into `mc_List08` with the game's own row drawer, called for row 7 with an item vector that has the item
+  at position 7 and, in place of row data 7 (`widget + 0x948`, which lies outside the widget), row data built on
+  `mc_List08` the way `main+0x5ad2d0` builds the others. Both are put back right after the call.
+
+The row data is destroyed with the widget (entry hook on its destructor, `main+0x5ad3f0`, `avatar_hair_listfree`). When
+the layout has no `mc_List08`, the row data is not built and nothing changes.
 
 ### Fixes of 2026-11-25
 

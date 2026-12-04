@@ -18,7 +18,13 @@ int avatar_hair_dialog(void);
 void avatar_hair_snd(Cpu *c);   // the category list's scroll bar while it shows 7 of 8 rows
 const char *avatar_hair_shot_tag(void);   // test: name of a wanted overlay shot, once
 uint64_t avatar_hair_cats(uint64_t ui, uint64_t cursor);   // after the hair tab's category list is built: adds the Modify row, returns the cursor for the list widget
+void avatar_hair_listlay(Cpu *c, uint64_t ui);   // after the list widget's layout call: the 8-row layouts and the 8th pane (runtime/creator_layout.c)
+void avatar_hair_listfree(Cpu *c);              // entry of the list widget's destructor
+int avatar_hair_row8(void);   // 1 while the category list shows all 8 rows (no scroll bar)
 int avatar_hair_text(Cpu *c);
+// 1 once the creator hooks have run (the text setter's, from the title screen on) and the Modify row is on: the category
+// list's layout is then served with its 8th row (runtime/creator_layout.c).
+int avatar_hair_layout_wanted(void);
 void avatar_hair_ibind(Cpu *c, uint64_t self, uint64_t elem);
 void avatar_hair_pose(Cpu *c, uint64_t sp, uint64_t slot, uint64_t wrap, uint64_t arg);
 

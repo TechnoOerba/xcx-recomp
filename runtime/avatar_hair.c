@@ -1197,6 +1197,8 @@ static uint32_t modify_icon_kind(void) {
     return icon_kind ? icon_kind : 6;
 }
 
+static uint8_t virt_spare[CAT_BYTES];   // the item of the row the 7-row window leaves out
+
 uint64_t avatar_hair_cats(uint64_t ui, uint64_t cursor) {
     cur_ui = ui;
     virt_active = 0;
@@ -1244,17 +1246,136 @@ uint64_t avatar_hair_cats(uint64_t ui, uint64_t cursor) {
     virt_rebuild = 0;
     if (cur > 6) cur = 0;
     for (uint32_t i = 0; i < 7; i++) for (uint32_t k = 0; k < CAT_BYTES; k++) ST8(b + (uint64_t)i * CAT_BYTES + k, all[off + i][k]);
+    memcpy(virt_spare, all[off ? 0 : 7], CAT_BYTES);   // the row outside the window: the 8th pane shows it (avatar_hair_listlay)
     virt_off = off; virt_active = 1;
     ST32(ui + 0x708, cur);
     rt_log("avatar hair: the category list has 8 rows, showing rows %d to %d, cursor on row %u", off + 1, off + 7, cur);
     return cur;
 }
 
+// The 8-row list. The widget holds 7 rows: its pane buttons are a fixed array of 7 at +0x1c0 (the count follows at +0x348)
+// and its row data 7 x 0x90 from +0x4d0, and it sits inside the UI object (ui + 0x2058 to + 0x2918). So the game keeps
+// its 7 interactive rows (the window of avatar_hair_cats), and the layout the game loads for the list comes with a pane
+// mc_List08 and two 8-row layouts: lay06 (rows 1 to 7 in place, mc_List08 below them) and lay07 (mc_List08 on top, rows
+// 1 to 7 one row down), added by runtime/creator_layout.c as the game reads the file. After the widget's own layout call (main+0x5ad99c, which plays lay05 for 7 rows) this plays
+// lay06 or lay07 by the window, and the game's row drawer (main+0x5ad610) draws the item the window leaves out into
+// mc_List08: for that call it is given an item vector with that item at position 7 and, in place of row data 7, row
+// data of our own built on mc_List08 the way the widget's init builds its rows (main+0x5ad2d0). When the file is the
+// game's own (the copy could not be made, or a mod replaces the layout) nothing changes: there is no mc_List08, and the
+// list keeps its scroll bar.
+#define F_PANE_FIND   0x700055f050ull   // (handle, name; x8 = out handle): a pane or part by name
+#define F_PANE_CHILD  0x700055f1bcull   // (handle, name): a child node
+#define F_HANDLE_MAKE 0x700055ee9cull   // (out handle, node, 0, 0)
+#define F_HANDLE_DROP 0x700055f03cull   // (handle)
+#define F_PLAY_LABEL  0x700055f8d4ull   // (layout handle, name): play a frame label
+#define F_ROW_INIT    0x70005a82d0ull   // (row data, part handle)
+#define F_ROW_DRAW    0x70005ad610ull   // (widget, row, cursor row)
+#define S_ROW_CHILD   0x70017e70e1ull   // the names main+0x5ad2d0 looks the row's parts up by
+#define S_ROW_PART    0x70017d5f62ull
+static uint64_t row8_mem;      // guest scratch: names, handles, the item vector and the row data
+static uint64_t row8_widget;   // the widget the row data was built for (0: none)
+static int row8_on = -1;       // the layout has lay06 (decided at the first try)
+
+static void row8_name(uint64_t at, const char *s) {   // a fixed string as main+0x5ad99c builds them: characters, then the length at +0x80
+    size_t n = strlen(s);
+    for (size_t i = 0; i <= n; i++) ST8(at + i, (uint8_t)s[i]);
+    ST32(at + 0x80, (uint32_t)n);
+}
+
+static void row8_free(Cpu *c) {
+    if (!row8_widget) return;
+    uint64_t rd = row8_mem + 0x400;
+    if (LD64(rd + 0x88)) rt_call(c, LD64(LD64(rd)), 1, rd);   // the row data's destructor, as the widget's own (main+0x5ad3f0) calls it
+    ST64(rd + 0x88, 0);
+    row8_widget = 0;
+}
+
+static int row8_build(Cpu *c, uint64_t w) {
+    uint64_t name = row8_mem, h1 = row8_mem + 0x100, h2 = row8_mem + 0x110, h3 = row8_mem + 0x120, rd = row8_mem + 0x400;
+    for (int i = 0; i < 0x30; i += 8) ST64(h1 + i, 0);
+    row8_name(name, "mc_List08");
+    c->x[8] = h1;
+    rt_call(c, F_PANE_FIND, 2, w + 0x4c0, name);
+    uint64_t node = rt_call(c, F_PANE_CHILD, 2, h1, S_ROW_CHILD);
+    rt_call(c, F_HANDLE_MAKE, 4, h2, node, 0, 0);
+    int ok = 0;
+    if (LD64(h2)) {   // a handle is {node, id}: no node, no part
+        c->x[8] = h3;
+        rt_call(c, F_PANE_FIND, 2, h2, S_ROW_PART);
+        if (LD64(h3)) {
+            for (int i = 0; i < 0x90; i += 8) ST64(rd + i, 0);
+            rt_call(c, F_ROW_INIT, 2, rd, h3);
+            ST64(rd + 0x88, rd);
+            ok = 1;
+        }
+        rt_call(c, F_HANDLE_DROP, 1, h3);
+    }
+    rt_call(c, F_HANDLE_DROP, 1, h2);
+    rt_call(c, F_HANDLE_DROP, 1, h1);
+    rt_log("avatar hair: row data for mc_List08 %s", ok ? "built" : "not built (the layout has no 8th row: see the creator layout line)");
+    return ok;
+}
+
+// After main+0x5ad99c returns to the hair tab's builder (ui in x27).
+void avatar_hair_listlay(Cpu *c, uint64_t ui) {
+    if (!virt_active || row8_on == 0) return;
+    uint64_t w = LD64(ui + 0x2918);
+    if (!w) return;
+    if (!row8_mem) {
+        void *g = mem_kernel_alloc(0x800, 16);
+        if (!g) { row8_on = 0; return; }
+        memset(g, 0, 0x800);
+        row8_mem = (uint64_t)(uintptr_t)g;
+    }
+    uint64_t saved[31], lr = c->x[30];
+    memcpy(saved, c->x, sizeof saved);
+    if (row8_widget && row8_widget != w) row8_free(c);
+    if (!row8_widget) {
+        if (row8_build(c, w)) row8_widget = w;
+        else row8_on = 0;
+    }
+    if (row8_widget) {
+        // the label: lay06 with the window on rows 1 to 7, lay07 with it on rows 2 to 8
+        row8_name(row8_mem + 0x200, virt_off ? "lay07" : "lay06");
+        rt_call(c, F_PLAY_LABEL, 2, w + 0x4c0, row8_mem + 0x200);
+        if (row8_on < 0) { row8_on = 1; rt_log("avatar hair: the category list shows 8 rows"); }
+        // the spare row: the drawer reads item 7 from the vector and row data 7's pointer at widget + 0x948
+        uint64_t items = row8_mem + 0x500;
+        uint64_t b = LD64(w + 0x498);
+        for (uint32_t i = 0; i < 7 * CAT_BYTES; i += 4) ST32(items + i, LD32(b + i));
+        for (uint32_t k = 0; k < CAT_BYTES; k++) ST8(items + 7 * CAT_BYTES + k, virt_spare[k]);
+        uint64_t keep_b = b, keep_slot = LD64(w + 0x948);
+        ST64(w + 0x498, items);
+        ST64(w + 0x948, row8_mem + 0x400);
+        rt_call(c, F_ROW_DRAW, 3, w, 7, 0xff);
+        ST64(w + 0x948, keep_slot);
+        ST64(w + 0x498, keep_b);
+    }
+    memcpy(c->x, saved, sizeof saved);
+    c->x[30] = lr;
+}
+
+// Entry of the widget's destructor (main+0x5ad3f0, widget in x0): our row data goes with it.
+void avatar_hair_listfree(Cpu *c) {
+    if (!row8_widget || c->x[0] != row8_widget) return;
+    uint64_t saved[31], lr = c->x[30];
+    memcpy(saved, c->x, sizeof saved);
+    row8_free(c);
+    memcpy(c->x, saved, sizeof saved);
+    c->x[30] = lr;
+}
+
+int avatar_hair_row8(void) { return row8_on == 1 && virt_active; }   // the overlay scroll bar is not needed
+
 // Entry of the text setter that takes a text table and a message id (x0 the text pane, x1 the descriptor with the id in its low 16 bits at +8). The category
 // list's widget calls it for every row's label (return address main+0x5ad6a0); for the Modify item, which carries MODIFY_MESSAGE, our own text is
 // set through the game's raw-text setter (main+0x91720c), so the font, size and colour are the game's. XCX_HAIR_TRACE logs the calls.
 #define F_SET_RAW_TEXT 0x700091720cull
+static volatile int hooks_seen;   // the text setter's hook ran: this build was lifted with the creator hooks
+int avatar_hair_layout_wanted(void) { return hooks_seen && modify_on(); }
+
 int avatar_hair_text(Cpu *c) {
+    if (!hooks_seen) hooks_seen = 1;
     if (!cur_ui || !hair_tab_active()) return 0;
     static int shown;
     if (cfg_get("XCX_HAIR_TRACE") && shown < 40) {
@@ -2042,6 +2163,7 @@ int avatar_hair_modify_open(void) { return mod_open; }
 // The category list's scroll bar (runtime/ui/menu.cpp draws it like the grid's): shown while the list is windowed. *pos and *len are fractions of the track.
 int avatar_hair_listbar(float *pos, float *len) {
     if (!driver_on || !modify_on() || !cur_ui || !virt_active || !hair_tab_active() || cur_face > 13) return 0;
+    if (avatar_hair_row8()) return 0;   // all 8 rows are shown: no scroll bar
     *pos = (float)virt_off / 8.0f;
     *len = 7.0f / 8.0f;
     return 1;

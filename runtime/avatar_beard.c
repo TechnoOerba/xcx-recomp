@@ -446,7 +446,13 @@ static void fit_read_manifest(void) {
         if (sscanf(line, "mesh %15s %7s %u %u %u %u %159s %159s %n", head, tag, &voff, &stride, &first, &last, sf, sl, &at) < 8 || !at) continue;
         int face = -1;
         for (int i = 0; i < 7; i++) if (!strcmp(head, head_names[i])) face = i;
-        if ((tag[0] != 'U' && tag[0] != 'D') || face < 0 || stride > 48) continue;
+        // fit_write rewrites the position (+0), normal (+28) and tangent (+32) of each listed vertex, so a vertex is at least
+        // 36 bytes, and every listed vertex lies in first..last, the run fit_mesh_here checks is readable. The file comes
+        // with a mod, so a line that breaks either rule is skipped and logged rather than trusted.
+        if ((tag[0] != 'U' && tag[0] != 'D') || face < 0 || stride < 36 || stride > 48 || first > last || last > 65535) {
+            rt_log("avatar beard fit: skipped a mesh line (bad head, tag, stride %u or range %u-%u)", stride, first, last);
+            continue;
+        }
         FitMesh *m = &fmesh[fmesh_n];
         m->face = face; m->upper = tag[0] == 'U'; m->n = atoi(tag + 1);
         m->voff = voff; m->stride = stride; m->first = first; m->last = last;
@@ -457,10 +463,15 @@ static void fit_read_manifest(void) {
             char *e; unsigned long a = strtoul(p, &e, 10), b = a;
             if (e == p) break;
             if (*e == '-') b = strtoul(e + 1, &e, 10);
-            for (unsigned long k = a; k <= b && k < 65536; k++) { if (n == cap) { cap *= 2; idx = realloc(idx, cap * sizeof *idx); if (!idx) break; } idx[n++] = (uint32_t)k; }
+            if (a < first || b > last || a > b) { n = 0; break; }   // outside the checked run: drop the line
+            for (unsigned long k = a; k <= b; k++) {
+                if (n == cap) { uint32_t *g = realloc(idx, 2 * cap * sizeof *idx); if (!g) { n = 0; break; } idx = g; cap *= 2; }
+                idx[n++] = (uint32_t)k;
+            }
+            if (!n) break;
             p = *e == ',' ? e + 1 : e;
         }
-        if (!idx || !n) { free(idx); continue; }
+        if (!idx || !n) { free(idx); rt_log("avatar beard fit: skipped a mesh line (vertex list empty or outside %u-%u)", first, last); continue; }
         m->idx = idx; m->nidx = n;
         fmesh_n++;
     }

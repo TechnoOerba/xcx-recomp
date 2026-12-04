@@ -3655,11 +3655,11 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
             const char *dir = cfg_get("XCX_MENU_TEST_DIR");
             snprintf(tpath, sizeof tpath, "%s/%s.png", dir ? dir : ".", tag);
             *shot = tpath;
-        } else if (cfg_get("XCX_HAIR_HINT_SHOT") && hint_wanted()) {   // test hook: a few frames with the page hint on them go to XCX_MENU_TEST_DIR
+        } else if (test_key("XCX_HAIR_HINT_SHOT") && hint_wanted()) {   // test hook: a few frames with the page hint on them go to XCX_MENU_TEST_DIR
             static int n;
             static uint64_t last;
             static char hpath[512];
-            if (n < std::max(3, atoi(cfg_get("XCX_HAIR_HINT_SHOT"))) && frame > last + 240) {
+            if (n < std::max(3, atoi(test_key("XCX_HAIR_HINT_SHOT"))) && frame > last + 240) {
                 const char *dir = cfg_get("XCX_MENU_TEST_DIR");
                 snprintf(hpath, sizeof hpath, "%s/hint-shot-%llu.png", dir ? dir : ".", (unsigned long long)frame);
                 *shot = hpath;

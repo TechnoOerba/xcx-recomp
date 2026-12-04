@@ -10,6 +10,7 @@
 //   - writes the picked styles to a sidecar file (<profile>/facial-hair.txt) keyed by a hash of the avatar's record, so the style
 //     comes back when the avatar is loaded again.
 #include "avatar_beard.h"
+#include "test_hooks.h"
 #include "avatar_hair.h"
 #include "romfs_mods.h"
 #include "host.h"
@@ -44,7 +45,7 @@ static unsigned cfg_at;       // last probe, in UI updates
 // XCX_BEARD_PERF=1: the time the hooks take (calls and microseconds per hook), logged every 10 seconds; nothing is measured without it.
 enum { PF_COMPONENT, PF_CTL, PF_TICK, PF_COUNT };
 static uint64_t pf_ns[PF_COUNT], pf_calls[PF_COUNT], pf_last;
-static int bperf_on(void) { static int v = -1; if (v < 0) v = cfg_get("XCX_BEARD_PERF") != NULL; return v; }
+static int bperf_on(void) { static int v = -1; if (v < 0) v = test_key("XCX_BEARD_PERF") != NULL; return v; }
 static uint64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
 static uint64_t bperf_begin(void) { return bperf_on() ? now_ns() : 0; }
 static void bperf_end(int which, uint64_t t0) {
@@ -60,7 +61,7 @@ static void bperf_end(int which, uint64_t t0) {
     }
 }
 
-static int verbose(void) { static int v = -1; if (v < 0) v = cfg_get("XCX_BEARD_TRACE") != NULL; return v; }
+static int verbose(void) { static int v = -1; if (v < 0) v = test_key("XCX_BEARD_TRACE") != NULL; return v; }
 
 // The style counts: the manifest tools/beard_mod.py writes beside the mod's RomFS folder, or XCX_BEARD_STYLES=<upper>,<lower>.
 static void cfg_probe(void) {
@@ -367,7 +368,7 @@ static void component_body(Cpu *c) {
     int styled;
     int want = wanted(text, &styled);
     static int nofix = -1, dump = -1;
-    if (nofix < 0) { nofix = cfg_get("XCX_BEARD_NOFIX") != NULL; dump = cfg_get("XCX_BEARD_DUMP") != NULL; }
+    if (nofix < 0) { nofix = test_key("XCX_BEARD_NOFIX") != NULL; dump = test_key("XCX_BEARD_DUMP") != NULL; }
     uint64_t def = LD64(F);
     uint32_t count = def ? LD32(def + 0x74) : 0;
     static unsigned dumped;
@@ -738,7 +739,7 @@ static void fit_tick(void) {
     }
     if (f >= 0 && fit_state[f] == 3 && now_ns() - fit_fail_ns[f] > 3000000000ull) fit_state[f] = 0;   // the head may not have been loaded yet: look again
     {   // XCX_BEARD_FITTEST="scale change,x,y,z,tilt" (metres, degrees): every style that is shown gets these values (a test aid, not kept)
-        const char *e = cfg_get("XCX_BEARD_FITTEST");
+        const char *e = test_key("XCX_BEARD_FITTEST");
         static uint32_t done[2]; static int done_face = -1;
         double t[5];
         if (e && f >= 0 && sscanf(e, "%lf,%lf,%lf,%lf,%lf", &t[0], &t[1], &t[2], &t[3], &t[4]) == 5) {
@@ -1176,7 +1177,7 @@ static char shot_name[96];
 static unsigned shot_due;
 static int shot_pending, shot_seq;
 static void shot_request(void) {
-    const char *base = cfg_get("XCX_BEARD_SHOT");
+    const char *base = test_key("XCX_BEARD_SHOT");
     if (!base || !*base) return;
     snprintf(shot_name, sizeof shot_name, "%s_%02d_m%u_b%u", base, shot_seq++, shown[0], shown[1]);
     shot_due = (unsigned)frame_step_ticks() + 150;

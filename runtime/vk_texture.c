@@ -33,6 +33,7 @@
 #include "platform/platform.h"
 #include "sha256.h"
 #include "avatar_hair.h"
+#include "test_hooks.h"
 
 // XCX_ICON_DUMP=<dir>: writes the hair icon sheets (1664 x 416; every BC7 texture up to 2048 x 2048 with XCX_ICON_DUMP_ALL=1) as a raw .bc7 file named <width>x<height>-<hash>, once each,
 // so the icon sheets the creator draws can be found and looked at (tools: a DDS header with the DXGI BC7 format makes them readable by common viewers).
@@ -42,7 +43,7 @@ static void icon_dump(uint32_t w, uint32_t h, int bpb, int bw, unsigned level, c
     static uint64_t seen[256];
     static int n_seen;
     if (!init) { init = 1; dir = getenv("XCX_ICON_DUMP"); }
-    if (!dir || level || bpb != 16 || bw != 4 || w > 2048 || h > 2048 || (cfg_get("XCX_ICON_DUMP_ALL") == NULL && (w != 1664 || h != 416))) return;
+    if (!dir || level || bpb != 16 || bw != 4 || w > 2048 || h > 2048 || (test_key("XCX_ICON_DUMP_ALL") == NULL && (w != 1664 || h != 416))) return;
     uint64_t hash = 1469598103934665603ull;
     for (size_t i = 0, len = (size_t)rb * rows; i < len; i++) hash = (hash ^ dst[i]) * 1099511628211ull;
     for (int i = 0; i < n_seen; i++) if (seen[i] == hash) return;

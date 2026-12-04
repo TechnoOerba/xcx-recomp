@@ -4,6 +4,7 @@
 // face the base face (0 to 13) whose list gets it. The game builds the list in row order, so an extra sits among the
 // face's own rows by its row number; the story characters' rows are then moved to the end (sort_list).
 #include "avatar_hair.h"
+#include "test_hooks.h"
 #include "avatar_beard.h"
 #include "romfs_mods.h"
 #include <stdint.h>
@@ -221,12 +222,12 @@ static void parse(void) {
     parsed = 1;
     const char *s = cfg_get("XCX_HAIR_EXTRA");
     custom = s != NULL;
-    if (cfg_get("XCX_HAIR_SCALE")) { tune_s = atof(cfg_get("XCX_HAIR_SCALE")); tune_ovr = 1; }
-    if (cfg_get("XCX_HAIR_LIFT")) { tune_dy = atof(cfg_get("XCX_HAIR_LIFT")); tune_ovr = 1; }
-    if (cfg_get("XCX_HAIR_FORWARD")) { tune_dz = atof(cfg_get("XCX_HAIR_FORWARD")); tune_ovr = 1; }
-    if (cfg_get("XCX_HAIR_FORCE")) force_cross = 1;
-    if (cfg_get("XCX_HAIR_MODTEST")) {   // XCX_HAIR_MODTEST="group,value,value,value,value,value;...": Modify values at the start (scale change, x, y, z in metres, tilt in degrees); XCX_HAIR_MODOPEN=1 opens the panel
-        const char *q = cfg_get("XCX_HAIR_MODTEST");
+    if (test_key("XCX_HAIR_SCALE")) { tune_s = atof(test_key("XCX_HAIR_SCALE")); tune_ovr = 1; }
+    if (test_key("XCX_HAIR_LIFT")) { tune_dy = atof(test_key("XCX_HAIR_LIFT")); tune_ovr = 1; }
+    if (test_key("XCX_HAIR_FORWARD")) { tune_dz = atof(test_key("XCX_HAIR_FORWARD")); tune_ovr = 1; }
+    if (test_key("XCX_HAIR_FORCE")) force_cross = 1;
+    if (test_key("XCX_HAIR_MODTEST")) {   // XCX_HAIR_MODTEST="group,value,value,value,value,value;...": Modify values at the start (scale change, x, y, z in metres, tilt in degrees); XCX_HAIR_MODOPEN=1 opens the panel
+        const char *q = test_key("XCX_HAIR_MODTEST");
         while (q && *q) {
             char *e; int g = (int)strtol(q, &e, 10);
             double v[5] = {0, 0, 0, 0, 0};
@@ -236,9 +237,9 @@ static void parse(void) {
         }
         modify_any_update();
     }
-    if (cfg_get("XCX_HAIR_MODOPEN")) mod_force = 1;
-    if (cfg_get("XCX_HAIR_SIDE")) { if (sscanf(cfg_get("XCX_HAIR_SIDE"), "%lf,%lf,%lf", &tune_sd[0], &tune_sd[1], &tune_sd[2]) == 3) tune_sdset = 1, tune_ovr = 1; }
-    if (cfg_get("XCX_HAIR_CAP")) { if (sscanf(cfg_get("XCX_HAIR_CAP"), "%lf,%lf,%lf", &tune_c[0], &tune_c[1], &tune_c[2]) == 3) tune_cset = 1, tune_ovr = 1; }
+    if (test_key("XCX_HAIR_MODOPEN")) mod_force = 1;
+    if (test_key("XCX_HAIR_SIDE")) { if (sscanf(test_key("XCX_HAIR_SIDE"), "%lf,%lf,%lf", &tune_sd[0], &tune_sd[1], &tune_sd[2]) == 3) tune_sdset = 1, tune_ovr = 1; }
+    if (test_key("XCX_HAIR_CAP")) { if (sscanf(test_key("XCX_HAIR_CAP"), "%lf,%lf,%lf", &tune_c[0], &tune_c[1], &tune_c[2]) == 3) tune_cset = 1, tune_ovr = 1; }
     const char *pg = cfg_get("XCX_HAIR_PAGE");
     page = pg && *pg >= '0' && *pg <= '2' ? *pg - '0' : 0;
     if (!s) {
@@ -429,7 +430,7 @@ static uint64_t cur_grid;   // the creator's grid widget (UI + 0x3f38), noted wh
 static uint64_t cur_ui;   // the creator's UI object (defined again below)
 void avatar_hair_setcursor(Cpu *c) {
     static int logged_calls;
-    if (cur_grid && c->x[0] == cur_grid && (cfg_get("XCX_HAIR_WATCH") || logged_calls++ < 60))
+    if (cur_grid && c->x[0] == cur_grid && (test_key("XCX_HAIR_WATCH") || logged_calls++ < 60))
         rt_log("avatar hair: set cursor item %u flag %u (the UI's position word %u)", (unsigned)c->x[1], (unsigned)c->x[2], cur_ui ? LD32(cur_ui + 0x70c) : 0u);
     if (cur_grid && c->x[0] == cur_grid && (uint32_t)c->x[2] == 0) c->x[2] = 1;
 }
@@ -960,7 +961,7 @@ int avatar_hair_tick(Cpu *c) {
     if (back) focus_req = 0; else refresh_req = 0;
     if (!hair_tab_active()) return 0;
     static int env_done;
-    if (!env_done) { env_done = 1; if (cfg_get("XCX_HAIR_STATE")) refresh_state = (uint32_t)strtoul(cfg_get("XCX_HAIR_STATE"), NULL, 0); }
+    if (!env_done) { env_done = 1; if (test_key("XCX_HAIR_STATE")) refresh_state = (uint32_t)strtoul(test_key("XCX_HAIR_STATE"), NULL, 0); }
     Cpu keep = *c;
     uint32_t st_now = back ? 0xdu : refresh_state;
     if (st_now != 0xffffffffu) ST32(cur_ui + 0x68, st_now);
@@ -976,7 +977,7 @@ int avatar_hair_tick(Cpu *c) {
 
 static int refresh_in_place(void) {   // from the helper thread: 1 once the game has done it
     static int bounce = -1;
-    if (bounce < 0) bounce = cfg_get("XCX_HAIR_BOUNCE") != NULL;
+    if (bounce < 0) bounce = test_key("XCX_HAIR_BOUNCE") != NULL;
     if (bounce) { page_bounce(); return 1; }
     int runs = refresh_runs;
     refresh_req = 1;
@@ -997,10 +998,10 @@ static void regrid(void) {
 }
 
 static void review_run(void) {
-    const char *name = cfg_get("XCX_HAIR_REVIEW");
+    const char *name = test_key("XCX_HAIR_REVIEW");
     double tune[16][9];   // XCX_HAIR_TUNE="scale,lift,forward;scale,lift,forward;...": each hairstyle is photographed once per set
     int ntune = 0;
-    for (const char *s = cfg_get("XCX_HAIR_TUNE"); s && *s && ntune < 16;) {
+    for (const char *s = test_key("XCX_HAIR_TUNE"); s && *s && ntune < 16;) {
         char *e;
         tune[ntune][0] = strtod(s, &e); if (*e == ',') s = e + 1; else break;
         tune[ntune][1] = strtod(s, &e); if (*e == ',') s = e + 1; else break;
@@ -1023,7 +1024,7 @@ static void review_run(void) {
     }
     static double msets[16][MG_N][MP_N];   // XCX_HAIR_MODSETS="g,scale,x,y,z,tilt+g,...;...": candidate start values (g the part: 0 whole hair, 1 scalp cap, 2 front, 3 sides, 4 tails, 5 other strands; scale change, metres, degrees); each hairstyle is photographed once per set
     int nmod = 0;
-    for (const char *s = cfg_get("XCX_HAIR_MODSETS"); s && *s && nmod < 16;) {
+    for (const char *s = test_key("XCX_HAIR_MODSETS"); s && *s && nmod < 16;) {
         char *e = (char *)s;
         memset(msets[nmod], 0, sizeof msets[nmod]);
         for (;;) {
@@ -1037,13 +1038,13 @@ static void review_run(void) {
         if (*e == ';') s = e + 1; else break;
     }
     uint32_t only[128]; int nonly = 0;   // XCX_HAIR_ROWS="98,101,...": only these rows are visited
-    for (const char *s = cfg_get("XCX_HAIR_ROWS"); s && *s && nonly < 128;) { char *e; only[nonly++] = (uint32_t)strtoul(s, &e, 10); if (*e == ',') s = e + 1; else break; }
-    int pages = cfg_get("XCX_HAIR_REVIEW_PAGES") ? atoi(cfg_get("XCX_HAIR_REVIEW_PAGES")) : 1, first = page;
+    for (const char *s = test_key("XCX_HAIR_ROWS"); s && *s && nonly < 128;) { char *e; only[nonly++] = (uint32_t)strtoul(s, &e, 10); if (*e == ',') s = e + 1; else break; }
+    int pages = test_key("XCX_HAIR_REVIEW_PAGES") ? atoi(test_key("XCX_HAIR_REVIEW_PAGES")) : 1, first = page;
     for (int t = 0; t < 600 && !(hair_tab_active() && grid_focus() && grid_n); t++) plat_sleep_ms(250);
     if (!(hair_tab_active() && grid_focus() && grid_n)) { rt_log("avatar hair review: the style grid never got the focus (tab word %x, focus word %x)", cur_ui ? LD16(cur_ui + 0x5fc) : 0, cur_ui ? LD32(cur_ui + 0x758) : 0); return; }
     plat_sleep_ms(5000);
-    if (cfg_get("XCX_HAIR_REVIEW_DEFAULT")) {   // XCX_HAIR_REVIEW_DEFAULT=<n>: the hairstyle the preset came with, untouched, photographed from n directions (the right stick turns the model between shots)
-        int views = atoi(cfg_get("XCX_HAIR_REVIEW_DEFAULT"));
+    if (test_key("XCX_HAIR_REVIEW_DEFAULT")) {   // XCX_HAIR_REVIEW_DEFAULT=<n>: the hairstyle the preset came with, untouched, photographed from n directions (the right stick turns the model between shots)
+        int views = atoi(test_key("XCX_HAIR_REVIEW_DEFAULT"));
         for (int view = 0; view < views; view++) {
             if (view) { input_inject_rstick(32767, 0, 30); plat_sleep_ms(1800); }
             char shot[160];
@@ -1052,7 +1053,7 @@ static void review_run(void) {
             for (int t = 0; t < 40 && boot_shot_pending(); t++) plat_sleep_ms(100);
         }
         rt_log("avatar hair review: default hairstyle done");
-        if (cfg_get("XCX_HAIR_REVIEW_STAY")) return;
+        if (test_key("XCX_HAIR_REVIEW_STAY")) return;
         plat_sleep_ms(1500);
         _exit(0);
     }
@@ -1066,10 +1067,10 @@ static void review_run(void) {
             plat_sleep_ms(3000);
         }
         uint32_t n = grid_n;
-        if (cfg_get("XCX_HAIR_REVIEW_MAX") && n > (uint32_t)atoi(cfg_get("XCX_HAIR_REVIEW_MAX"))) n = (uint32_t)atoi(cfg_get("XCX_HAIR_REVIEW_MAX"));   // only the first items of each page
-        if (pg == 0 && cfg_get("XCX_HAIR_REVIEW_SKIPFIRST")) n = 0;   // the first page is only the way to the next one
+        if (test_key("XCX_HAIR_REVIEW_MAX") && n > (uint32_t)atoi(test_key("XCX_HAIR_REVIEW_MAX"))) n = (uint32_t)atoi(test_key("XCX_HAIR_REVIEW_MAX"));   // only the first items of each page
+        if (pg == 0 && test_key("XCX_HAIR_REVIEW_SKIPFIRST")) n = 0;   // the first page is only the way to the next one
         rt_log("avatar hair review: page %d, %u items", page, n);
-        for (uint32_t k = cfg_get("XCX_HAIR_REVIEW_FROM") ? (uint32_t)atoi(cfg_get("XCX_HAIR_REVIEW_FROM")) : 0; k < n; k++) {
+        for (uint32_t k = test_key("XCX_HAIR_REVIEW_FROM") ? (uint32_t)atoi(test_key("XCX_HAIR_REVIEW_FROM")) : 0; k < n; k++) {
             if (nonly) { int in = 0; for (int q = 0; q < nonly; q++) in |= only[q] == grid_order[k]; if (!in) continue; }
             // move the cursor to item k, one press at a time, waiting for each to show (a press that is not waited for lands twice)
             for (int step = 0; step < 300 && LD32(cur_grid + 0xc) != k; step++) {
@@ -1081,12 +1082,12 @@ static void review_run(void) {
             uint32_t idx = LD32(cur_grid + 0xc), row = idx < n ? grid_order[idx] : 0;
             mod_seen = 0; mod_switch(row * 2u + (cur_face >= 7 ? 1u : 0u)); ib_gen++;   // the hairstyle's start values (avatar_hair_fits.inc), as the creator loads them
             plat_sleep_ms(3500);   // the hairstyle loads and settles
-            if (cfg_get("XCX_HAIR_TURN"))   // XCX_HAIR_TURN=<n>: the model is turned n times by the right stick before the shots (a side or back view for the tuning sets)
-                for (int a = 0; a < atoi(cfg_get("XCX_HAIR_TURN")); a++) { input_inject_rstick(32767, 0, 30); plat_sleep_ms(1500); }
+            if (test_key("XCX_HAIR_TURN"))   // XCX_HAIR_TURN=<n>: the model is turned n times by the right stick before the shots (a side or back view for the tuning sets)
+                for (int a = 0; a < atoi(test_key("XCX_HAIR_TURN")); a++) { input_inject_rstick(32767, 0, 30); plat_sleep_ms(1500); }
             char shot[160];
-            int views = cfg_get("XCX_HAIR_VIEWS") ? atoi(cfg_get("XCX_HAIR_VIEWS")) : 1;   // XCX_HAIR_VIEWS=<n>: every tuning set is photographed from n directions, the model turned one step between them
+            int views = test_key("XCX_HAIR_VIEWS") ? atoi(test_key("XCX_HAIR_VIEWS")) : 1;   // XCX_HAIR_VIEWS=<n>: every tuning set is photographed from n directions, the model turned one step between them
             if (nmod) {
-              for (int view = 0; view < (cfg_get("XCX_HAIR_VIEWS") ? atoi(cfg_get("XCX_HAIR_VIEWS")) : 1); view++) {
+              for (int view = 0; view < (test_key("XCX_HAIR_VIEWS") ? atoi(test_key("XCX_HAIR_VIEWS")) : 1); view++) {
                 if (view) { input_inject_rstick(32767, 0, 30); plat_sleep_ms(1800); }
                 for (int k = 0; k < nmod; k++) {
                     memcpy(mod_b, msets[k], sizeof mod_b);
@@ -1109,34 +1110,34 @@ static void review_run(void) {
                     ib_gen++;
                     plat_sleep_ms(900);
                     snprintf(shot, sizeof shot, "%s_v%d_t%d_p%d_i%03u_r%03u", name, view, k, page, idx, row);
-                    if (cfg_get("XCX_HAIR_REVIEW_WIDE")) boot_shot_request(shot, 0.0f, 0.0f, 1.0f, 1.0f); else boot_shot_request(shot, 0.50f, 0.10f, 0.82f, 0.75f);
+                    if (test_key("XCX_HAIR_REVIEW_WIDE")) boot_shot_request(shot, 0.0f, 0.0f, 1.0f, 1.0f); else boot_shot_request(shot, 0.50f, 0.10f, 0.82f, 0.75f);
                     for (int t = 0; t < 40 && boot_shot_pending(); t++) plat_sleep_ms(100);
                 }
                 tune_s = tune[0][0]; tune_dy = tune[0][1]; tune_dz = tune[0][2]; ib_gen++;
               }
             } else {
                 snprintf(shot, sizeof shot, "%s_p%d_i%03u_r%03u", name, page, idx, row);
-                if (cfg_get("XCX_HAIR_REVIEW_WIDE")) boot_shot_request(shot, 0.0f, 0.0f, 1.0f, 1.0f); else boot_shot_request(shot, 0.50f, 0.10f, 0.82f, 0.75f);
+                if (test_key("XCX_HAIR_REVIEW_WIDE")) boot_shot_request(shot, 0.0f, 0.0f, 1.0f, 1.0f); else boot_shot_request(shot, 0.50f, 0.10f, 0.82f, 0.75f);
                 for (int t = 0; t < 40 && boot_shot_pending(); t++) plat_sleep_ms(100);
             }
-            if (cfg_get("XCX_HAIR_TURN") && cfg_get("XCX_HAIR_UNTURN"))
-                for (int a = 0; a < atoi(cfg_get("XCX_HAIR_TURN")); a++) { input_inject_rstick(-32767, 0, 30); plat_sleep_ms(1500); }
+            if (test_key("XCX_HAIR_TURN") && test_key("XCX_HAIR_UNTURN"))
+                for (int a = 0; a < atoi(test_key("XCX_HAIR_TURN")); a++) { input_inject_rstick(-32767, 0, 30); plat_sleep_ms(1500); }
             rt_log("avatar hair review: page %d item %u row %u", page, idx, row);
-            if (cfg_get("XCX_HAIR_ANGLES")) {   // XCX_HAIR_ANGLES=<n>: the model is turned by the right stick n more times, a shot after each (the sides and the back of the hair)
-                for (int a = 1; a <= atoi(cfg_get("XCX_HAIR_ANGLES")); a++) {
+            if (test_key("XCX_HAIR_ANGLES")) {   // XCX_HAIR_ANGLES=<n>: the model is turned by the right stick n more times, a shot after each (the sides and the back of the hair)
+                for (int a = 1; a <= atoi(test_key("XCX_HAIR_ANGLES")); a++) {
                     input_inject_rstick(32767, 0, 30);
                     plat_sleep_ms(1500);
                     snprintf(shot, sizeof shot, "%s_p%d_i%03u_r%03u_a%d", name, page, idx, row, a);
                     boot_shot_request(shot, 0.50f, 0.10f, 0.82f, 0.75f);
                     for (int t = 0; t < 40 && boot_shot_pending(); t++) plat_sleep_ms(100);
                 }
-                if (cfg_get("XCX_HAIR_UNTURN"))   // XCX_HAIR_UNTURN=1: the model is turned back by as many steps, so every hairstyle starts from the same view
-                    for (int a = 1; a <= atoi(cfg_get("XCX_HAIR_ANGLES")); a++) { input_inject_rstick(-32767, 0, 30); plat_sleep_ms(1500); }
+                if (test_key("XCX_HAIR_UNTURN"))   // XCX_HAIR_UNTURN=1: the model is turned back by as many steps, so every hairstyle starts from the same view
+                    for (int a = 1; a <= atoi(test_key("XCX_HAIR_ANGLES")); a++) { input_inject_rstick(-32767, 0, 30); plat_sleep_ms(1500); }
             }
         }
     }
     rt_log("avatar hair review: done");
-    if (cfg_get("XCX_HAIR_REVIEW_STAY")) return;   // XCX_HAIR_REVIEW_STAY=1: the game stays open on the last hairstyle for someone to look at
+    if (test_key("XCX_HAIR_REVIEW_STAY")) return;   // XCX_HAIR_REVIEW_STAY=1: the game stays open on the last hairstyle for someone to look at
     plat_sleep_ms(1500);
     _exit(0);   // the review is the whole run: free the harness
 }
@@ -1190,7 +1191,7 @@ static int modify_on(void) {
 // XCX_HAIR_MODICON=0 keeps the colour swatch the row had at first. Read once per build of the tab (no per-frame or per-draw work).
 static uint32_t icon_kind;
 static uint32_t modify_icon_kind(void) {
-    const char *e = cfg_get("XCX_HAIR_MODICON");
+    const char *e = test_key("XCX_HAIR_MODICON");
     if (e && *e == '0') return 12;
     int bk = avatar_beard_fit_target();   // the last style picked is a Mustache or a Beard: the Modify row shows that row's picture, as it edits that style
     if (bk) return (uint32_t)bk;
@@ -1378,7 +1379,7 @@ int avatar_hair_text(Cpu *c) {
     if (!hooks_seen) hooks_seen = 1;
     if (!cur_ui || !hair_tab_active()) return 0;
     static int shown;
-    if (cfg_get("XCX_HAIR_TRACE") && shown < 40) {
+    if (test_key("XCX_HAIR_TRACE") && shown < 40) {
         shown++;
         rt_log("avatar hair: text setter x0 %#llx x1 %#llx lr %#llx id %#x", (unsigned long long)c->x[0], (unsigned long long)c->x[1], (unsigned long long)c->x[30], LD16(c->x[1] + 8));
     }
@@ -1526,7 +1527,7 @@ static void modify_input(uint64_t rb, uint64_t md) {
 
 static void driver_fn(void *arg) {
     (void)arg;
-    if (cfg_get("XCX_HAIR_REVIEW")) { review_run(); return; }
+    if (test_key("XCX_HAIR_REVIEW")) { review_run(); return; }
     uint64_t prev = 0, mprev = 0;
     for (;;) {
         plat_sleep_ms(16);
@@ -1584,8 +1585,8 @@ int avatar_hair_hint(int *page_out, int *male, int *source, int *family, int *sy
 // and saves a shot of the model after each (name_<k>); the host overlay's own shots come from XCX_HAIR_HINT_SHOT.
 static void pagetest_fn(void *arg) {
     (void)arg;
-    const char *name = cfg_get("XCX_HAIR_PAGETEST");
-    int n = cfg_get("XCX_HAIR_PAGETEST_N") ? atoi(cfg_get("XCX_HAIR_PAGETEST_N")) : 4;
+    const char *name = test_key("XCX_HAIR_PAGETEST");
+    int n = test_key("XCX_HAIR_PAGETEST_N") ? atoi(test_key("XCX_HAIR_PAGETEST_N")) : 4;
     for (int t = 0; t < 600 && !(hair_tab_active() && grid_focus() && grid_n); t++) plat_sleep_ms(250);
     if (!(hair_tab_active() && grid_focus() && grid_n)) { rt_log("avatar hair pagetest: the style grid never got the focus"); return; }
     plat_sleep_ms(4000);
@@ -1598,7 +1599,7 @@ static void pagetest_fn(void *arg) {
         if (k == n) break;
         input_inject(B_Y_BIT, 4);
         plat_sleep_ms(6000);
-        if (cfg_get("XCX_HAIR_PAGETEST_PICK")) {   // pick a hairstyle on the new page: into the grid, two to the right, A
+        if (test_key("XCX_HAIR_PAGETEST_PICK")) {   // pick a hairstyle on the new page: into the grid, two to the right, A
             if (!grid_focus()) { input_inject(B_A, 4); plat_sleep_ms(2500); }
             for (int m = 0; m < 2; m++) { input_inject(B_RIGHT, 4); plat_sleep_ms(1500); }
             input_inject(B_A, 4);
@@ -1642,7 +1643,7 @@ static void modnav_shot(const char *name, const char *step) {
 }
 static void modnav_fn(void *arg) {
     (void)arg;
-    const char *name = cfg_get("XCX_HAIR_MODNAV");
+    const char *name = test_key("XCX_HAIR_MODNAV");
     for (int t = 0; t < 600 && !(hair_tab_active() && grid_focus() && grid_n); t++) plat_sleep_ms(250);
     if (!(hair_tab_active() && grid_focus() && grid_n)) { rt_log("avatar hair modnav: the style grid never got the focus"); return; }
     plat_sleep_ms(4000);
@@ -1654,8 +1655,8 @@ static void modnav_fn(void *arg) {
     if (modify_has_row()) {
         for (uint32_t i = 0; i + 1 < rows; i++) { input_inject(MB_DOWN, 4); plat_sleep_ms(1500); }
         modnav_shot(name, "1cursor");
-        if (cfg_get("XCX_HAIR_MODNAV_MASH")) {   // B pressed over and over on the Modify row (XCX_HAIR_MODNAV_MASH=<presses>, XCX_HAIR_MODNAV_GAP=<ms between>), the state logged after each
-            int n = atoi(cfg_get("XCX_HAIR_MODNAV_MASH")), gap = cfg_get("XCX_HAIR_MODNAV_GAP") ? atoi(cfg_get("XCX_HAIR_MODNAV_GAP")) : 150;
+        if (test_key("XCX_HAIR_MODNAV_MASH")) {   // B pressed over and over on the Modify row (XCX_HAIR_MODNAV_MASH=<presses>, XCX_HAIR_MODNAV_GAP=<ms between>), the state logged after each
+            int n = atoi(test_key("XCX_HAIR_MODNAV_MASH")), gap = test_key("XCX_HAIR_MODNAV_GAP") ? atoi(test_key("XCX_HAIR_MODNAV_GAP")) : 150;
             for (int k = 0; k < n; k++) {
                 input_inject(MB_B, 3);
                 plat_sleep_ms(gap);
@@ -1687,11 +1688,11 @@ static void modnav_fn(void *arg) {
 // from the side (the right stick turns the model), so what each part's sliders do can be looked at. The shots are name_<step>_<view>.
 static void modvis_fn(void *arg) {
     (void)arg;
-    const char *name = cfg_get("XCX_HAIR_MODVIS");
+    const char *name = test_key("XCX_HAIR_MODVIS");
     for (int t = 0; t < 600 && !(hair_tab_active() && grid_focus() && grid_n); t++) plat_sleep_ms(250);
     if (!(hair_tab_active() && grid_focus() && grid_n)) { rt_log("avatar hair modvis: the style grid never got the focus"); return; }
     plat_sleep_ms(5000);
-    if (cfg_get("XCX_HAIR_PAGEVIS")) {   // the pages: a full-window shot of each, then a hairstyle confirmed on page 1 and the pages turned again (where does the check mark stay?)
+    if (test_key("XCX_HAIR_PAGEVIS")) {   // the pages: a full-window shot of each, then a hairstyle confirmed on page 1 and the pages turned again (where does the check mark stay?)
         static const char *what[] = {"p0_start", "p1", "p2", "p0_back", "p1_again"};
         for (int k = 0; k < 5; k++) {
             char shot[160];
@@ -1735,7 +1736,7 @@ static void modvis_fn(void *arg) {
         input_inject_rstick(-32767, 0, 30); plat_sleep_ms(1800);   // back to the front
         rt_log("avatar hair modvis: step %s done, parts seen %#x", steps[i].tag, (unsigned)mod_seen);
     }
-    if (cfg_get("XCX_HAIR_MODVIS_SPECIAL")) {   // the Special category: its two rows previewed, with the All change on
+    if (test_key("XCX_HAIR_MODVIS_SPECIAL")) {   // the Special category: its two rows previewed, with the All change on
         memset(mod_v, 0, sizeof mod_v); mod_v[MG_ALL][MP_SCALE] = 0.3; modify_any_update(); ib_gen++;
         input_inject(MB_B, 4); plat_sleep_ms(2000);
         input_inject(MB_DOWN, 4); plat_sleep_ms(1500);
@@ -1756,13 +1757,13 @@ static void modvis_fn(void *arg) {
 static void driver_start(void) {
     static int started;
     const char *pg = cfg_get("XCX_HAIR_PAGING");
-    if (started || (pg && !strcmp(pg, "0")) || (custom && !cfg_get("XCX_HAIR_REVIEW"))) return;
+    if (started || (pg && !strcmp(pg, "0")) || (custom && !test_key("XCX_HAIR_REVIEW"))) return;
     started = 1;
-    driver_on = !cfg_get("XCX_HAIR_REVIEW");
+    driver_on = !test_key("XCX_HAIR_REVIEW");
     plat_thread_spawn(driver_fn, NULL, "avatar hair pages", 1 << 20);
-    if (cfg_get("XCX_HAIR_PAGETEST")) plat_thread_spawn(pagetest_fn, NULL, "avatar hair test", 1 << 20);
-    if (cfg_get("XCX_HAIR_MODVIS")) plat_thread_spawn(modvis_fn, NULL, "avatar hair modvis", 1 << 20);
-    if (cfg_get("XCX_HAIR_MODNAV")) plat_thread_spawn(modnav_fn, NULL, "avatar hair modnav", 1 << 20);
+    if (test_key("XCX_HAIR_PAGETEST")) plat_thread_spawn(pagetest_fn, NULL, "avatar hair test", 1 << 20);
+    if (test_key("XCX_HAIR_MODVIS")) plat_thread_spawn(modvis_fn, NULL, "avatar hair modvis", 1 << 20);
+    if (test_key("XCX_HAIR_MODNAV")) plat_thread_spawn(modnav_fn, NULL, "avatar hair modnav", 1 << 20);
 }
 
 // ---- test helpers (XCX_HAIR_WATCH=1): what changes in the creator's UI object and its grid, to find the cursor and the active tab
@@ -1791,7 +1792,7 @@ static void watch_fn(void *arg) {
 
 static void watch_start(void) {
     static int started;
-    if (started || !cfg_get("XCX_HAIR_WATCH")) return;
+    if (started || !test_key("XCX_HAIR_WATCH")) return;
     started = 1;
     plat_thread_spawn(watch_fn, NULL, "avatar hair watch", 1 << 20);
 }
@@ -2171,7 +2172,7 @@ int avatar_hair_listbar(float *pos, float *len) {
 
 int avatar_hair_hud(char *buf, int n) {
     static int on = -1;
-    if (on < 0) on = cfg_get("XCX_HAIR_HUD") != NULL;
+    if (on < 0) on = test_key("XCX_HAIR_HUD") != NULL;
     if (!on || !hair_tab_active() || cur_face > 13) return 0;
     snprintf(buf, (size_t)n, "fit: page %d, %s head %d, rig head %.3f m | last hairstyle: %d bones decided, %d hair, %d tuned (scale %.2f lift %.3f fwd %.3f), %d kept as is",
              page, hud_wearer_male ? "male" : "female", (int)cur_face, hud_head_y, hud_decided, hud_hair, hud_tuned, hud_s, hud_dy, hud_dz, hud_kept);

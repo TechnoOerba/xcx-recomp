@@ -430,12 +430,15 @@ static uint64_t cur_grid;   // the creator's grid widget (UI + 0x3f38), noted wh
 static uint64_t cur_ui;   // the creator's UI object (defined again below)
 void avatar_hair_setcursor(Cpu *c) {
     static int logged_calls;
-    if (cur_grid && c->x[0] == cur_grid && (test_key("XCX_HAIR_WATCH") || logged_calls++ < 60))
+    static int watch = -1;
+    if (watch < 0) watch = test_key("XCX_HAIR_WATCH") != NULL;
+    if (cur_grid && c->x[0] == cur_grid && (watch || logged_calls++ < 60))
         rt_log("avatar hair: set cursor item %u flag %u (the UI's position word %u)", (unsigned)c->x[1], (unsigned)c->x[2], cur_ui ? LD32(cur_ui + 0x70c) : 0u);
     if (cur_grid && c->x[0] == cur_grid && (uint32_t)c->x[2] == 0) c->x[2] = 1;
 }
 
 static uint64_t cur_ui;   // the creator's UI object, noted when the grid's items are built
+static void ui_stamp(void);   // the UI is live now (below, with hair_tab_active)
 static uint32_t grid_order[192], grid_n;   // the rows of the grid in the order it shows them
 static void watch_start(void);
 
@@ -444,6 +447,7 @@ static volatile int fresh_pick = 1;   // the preset's hairstyle has not been loo
 uint64_t avatar_hair_items(uint64_t ui, uint64_t index) {
     uint32_t face = LD32(ui + 0x7c8);
     cur_ui = ui;
+    ui_stamp();
     watch_start();
     cur_grid = face <= 13 ? LD64(ui + 0x3f38) : 0;
     if (!n_extra || face > 13 || face != cur_face) return index;
@@ -818,22 +822,33 @@ uint32_t avatar_icon_patch(uint32_t w, uint32_t h, int bpb, int bw, unsigned lev
 #define SND_SLIDER 0x62c   // the field of the sound the Size tab's sliders play at each step (id 107, played by main+0x76a2bc / +0x76a4b4 in the log of a run of slider steps); id 5 (+0x620) is the tab switch
 
 static volatile int driver_on;   // the helper thread runs
-static int hair_tab_active(void) { return cur_ui && LD16(cur_ui + 0x5fc) == 5; }
-static int grid_focus(void) { return cur_ui && LD32(cur_ui + 0x758) == 1; }
+// cur_ui is the creator's UI object as last seen; nothing clears it when the creator closes and the game frees the object, so the
+// threads that read it (the input driver, the overlay, the text setter) first ask whether the UI's per-frame update (avatar_hair_tick)
+// ran in the last 20 ticks, as avatar_beard.c creator_live does. The "Discard current edits" box (state word +0x68 = 41) stops that
+// update while it is up, so with the box up the UI counts as live for up to two minutes: the overlay keeps the window around the box and
+// the driver keeps reading the pad, so the A that answers the box is not taken for a new press afterwards. The cost of that allowance is
+// that a freed object whose state word happens to read 41 counts as live for up to two minutes after the creator closes.
+static volatile unsigned ui_tick_seen;   // frame_step_ticks() at the last avatar_hair_tick for cur_ui (or the last list build)
+static volatile int ui_ticked;
+static void ui_stamp(void) { ui_tick_seen = (unsigned)frame_step_ticks(); ui_ticked = 1; }
+static int ui_live_within(unsigned ticks) { return cur_ui && ui_ticked && (unsigned)frame_step_ticks() - ui_tick_seen < ticks; }
+static int ui_live(void) { return ui_live_within(20) || (ui_live_within(7200) && LD32(cur_ui + 0x68) == 41); }
+static int hair_tab_active(void) { return ui_live() && LD16(cur_ui + 0x5fc) == 5; }
+static int grid_focus(void) { return ui_live() && LD32(cur_ui + 0x758) == 1; }
 
 // Entry of main+0x40bc48, the game's "play sound" (sound manager in x0, sound id in w1): while the hair tab is open, each sound it plays is logged with its return
 // address, so the ids of the creator's own sounds (a category's A and B, a slider step) can be read off the log and the Modify window can use the same ones. Our own plays
 // come from main+0x7788dc (the return address is that).
 void avatar_hair_snd(Cpu *c) {
     static int n;
-    if (!cur_ui || n >= 1500 || c->x[30] == 0x700040bc48ull) return;   // every tab of the creator (the body tab's slider too); not our own plays
+    if (!ui_live() || n >= 1500 || c->x[30] == 0x700040bc48ull) return;   // every tab of the creator (the body tab's slider too); not our own plays
     n++;
     rt_log("avatar hair: sound %u played from %#llx (tab %u, category %u, grid focus %u)", (unsigned)c->x[1], (unsigned long long)c->x[30], (unsigned)LD16(cur_ui + 0x5fc), LD32(cur_ui + 0x708), (unsigned)grid_focus());
 }
 
 // The game's "Discard current edits" question is up: the UI object's state word (+0x68) reads 41 while it is on screen (0 otherwise; found by pressing B over and over on the
 // Modify row and logging the word, which the earlier guess from the B presses alone lost track of when the presses came faster than the question opened and closed).
-static int dialog_up(void) { return cur_ui && hair_tab_active() && LD32(cur_ui + 0x68) == 41; }
+static int dialog_up(void) { return hair_tab_active() && LD32(cur_ui + 0x68) == 41; }
 int avatar_hair_dialog(void) { return dialog_up(); }
 
 // A new page: its rows, colours and sheet. The list is built again when the tab is entered again (page_bounce).
@@ -859,6 +874,7 @@ static volatile uint32_t refresh_state = 0xb;   // the UI state the entry routin
 
 int avatar_hair_tick(Cpu *c) {
     if (!cur_ui || c->x[0] != cur_ui) return 0;
+    ui_stamp();
     static uint32_t last_state = ~0u, last_cat = ~0u, last_focus = ~0u;
     static unsigned ticks;
     ticks++;
@@ -890,6 +906,7 @@ int avatar_hair_tick(Cpu *c) {
             mod_flush();
             memset(mod_v, 0, sizeof mod_v); memset(mod_b, 0, sizeof mod_b);
             mod_nstore = 0; mod_cur_key = mod_last_key = 0xffffffffu;
+            if (mod_open) { input_block_view(0); input_block(0); }   // the driver stops calling modify_input once cur_face is cleared: give the input back here
             mod_any = 0; mod_seen = 0; mod_open = 0; mod_cross = 1;
             cur_face = 0xffffffffu; cur_grid = 0;
             fresh_pick = 1;
@@ -1203,6 +1220,7 @@ static uint8_t virt_spare[CAT_BYTES];   // the item of the row the 7-row window 
 
 uint64_t avatar_hair_cats(uint64_t ui, uint64_t cursor) {
     cur_ui = ui;
+    ui_stamp();
     virt_active = 0;
     uint32_t face = LD32(ui + 0x7c8);
     if (!modify_on() || face > 13) return cursor;
@@ -1530,8 +1548,21 @@ static void driver_fn(void *arg) {
     (void)arg;
     if (test_key("XCX_HAIR_REVIEW")) { review_run(); return; }
     uint64_t prev = 0, mprev = 0;
+    int parked = 0;
     for (;;) {
         plat_sleep_ms(16);
+        if (!ui_live()) {   // the creator is not on screen: give back the input if the window was open, and wait without polling
+            if (mod_open) { mod_open = 0; modify_via_minus = 0; input_block_view(0); input_block(0); rt_log("avatar hair: the creator closed with the Modify window open; input given back"); }
+            plat_sleep_ms(200);
+            parked = 1;
+            continue;
+        }
+        if (parked) {   // back: buttons already held (the A of a box, a Y) are not new presses
+            uint64_t rb; int32_t lx, ly, rx, ry;
+            input_poll_ui(&rb, &lx, &ly, &rx, &ry);
+            mprev = rb; prev = input_last_buttons(); parked = 0;
+            continue;
+        }
         {
             uint64_t rb; int32_t lx, ly, rx, ry;
             input_poll_ui(&rb, &lx, &ly, &rx, &ry);

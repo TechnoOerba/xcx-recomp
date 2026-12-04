@@ -474,6 +474,10 @@ class Emitter:
                 raise ValueError(f'Dev warp: hook site {entry:#x} is in a function with an unresolved jump')
             if self.render_lists and render_lists.entry(mod, entry):
                 raise ValueError(f'Render lists: hook site {entry:#x} is in a function with an unresolved jump')
+            if self.avatar_beard and avatar_beard.entry(mod, entry):
+                raise ValueError(f'Avatar beard: hook site {entry:#x} is in a function with an unresolved jump')
+            if self.avatar_hair and avatar_hair.entry(mod, entry):
+                raise ValueError(f'Avatar hair: hook site {entry:#x} is in a function with an unresolved jump')
             fb = f'fb_{entry:x}'
             cases = ' '.join(f'case {hx(t)}: goto L_{t:x};' for t in range(entry, end, 4))
             redispatch = f'{MUSTTAIL} {fb}(c);'

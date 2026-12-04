@@ -14,7 +14,8 @@ cached in toolchain/release-dl/ and checked against the sha256 in PINS; a mismat
     runtime/   libxcxrt.a and libxcxrt-v2.a (build_game.py --make-runtime-lib with llvm/, --cpu x86-64-v3 and -v2), the
                runtime headers, romfs.c, patches.c, ov_zstd.c and mod_menu_adapter.c (compiled per install),
                deps/ (headers and import libraries of SDL3, Opus, libvpx, Vulkan and VMA)
-    bin/       xcx_xlate.exe (+ .id), hactool.exe, SDL3.dll (upstream), libopus-0.dll, ninja.exe
+    bin/       xcx_xlate.exe (+ .id), hactool.exe, xcx-unpack.exe (tools/build_unpack.py), SDL3.dll (upstream),
+               libopus-0.dll, ninja.exe
     recomp/, tools/, data/, installer/, licenses/, THIRD_PARTY_NOTICES.md, xcx.ini.example, docs/mods/, public API references and examples/mods/hello/
     VERSION    the repository's VERSION plus the commit, 0.1.0+973c626 (VERSION alone outside a git checkout); the
                installer's release string
@@ -106,7 +107,7 @@ LLVM_SKIP_DIRS = {'aarch64-w64-mingw32', 'armv7-w64-mingw32', 'i686-w64-mingw32'
 LLVM_SKIP_SUFFIXES = {'.idl', '.tlb'}
 
 # tools/ files the installer steps run (and what they import), copied from the repo.
-TOOLS_FILES = ['build_game.py', 'build_shaders.py', 'check_content.py', 'extract.py', 'package_select.py', 'romfs_index.py', 'mod_support.py', 'cheats.py']
+TOOLS_FILES = ['build_game.py', 'cfg_rows.py', 'build_shaders.py', 'check_content.py', 'extract.py', 'package_select.py', 'romfs_index.py', 'mod_support.py', 'cheats.py']
 TOOLS_DIRS = ['vendor/macnativegames', 'data']   # data/: expected hashes
 RUNTIME_LAYOUT = ROOT / 'tools' / 'runtime-layout'   # build_game.py --gen of libxcxrt.a
 # The runtime libraries a release ships, by build_game.py --cpu: the installer picks by the host's x86-64 level
@@ -493,6 +494,17 @@ def build_launcher(out, llvm):
          ROOT / 'installer' / 'launcher' / 'launcher.c', res, '-o', out / 'XCX-Setup.exe'], env=env)
 
 
+def build_unpack_tool(out, llvm):
+    """bin/xcx-unpack.exe, the mod manager's RAR reader (tools/build_unpack.py), and libarchive's licence. Built even
+    with --from: an earlier release may have none."""
+    import build_unpack
+    exe = build_unpack.build(llvm / 'bin' / 'clang.exe', out / 'bin' / 'xcx-unpack.exe',
+                             env=clean_env(llvm / 'bin'))
+    build_unpack.smoke(exe)
+    build_unpack.copy_license(out / 'licenses')
+    print(f'xcx-unpack: {exe.stat().st_size} bytes, reads the RAR5 test archives and refuses a symlink')
+
+
 # ---- checks ----------------------------------------------------------------------------------------------------------
 
 def check_folder(out):
@@ -613,6 +625,7 @@ def main():
     runtime_lib(out, llvm)
     build_sources(out)
     build_launcher(out, llvm)
+    build_unpack_tool(out, llvm)
     if not args.src:
         collect_licenses(out)
     check_folder(out)

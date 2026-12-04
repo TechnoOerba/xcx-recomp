@@ -54,5 +54,7 @@ int cheat_parse(const char *text, size_t n, CheatFile *out);
 void cheat_free(CheatFile *f);
 // Marks the sections that store to a fixed address below code_end in main as CHEAT_WRITES_CODE.
 void cheat_scan_code_writes(CheatFile *f, uint64_t code_end);
+// 1 when a keypress condition of c (8 or C4) waits for all of `buttons` at once (nn::hid bits), held with others or not.
+int cheat_waits_for(const Cheat *c, uint64_t buttons);
 // One pass: the master sections, then the enabled ones, sharing registers as one program. The registers start at 0.
 void cheat_run(CheatFile *f, const CheatEnv *env);

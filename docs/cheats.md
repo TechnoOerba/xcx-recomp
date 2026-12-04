@@ -12,15 +12,30 @@ Cheats change the running game, and the game saves what it finds in memory. Back
 
 For the 2.0.0 update (build `EC4ED46BBC4A9EBB`) the recomp carries the community cheat list for 1.0.2, whose
 addresses 2.0.0 keeps: codes by pspmaster, TomSwitch, ranma99vn, Nic87, zzpong and WiduraGoez, collected by Muezaa.
-The names were cleaned up for the menu; the codes are unchanged, except two. Max Funds is the recomp's own: it sets
+The names were cleaned up for the menu; the codes are unchanged, except four. Max Funds is the recomp's own: it sets
 Funds to 99,999,999, the game's cap, once a save is loaded. Items Not Used Up in Battle or Upgrades also skips the two
 stores after the count that empty the item's slot when the stack is no larger than the amount used, so a stack of one
 (often the case with Skell battle items) stays as well. The list is `tools/data/cheats/EC4ED46BBC4A9EBB.txt`.
 The runtime embeds it and every install builds its code cheats into the game, so they need no files and no extra
 setup run. Values a cheat set stay where they are when it is switched off.
 
-Silver Chests Always and Gold Chests Always carry a warning: during a mission they can turn the chest that holds the
-mission's key item into another one, and the mission then cannot be finished on that save. Use them in free play only.
+The other two, Silver Chests Always and Gold Chests Always, let the game roll the chest's color first. A gold or silver
+chest draws its gear and key (precious) items from the enemy's row for that color, and a mission target can keep its
+key item in one of those rows only. So a chest whose rolled row holds a key item keeps the rolled color, and every
+other chest, a bronze one or no chest at all included, gets the cheat's color. With both on, Silver Chests Always
+wins.
+
+The button cheats act only while their buttons are held, and their names give the buttons their codes test:
+
+- Hover: hold ZL to stay at the current height; while holding it, each press of B goes up a step and each press of X
+  goes down one. Moon Jump lifts while ZR is held.
+- Item cheats: open Intel > Inventory and put the cursor on the item (the code notes the item under the cursor).
+  Change Item Quantity: hold ZL + ZR and push the right stick up (+1 about 12 times a second) or down; ZL + ZR + R3 + Y
+  deletes the item. Augment slots: hold ZL + R3, then Y gives a weapon 6 slots and A gives armor 4; Y and A also do
+  what they do on that screen. Custom Augments: hold ZL + ZR + L + R. The slot cheats also clear the item's current
+  additional effects. The list shows the new count or slots once the cursor leaves the item and comes back.
+- Skell Frame 4 Slots (ZL + L3 + Y) and Skell Model Excavator Lv60 (ZL + L3 + X) act on the Skell frame the cursor
+  was last on.
 
 ## Cheat files
 
@@ -33,6 +48,11 @@ mods/
       EC4ED46BBC4A9EBB.txt   cheats for this build of the game
   cheats-enabled.txt         written by the menu: which cheats are on
 ```
+
+`cheats-enabled.txt` holds one line per cheat that is on: the mod folder, a tab and the cheat name (`Built-in` is the
+folder of the port's own cheats). To edit it by hand, close the game first (or press **Reload cheats** afterward), keep
+the tab a tab and save it as UTF-8. A BOM at its start, CRLF line ends and `#` lines are accepted. The menu rewrites the
+file when a cheat is switched, and then `#` lines are gone.
 
 A file has a `[Name]` line per cheat, followed by lines of eight-digit hex words. All opcodes are supported. `{Name}`
 marks a master code, which always runs. Sections without code, such as credits, are dropped.
@@ -62,14 +82,18 @@ instead: `tools/cheats.py` turns each one into a patch set that the Cheats tab s
   code is built in at the cheat's site, with its own branches (if/else, loops, more than one way back), `adrp`, and a
   call or a jump back out as its last instruction. A cave that ends by calling a function of the build it was written
   for, in place of the call it replaced, calls this build's function instead (Max Arts and Skills).
-- Button cheats (`8` opcode around the code writes) act only while their buttons are held.
+- Button cheats (`8` opcode around the code writes) act only while their buttons are held. A cheat that waits for
+  L + R + ZL + ZR together (Custom Augments) gets them: while it is switched on, holding the four does not open the
+  Quit Game prompt, which would keep them from the game and the cheats.
 - Cheats that mix code changes with other opcodes (button conditions, data the cave and the cheat share, such as
-  Hover or the item cheats on ZL + ZR) run in the interpreter, which keeps their code changes aside: each state of the
+  Hover or the item cheats) run in the interpreter, which keeps their code changes aside: each state of the
   code they can write is a patch set, and the one that matches what the cheat last wrote is on.
 - A cheat the setup can't build in shows as unavailable, with the reason: a call in the middle of a cave, or code
   changes with too many states.
-- Two cheats that change the same instruction (such as hp inf and tp inf) can't both act: the first one in the file
-  wins.
+- Two cheats of one file that change the same instruction, each with its own words (Infinite HP and Infinite TP both
+  branch into one code cave and fill in their own store there), get a combination set too: while both are on, it runs
+  the cave with both changes. Cheats whose changes disagree on a word (Damage Dealt x4 and x16) don't combine: the
+  first one in the file wins. Cheats of two different files never combine.
 - The setup lists what it built in `build-cache/cheats.status` next to `xcx.exe`.
 
 The 1.0.2 cheats work on 2.0.0: their addresses are the same. Rename the file to `EC4ED46BBC4A9EBB.txt`.

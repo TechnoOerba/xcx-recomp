@@ -197,6 +197,15 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(e.exception.id, 'state.newer_format')
 
 
+class LayoutTest(unittest.TestCase):
+    def test_linux_dev_layout_builds(self):
+        # Built on every system, so a field Layout drops is caught on Windows too; it only reads VERSION and git.
+        from installer import layout
+        lay = layout.dev_layout_posix(ROOT)
+        self.assertTrue(lay.dev)
+        self.assertEqual(lay.ini_example, ROOT / 'xcx.ini.example')
+
+
 class IniTest(unittest.TestCase):
     EXAMPLE = '[display]\n# vk_present = mailbox\n\n[language]\n# locale = en-US\n# lang = en-US\n# x = 1\n'
 
@@ -213,9 +222,17 @@ class IniTest(unittest.TestCase):
         self.assertEqual(ini.get_language(out), 'de')
 
     def test_missing_section_is_added(self):
-        self.assertEqual(ini.set_language('fps60 = 0\n', 'fr'), 'fps60 = 0\n\n[language]\nlang = fr\n')
+        self.assertEqual(ini.set_language('fps60 = 0\n', 'fr'), 'fps60 = 0\n\n[game]\nlang = fr\n')
+        self.assertEqual(ini.set_language('[game]\ncheats = 1\n', 'fr'), '[game]\nlang = fr\ncheats = 1\n')
+        # an older layout's [language] without a lang line: [game], where the game's own save puts it too (cfg.c)
         self.assertEqual(ini.set_language('[language]\nlocale = de-DE\n', 'fr'),
-                         '[language]\nlang = fr\nlocale = de-DE\n')
+                         '[language]\nlocale = de-DE\n\n[game]\nlang = fr\n')
+
+    def test_example_has_lang_under_game(self):
+        text = (Path(__file__).resolve().parent.parent / 'xcx.ini.example').read_text(encoding='utf-8')
+        out = ini.set_language(text, 'de')
+        game = out.replace('\r\n', '\n').split('[game]\n', 1)[1].split('\n[', 1)[0]
+        self.assertIn('\nlang = de\n', '\n' + game)
 
     def test_write_keeps_user_lines(self):
         with tempfile.TemporaryDirectory() as d:
@@ -270,9 +287,10 @@ class EventsTest(unittest.TestCase):
         catalog = json.loads((ROOT / 'installer' / 'text' / 'en.json').read_text(encoding='utf-8'))
         used = set()
         for path in (ROOT / 'installer').glob('*.py'):
-            used |= set(re.findall(r"InstallError\('([a-z_.]+)'", path.read_text()))
-            used |= set(re.findall(r"warning\('([a-z_.]+)'", path.read_text()))
-            used |= {f'phase.{s}.{p}' for s, p in re.findall(r"progress\('(\w+)', '(\w+)'[,)]", path.read_text())}
+            source = path.read_text(encoding='utf-8')
+            used |= set(re.findall(r"InstallError\('([a-z_.]+)'", source))
+            used |= set(re.findall(r"warning\('([a-z_.]+)'", source))
+            used |= {f'phase.{s}.{p}' for s, p in re.findall(r"progress\('(\w+)', '(\w+)'[,)]", source)}
         self.assertEqual(sorted(i for i in used if i not in catalog), [])
 
 
@@ -300,6 +318,42 @@ class KeysTest(unittest.TestCase):
         self.assertEqual(self.inputs_error('key_area_key_application_00 = ' + '0' * 32 + '\n'),
                          'check.keys_no_header_key')
         self.assertEqual(self.inputs_error(''), 'check.keys_no_header_key')
+
+
+class PrepareTest(unittest.TestCase):
+    """#223: a new release's translator, rebuilt from the same sources, keeps the shader cache; another one clears it."""
+
+    def run_prepare(self, old_exe, old_id, new_exe, new_id):
+        from installer import steps
+        with tempfile.TemporaryDirectory() as tmp:
+            root, dest = Path(tmp) / 'release', Path(tmp) / 'install'
+            for d, exe, xid in ((root, new_exe, new_id), (dest, old_exe, old_id)):
+                d.mkdir()
+                (d / steps.XLATE).write_bytes(exe)
+                if xid is not None:
+                    (d / steps.XLATE).with_suffix('.id').write_text(xid + '\n', encoding='ascii')
+            (dest / 'shader-cache').mkdir()
+            (dest / 'shader-cache' / 'a.spv').write_bytes(b'x')
+            ctx = SimpleNamespace(dest=dest, layout=SimpleNamespace(xlate=root / steps.XLATE, root=root, dev=False),
+                                  reporter=SimpleNamespace(progress=lambda *a, **k: None))
+            source_files, steps.source_files = steps.source_files, lambda root, dev: []
+            try:
+                steps.Prepare().run(ctx)
+            finally:
+                steps.source_files = source_files
+            self.assertEqual((dest / steps.XLATE).read_bytes(), new_exe)
+            return (dest / 'shader-cache' / 'a.spv').is_file()
+
+    def test_rebuilt_translator_keeps_the_cache(self):
+        self.assertTrue(self.run_prepare(b'build 1', 'ab' * 32, b'build 2', 'AB' * 32))
+
+    def test_other_translator_clears_the_cache(self):
+        self.assertFalse(self.run_prepare(b'build 1', 'ab' * 32, b'build 2', 'cd' * 32))
+
+    def test_without_ids_the_exe_decides(self):
+        self.assertTrue(self.run_prepare(b'same', None, b'same', None))
+        self.assertFalse(self.run_prepare(b'build 1', None, b'build 2', None))
+        self.assertFalse(self.run_prepare(b'build 1', 'ab' * 32, b'build 2', None))
 
 
 class CliTest(unittest.TestCase):

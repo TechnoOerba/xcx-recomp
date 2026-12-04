@@ -234,6 +234,18 @@ void cheat_scan_code_writes(CheatFile *f, uint64_t code_end) {
     }
 }
 
+int cheat_waits_for(const Cheat *c, uint64_t buttons) {
+    for (uint32_t ip = 0, len; ip < c->nwords; ip += len) {
+        if (!(len = op_len(c->words, ip, c->nwords))) return 0;
+        uint32_t w = c->words[ip];
+        uint64_t mask = nib(w, 0) == 0x8                   ? w & 0x0FFFFFFF
+                      : nib(w, 0) == 0xC && nib(w, 1) == 4 ? value_at(c->words + ip + 1, 8)
+                                                           : 0;
+        if (mask && (mask & buttons) == buttons) return 1;
+    }
+    return 0;
+}
+
 // ---- the interpreter
 typedef struct {
     CheatFile *file;

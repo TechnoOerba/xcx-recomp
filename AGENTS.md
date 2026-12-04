@@ -2,6 +2,8 @@
 
 Static recompilation of *Xenoblade Chronicles X: Definitive Edition* (Switch, ARM64) into a native Windows x86-64 exe with a Vulkan renderer. Design: [docs/architecture.md](docs/architecture.md). Toolchain, build commands and tests: [docs/building.md](docs/building.md).
 
+In-game menu: the Data row with Save and Load is in [docs/menu-load-game.md](docs/menu-load-game.md); the row tables, handlers and message lookup it relies on are in [docs/menu-rows.md](docs/menu-rows.md).
+
 ## Game content boundary
 
 This repository is public. Game data lives outside it and every derived file stays in ignored folders.
@@ -25,6 +27,7 @@ This repository is public. Game data lives outside it and every derived file sta
 - Build C with MSYS2 UCRT64 Clang (`C:\msys64\ucrt64\bin`). Generated C uses GNU extensions, so `cl.exe` is out. Call Ninja from that directory by full path or put it first on PATH.
 - Two Python environments: `.venv` (3.12) for the lifter and the build, `.venv-py314` for the extraction and shader scripts, which need `compression.zstd`.
 - Generated C is never edited by hand: change the generator (`recomp/`).
+- Rebuild with `tools/dev_build.py`: lift and compile in one command, only what changed; `--game` and `--install` for a game folder the installer made ([docs/building.md](docs/building.md), "Dev builds in one command").
 - Every lifter change passes the differential tests against Unicorn ([docs/building.md](docs/building.md), "Checks"). After changing `recomp/jumptables.py`, `tests\jumptables_check.py` reports 0 disagreements on 1.2.1 and 1.4.3.
 - `recomp/layout.py` alone decides module bases.
 - Character creator and hairstyles: [docs/character-creator.md](docs/character-creator.md). Reading the game's data tables without the game: [docs/game-data-tables.md](docs/game-data-tables.md).

@@ -53,8 +53,13 @@ jobs:
           key: release-dl-${{ runner.os }}-${{ hashFiles('tools/make_release.py', 'tools/make_release_linux.py') }}
           restore-keys: release-dl-${{ runner.os }}-
       - uses: ./.github/actions/software-vulkan
+      # A core update (pacman, bash, msys2-runtime) makes the first -Syu close MSYS2 before it installs anything, so
+      # update twice, then install. A bare -Sy before -S is a partial upgrade.
       - name: MSYS2 gcc and make for hactool
-        run: C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed make mingw-w64-ucrt-x86_64-gcc"
+        run: |
+          C:\msys64\usr\bin\bash.exe -lc "pacman -Syu --noconfirm"
+          C:\msys64\usr\bin\bash.exe -lc "pacman -Syu --noconfirm"
+          C:\msys64\usr\bin\bash.exe -lc "pacman -S --noconfirm --needed make mingw-w64-ucrt-x86_64-gcc"
       - run: python tools/build_hactool.py
       - run: python tools/build_xlate.py
       - run: python tools/make_release.py --out build/release/XCX-Setup --zip build/release/${{ env.PACKAGE }}
@@ -72,6 +77,7 @@ jobs:
     timeout-minutes: 120
     env:
       PACKAGE: XCX-Setup-${{ needs.version.outputs.version }}-linux.AppImage
+      TARBALL: XCX-Setup-${{ needs.version.outputs.version }}-linux.tar.gz
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -90,11 +96,18 @@ jobs:
       - run: sudo apt-get install -y make pkg-config
       - run: >-
           xvfb-run -a python tools/make_release_linux.py --out build/release/XCX-Setup-linux
-          --appimage build/release/${{ env.PACKAGE }}
+          --appimage build/release/${{ env.PACKAGE }} --tarball build/release/${{ env.TARBALL }}
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ env.PACKAGE }}
           path: build/release/${{ env.PACKAGE }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.TARBALL }}
+          path: build/release/${{ env.TARBALL }}
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -111,6 +124,9 @@ jobs:
             wrapper: ""
           - runner: ubuntu-24.04
             package: XCX-Setup-${{ needs.version.outputs.version }}-linux.AppImage
+            wrapper: xvfb-run -a
+          - runner: ubuntu-24.04
+            package: XCX-Setup-${{ needs.version.outputs.version }}-linux.tar.gz
             wrapper: xvfb-run -a
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30

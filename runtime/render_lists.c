@@ -1,0 +1,188 @@
+// The render job and its command lists against the slot flip (XCX DE 2.0.0; recomp/render_lists.py adds the hooks for
+// that build alone).
+//
+// The game records the render-state commands its render job makes into command lists in two slots and replays the
+// previous slot's lists on the render thread. main+0x2a2a50 opens a list: it stores the slot's write pointer as the
+// list's start in the slot's table, and the table index under the list's id in a per-slot array. main+0x2a2b60 closes
+// it: the size is the write pointer minus that start. Both read the current slot (the int at main+0x26d48b0)
+// themselves. main+0x2a3050 flips it once a frame: the replay slot (main+0x1d81680) takes the current slot, the other
+// slot becomes current and its table is zeroed (not its index array). main+0x2a2c60 replays a list by id.
+//
+// The render job (main+0x272004) opens and closes the frame's five lists. It runs on its own worker thread
+// (main+0x272280), which sets a "has run" bit at the start of each job. The game's wait for the job before the next
+// flip (main+0x2728b0) skips the wait while that bit is clear, i.e. until the worker has started its first job. A flip
+// that passed that check can then land inside the job:
+// - between a list's open and close: the close writes into the freshly zeroed slot (size = the write pointer, start 0)
+//   and the next replay of that slot walks the list from address 0. The replay is reached through the call at
+//   main+0x294f4c (in main+0x294eb8, right after its nvnCommandBufferSetRenderTargets call) or the call at
+//   main+0x972110 (in main+0x972020). It happens in the first seconds, when the worker is slow to start, so more often
+//   on a busy PC;
+// - between two lists: the later lists go into the new slot while its index array still holds the indexes of two
+//   frames before, so for a frame a list can replay under another list's id.
+//
+// The hooks keep the game's rule from the first frame on: the flip waits while a job runs, a job waits while a flip
+// runs (a seq-cst handshake on two counters: each side announces itself, then checks the other). The job and the flip
+// run their own bodies through rt_call so their hooks know when they are done. A thread that waits gives its virtual
+// core up (kern_core_away): the worker may need a core to finish its job. When the job runs on the render thread itself
+// (the game's mode without the worker, main+0x271ff4), it ends before that thread can flip.
+//
+// Cost: an atomic add and a few loads per job and per flip, plus their rt_call; the open and close hooks test two
+// globals. The flip waits only in the first seconds, for at most tens of milliseconds in our runs. A flip that has
+// waited WAIT_LIMIT_MS goes ahead with the job running and turns the waits off for the rest of the run (logged), so a
+// job that waits for the render thread costs one stall, never a hang.
+//
+// Test keys (runtime/cfg_rows/test_render_lists.inc; environment only, not in builds made with --no-test-hooks):
+//   XCX_RENDER_LIST_WATCH=1        the flip does not wait; the first LOGGED flips that meet a running job are logged.
+//   XCX_RENDER_LIST_DELAY_MS=<ms>  once the render thread has flipped, the first DELAYED_CLOSES closes on another thread
+//                                  wait that long first (at most MAX_DELAY_MS), which keeps a list of the worker's first
+//                                  jobs open across a flip: with XCX_RENDER_LIST_WATCH=1 it brings the crash out.
+// With either key, the first LOGGED lists that close in another slot than they opened in are logged. The counts are
+// logged once, at flip FLIPS_REPORT (about a minute in).
+
+#include <stdint.h>
+#include <stdlib.h>
+
+#include "host.h"
+#include "platform/platform.h"
+#include "test_hooks.h"
+
+#define MAIN 0x7000000000ull
+#define SLOT (MAIN + 0x26d48b0)       // int: the slot lists are recorded into
+#define F_JOB (MAIN + 0x272004)
+#define F_FLIP (MAIN + 0x2a3050)
+#define WAIT_LIMIT_MS 2000u
+#define SPIN_NS 1000000u              // a waiting flip yields this long, then sleeps 1 ms a pass
+#define DELAYED_CLOSES 5
+#define MAX_DELAY_MS 1500             // below WAIT_LIMIT_MS, so a delayed job never outlasts a waiting flip
+#define LOGGED 8                      // log lines of each kind; the counts are logged once, at FLIPS_REPORT
+#define FLIPS_REPORT 3600u            // about a minute of frames: the start-up window is long over
+
+static int running_jobs, flipping;    // the handshake; seq-cst atomics
+static int setup_state;               // 0 not yet, 1 being read, 2 done
+static int sync_on = 1, watch, delay_ms;
+static int flip_waits, job_at_flip, moved_closes, delayed;
+static uint32_t flips;
+static _Thread_local int in_job, in_flip, is_flip_thread, slot_at_open = -1;
+
+static void setup(void) {
+    if (__atomic_load_n(&setup_state, __ATOMIC_ACQUIRE) == 2) return;
+    int expect = 0;
+    if (!__atomic_compare_exchange_n(&setup_state, &expect, 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        while (__atomic_load_n(&setup_state, __ATOMIC_ACQUIRE) != 2) plat_yield();
+        return;
+    }
+#ifndef XCX_NO_TEST_HOOKS
+    watch = test_key_set("XCX_RENDER_LIST_WATCH");
+    const char *d = test_key("XCX_RENDER_LIST_DELAY_MS");
+    if (d) {
+        long v = strtol(d, NULL, 10);
+        delay_ms = v < 0 ? 0 : v > MAX_DELAY_MS ? MAX_DELAY_MS : (int)v;
+    }
+    if (watch) sync_on = 0;
+    if (watch || delay_ms)
+        rt_log("render lists: test keys: the flip %s; once it has flipped, the first %d closes on another thread "
+               "wait %d ms", watch ? "does not wait (XCX_RENDER_LIST_WATCH)" : "waits for the render job",
+               DELAYED_CLOSES, delay_ms);
+#endif
+    __atomic_store_n(&setup_state, 2, __ATOMIC_RELEASE);
+}
+
+// Runs the job itself (the hook returns 1 so the generated body is skipped), counted, with no flip under way.
+int rt_render_job(Cpu *c) {
+    if (in_job) return 0;   // the call below, back in the generated function: run its body
+    setup();
+    for (;;) {
+        if (__atomic_load_n(&sync_on, __ATOMIC_SEQ_CST) && __atomic_load_n(&flipping, __ATOMIC_SEQ_CST)) {
+            int away = kern_core_away();
+            while (__atomic_load_n(&flipping, __ATOMIC_SEQ_CST)) plat_yield();
+            kern_core_back(&away);
+        }
+        __atomic_add_fetch(&running_jobs, 1, __ATOMIC_SEQ_CST);
+        if (!__atomic_load_n(&sync_on, __ATOMIC_SEQ_CST) || !__atomic_load_n(&flipping, __ATOMIC_SEQ_CST)) break;
+        __atomic_sub_fetch(&running_jobs, 1, __ATOMIC_SEQ_CST);
+    }
+    in_job = 1;
+    rt_call(c, F_JOB, 0);
+    in_job = 0;
+    __atomic_sub_fetch(&running_jobs, 1, __ATOMIC_SEQ_CST);
+    return 1;
+}
+
+// The open and close hooks serve the test keys only.
+void rt_render_list_open(Cpu *c) {
+    (void)c;
+    setup();
+    if (watch || delay_ms) slot_at_open = (int)LD32(SLOT);
+}
+
+void rt_render_list_close(Cpu *c) {
+    (void)c;
+    setup();
+    if (!watch && !delay_ms) return;
+    if (delay_ms > 0 && !is_flip_thread && __atomic_load_n(&flips, __ATOMIC_RELAXED) > 0 &&
+        __atomic_load_n(&delayed, __ATOMIC_RELAXED) < DELAYED_CLOSES) {
+        int n = __atomic_add_fetch(&delayed, 1, __ATOMIC_RELAXED);
+        if (n <= DELAYED_CLOSES) {
+            rt_log("render lists: test delay %d of %d: closing a list of slot %d in %d ms", n, DELAYED_CLOSES,
+                   slot_at_open, delay_ms);
+            int away = kern_core_away();
+            plat_sleep_ms((uint32_t)delay_ms);
+            kern_core_back(&away);
+        }
+    }
+    int now = (int)LD32(SLOT);
+    if (slot_at_open >= 0 && now != slot_at_open) {
+        int n = __atomic_add_fetch(&moved_closes, 1, __ATOMIC_RELAXED);
+        if (n <= LOGGED)
+            rt_log("render lists: a list opened in slot %d closes in slot %d (a flip ran while it was open)",
+                   slot_at_open, now);
+    }
+    slot_at_open = -1;
+}
+
+// Waits until no job runs, then lets the generated flip run with new jobs held back until it returns.
+int rt_render_list_flip(Cpu *c) {
+    if (in_flip) return 0;   // the call below
+    setup();
+    is_flip_thread = 1;
+    uint32_t n_flip = __atomic_add_fetch(&flips, 1, __ATOMIC_RELAXED);
+    if (n_flip == FLIPS_REPORT)
+        rt_log("render lists: after %u flips: %d waited for the render job, %d met it unwaited, %d lists closed in "
+               "another slot than they opened in", n_flip, __atomic_load_n(&flip_waits, __ATOMIC_RELAXED),
+               __atomic_load_n(&job_at_flip, __ATOMIC_RELAXED), __atomic_load_n(&moved_closes, __ATOMIC_RELAXED));
+    // in_job: a flip from inside a job on this thread would wait for itself (no game path does this)
+    int wait = __atomic_load_n(&sync_on, __ATOMIC_SEQ_CST) && !in_job;
+    if (wait) __atomic_store_n(&flipping, 1, __ATOMIC_SEQ_CST);
+    if (__atomic_load_n(&running_jobs, __ATOMIC_SEQ_CST) > in_job) {
+        if (!wait) {
+            int n = __atomic_add_fetch(&job_at_flip, 1, __ATOMIC_RELAXED);
+            if (n <= LOGGED) rt_log("render lists: flip while the render job runs, not waited for");
+        } else {
+            uint64_t t0 = plat_now_ns(), limit = (uint64_t)WAIT_LIMIT_MS * 1000000u, t;
+            int late = 0, away = kern_core_away();
+            while (__atomic_load_n(&running_jobs, __ATOMIC_SEQ_CST) > 0) {
+                t = plat_now_ns() - t0;
+                if (t > limit) {
+                    late = 1;
+                    break;
+                }
+                if (t < SPIN_NS) plat_yield();
+                else plat_sleep_ms(1);
+            }
+            kern_core_back(&away);
+            int n = __atomic_add_fetch(&flip_waits, 1, __ATOMIC_RELAXED);
+            if (late) {
+                __atomic_store_n(&sync_on, 0, __ATOMIC_SEQ_CST);
+                rt_log("render lists: flip waited %u ms for the render job; going ahead, and no flip waits from now on",
+                       WAIT_LIMIT_MS);
+            } else if (n <= LOGGED) {
+                rt_log("render lists: flip waited %.2f ms for the render job", (double)(plat_now_ns() - t0) / 1e6);
+            }
+        }
+    }
+    in_flip = 1;
+    rt_call(c, F_FLIP, 0);
+    in_flip = 0;
+    if (wait) __atomic_store_n(&flipping, 0, __ATOMIC_SEQ_CST);
+    return 1;
+}

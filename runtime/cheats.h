@@ -23,6 +23,9 @@ void cheats_start(void);
 int cheats_active(void);   // cheats are on and at least one is switched on (or a master code runs)
 // The buttons the game was handed this poll (nn::hid bits), for the cheats that wait for a button.
 void cheats_keys(uint64_t buttons);
+// 1 while a switched-on cheat acts on all of these buttons held at once (nn::hid bits). input.c then leaves the chord
+// to the game and the cheat instead of taking it for its own (L+R+ZL+ZR, the Quit Game prompt).
+int cheats_wait_for(uint64_t buttons);
 
 // For the menu, from its thread. The rows stay valid until cheats_reload.
 int cheats_count(void);

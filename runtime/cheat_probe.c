@@ -188,6 +188,15 @@ int probe_cheats(void) {
     CHECK(f.cheats[0].refused == 1 && u32_at(0xE4) == 2, "a refused write");
     cheat_free(&f);
 
+    // the buttons a cheat waits for (the quit chord L+R+ZL+ZR stands aside for one that needs it)
+    CHECK(parse("[8]\n800003C0\n04000000 00000000 00000001\n20000000\n[C4]\nC4000000 00000000 000003C0\n"
+                "04000000 00000000 00000001\n20000000\n[other]\n80000300\n20000000\n",
+                &f), "parse");
+    CHECK(cheat_waits_for(&f.cheats[0], 0x3C0) && cheat_waits_for(&f.cheats[1], 0x3C0) &&
+          cheat_waits_for(&f.cheats[0], 0x300), "a condition on four buttons waits for them and for two of them");
+    CHECK(!cheat_waits_for(&f.cheats[2], 0x3C0) && cheat_waits_for(&f.cheats[2], 0x300), "two are not four");
+    cheat_free(&f);
+
     // a loop that never ends gives up
     run("[x]\n30000000 00000000\n31000000\n", 0, 1);
 

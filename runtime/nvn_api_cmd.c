@@ -732,17 +732,31 @@ static int ui_caller(const Cpu *c) {
 // The game draws the interface as a list of top-level nodes (the loop returning to main+0xa434b4), and each piece of the
 // HUD or a menu hangs off one of them. A node's saved register in the frame below that loop tells them apart. A node that
 // stays on one side of the screen moves to that edge once narrowed; one that spans the centre, as world labels do, stays.
+// A node can also hold a list of elements made at run time (main+0xa3b8a0..0xa3b8cc walks it). Its world labels go on
+// through a depth-sorted draw (main+0xa3cdc0) and have no node. An item whose elements draw as an ordinary subtree
+// (main+0xa3b878) is a node of its own, flagged in ui_list_item: the Skell fuel gauge under the minimap, which stayed at
+// its 16:9 place with no node (#250), but also the pause menu's lower panel, whose character pane goes to the right edge
+// with ui_edge_pane while its Skell box stays in the middle. So ui_shift moves an item only when all of it lies on one
+// side of the centre, and one it leaves there goes to ui_edge_pane as before.
 #define UI_ROOT_LR (MOD_MAIN_BASE + 0xa434b4)
 #define UI_EDGE_SIDE 0.33f
 #define UI_EDGE_EXACT 0.002f   // an element end this close to a canvas edge is placed on the screen edge (ui_fit)
 #define UI_EDGE_WIDE 0.5f      // ... when the element is at least this wide in clip space
 #define UI_LIST_LR (MOD_MAIN_BASE + 0xa3b8cc)   // a node reached through the parent's list: made at run time, world labels
+#define UI_CHILD_LR (MOD_MAIN_BASE + 0xa3b878)  // an element's children, drawn in order
+static _Thread_local int ui_list_item;   // ui_node's last node is an item of a run-time list
 static uint64_t ui_node(const Cpu *c) {
-    uint64_t a = c->x[29], below = 0, lr = 0;
+    uint64_t a = c->x[29], below = 0, item = 0, lr = 0, lr2 = 0;
+    ui_list_item = 0;
     for (int d = 0; d < 16 && a && ui_readable(a, 0x48); d++) {
         const uint64_t *q = (const uint64_t *)(uintptr_t)a;
-        if (q[1] == UI_ROOT_LR) return lr == UI_LIST_LR ? 0 : below;
-        below = q[8], lr = q[1];
+        if (q[1] == UI_ROOT_LR) {
+            if (lr != UI_LIST_LR) return below;
+            // The list item's saved register sits one frame further from the loop than a node's.
+            ui_list_item = lr2 == UI_CHILD_LR && item;
+            return ui_list_item ? item : 0;
+        }
+        lr2 = lr, item = below, below = q[8], lr = q[1];
         a = q[0];
     }
     return 0;
@@ -795,6 +809,10 @@ static int ui_side_for(int side, float mid, float lo, float hi) {
     return want;
 }
 
+// A run-time list item (ui_list_item) goes to a side only if none of its elements in its last whole frame crossed the
+// centre: the pause menu's lower panel has its median right of the side line although its Skell box sits in the middle.
+static int ui_list_side(int want, float lo, float hi) { return (want > 0 && lo >= 0) || (want < 0 && hi <= 0) ? want : 0; }
+
 static float ui_shift(uint64_t node, float lo, float hi, float k) {
     static _Thread_local struct {
         uint64_t node;
@@ -802,6 +820,7 @@ static float ui_shift(uint64_t node, float lo, float hi, float k) {
         float c[UI_NODE_CENTRES], lw, rw, lo, hi;   // lo, hi: the leftmost and rightmost element ends
         int n, have, side, hold;
     } seen[32];
+    int list = ui_list_item;
     static _Thread_local unsigned next;
     if (!node) return 0;
     uint32_t frame = __atomic_load_n(&ui_frames, __ATOMIC_RELAXED);
@@ -819,6 +838,7 @@ static float ui_shift(uint64_t node, float lo, float hi, float k) {
         if (seen[i].have) {
             int want = ui_spans(seen[i].lw, seen[i].rw) ? 0
                      : ui_side_for(seen[i].side, ui_median(seen[i].c, seen[i].n), seen[i].lo, seen[i].hi);
+            if (list) want = ui_list_side(want, seen[i].lo, seen[i].hi);
             if (want == seen[i].side) seen[i].hold = 0;
             else if (seen[i].side || frame - seen[i].centred < UI_NODE_SETTLED || ++seen[i].hold >= UI_SIDE_HOLD)
                 seen[i].side = want, seen[i].hold = 0;
@@ -832,7 +852,7 @@ static float ui_shift(uint64_t node, float lo, float hi, float k) {
     if (centre > UI_EDGE_SIDE && hi - lo > seen[i].rw) seen[i].rw = hi - lo;
     if (lo < seen[i].lo) seen[i].lo = lo;
     if (hi > seen[i].hi) seen[i].hi = hi;
-    if (!seen[i].have)   // the node's first frame: what it has drawn so far
+    if (!seen[i].have && !list)   // the node's first frame: what it has drawn so far
         seen[i].side = ui_spans(seen[i].lw, seen[i].rw) ? 0
                      : ui_side_for(seen[i].side, ui_median(seen[i].c, seen[i].n), seen[i].lo, seen[i].hi);
     return seen[i].side < 0 ? k - 1 : seen[i].side > 0 ? 1 - k : 0;
@@ -953,7 +973,8 @@ static void ui_rect(const Cpu *c, float *x, float *w, float y, float h, int view
     float mid = out[0] / 2.0f, lo = *x / mid - 1, hi = (*x + *w) / mid - 1;
     uint64_t nd = ui_node(c);
     float shift = ui_shift(nd, lo, hi, k);
-    if (!nd) {   // a list's rect inside an edge pane (the pause pane's portrait and level rings) moves with the pane
+    // A list's rect inside an edge pane (the pause pane's portrait and level rings) moves with the pane.
+    if (!nd || (ui_list_item && shift == 0)) {
         cmd_t *o = cmd_of(c);   // the caller records the rect next, at the end of the recording
         ui_late_t late = {viewport ? UI_LATE_VIEWPORT : UI_LATE_SCISSOR, NULL, (size_t)(o->cur - o->seg), (1 - k) * mid};
         int side = ui_edge_pane(c, lo, hi, 1 - 2 * (y + h) / out[1], 1 - 2 * y / out[1], 0, 0, late);
@@ -965,25 +986,32 @@ static void ui_rect(const Cpu *c, float *x, float *w, float y, float h, int view
 }
 
 // A frosted pane (the Stats pane in Ground Gear, the Soul Challenge banner) first blurs the part of the frame behind it into
-// a small target. Its block, bound while that target is set, holds that part as texture coordinates: scale and offset
-// across, the same down, then 1 1 0 0. The pane itself narrows and may move to an edge, so the part it blurs follows it;
-// otherwise the pane shows, squeezed, what lies behind its 16:9 place.
+// a small target. Its block, bound while that target is set, holds that part as texture coordinates: scale, slant and
+// offset across, the same down, then 1 1 0 0. The pane itself narrows and may move to an edge, so the part it blurs
+// follows it; otherwise the pane shows, squeezed, what lies behind its 16:9 place. The tabs of the map's L/R bar are
+// slanted (across depends on down, 0.024 over the tab's height), and they blurred the map behind their 16:9 place: the
+// probe icon to the bar's left showed blurred inside it, and the FrontierNav tab's highlight reached too far left (#90).
 #define UI_BACKDROP_SIZE 0x130
 static void ui_fit_backdrop(const Cpu *c, uint64_t addr, float k) {
-    static _Thread_local struct { uint64_t addr; float x; } done[8];
+    static _Thread_local struct { uint64_t addr; float x, ox; } done[8];
     float *f = (float *)(uintptr_t)addr;
-    if (f[1] != 0 || f[2] != 0 || f[4] != 0 || f[6] != 0 || f[8] != 1 || f[9] != 1 || f[10] != 0 || f[11] != 0) return;
-    if (!(f[0] > 0 && f[3] >= 0 && f[3] + f[0] <= 1.001f && f[5] > 0)) return;
+    if (f[2] != 0 || f[4] != 0 || f[6] != 0 || f[8] != 1 || f[9] != 1 || f[10] != 0 || f[11] != 0) return;
+    float a = f[3] + (f[1] < 0 ? f[1] : 0), b = f[3] + f[0] + (f[1] > 0 ? f[1] : 0);   // the part's ends across
+    if (!(f[0] > 0 && fabsf(f[1]) < f[0] && a >= -0.001f && b <= 1.001f && f[5] > 0)) return;
     unsigned slot = (unsigned)(addr >> 4) % 8;   // narrow already when bound again
-    if (done[slot].addr == addr && done[slot].x == f[0]) return;
-    float lo = 2 * f[3] - 1, hi = lo + 2 * f[0];   // the pane's reach in clip space, as ui_fit sees the pane
+    if (done[slot].addr == addr && done[slot].x == f[0] && done[slot].ox == f[3]) return;
+    float lo = 2 * a - 1, hi = 2 * b - 1;   // the pane's reach in clip space, as ui_fit sees the pane
     float shift = ui_shift(ui_node(c), lo, hi, k);
-    f[0] *= k, f[3] = (lo * k + shift + 1) / 2;
-    done[slot].addr = addr, done[slot].x = f[0];
+    f[0] *= k, f[1] *= k, f[3] = (f[3] * 2 * k - k + shift + 1) / 2;
+    done[slot].addr = addr, done[slot].x = f[0], done[slot].ox = f[3];
+}
+
+static void ui_fit_done(uint64_t *at, float *x, uint64_t addr, const float *f) {
+    *at = addr, x[0] = f[0], x[1] = f[3], x[2] = f[5], x[3] = f[7];
 }
 
 static void ui_fit(const Cpu *c, int st, uint64_t addr, uint64_t size) {
-    static _Thread_local struct { uint64_t addr; float x; } done[64];
+    static _Thread_local struct { uint64_t addr; float x[4]; } done[64];   // x: the block's f[0] f[3] f[5] f[7] once narrowed
     float k = res_ui_fit();
     if (k >= 1 || st != 0 || c->x[30] != UI_BIND_LR) return;
     if (!ui_on_output) {
@@ -996,8 +1024,14 @@ static void ui_fit(const Cpu *c, int st, uint64_t addr, uint64_t size) {
     // 60 fps to 10 on a wide frame.
     float *f = (float *)(uintptr_t)addr;
     if (f[2] != 0 || f[6] != 0 || f[8] != 0 || f[9] != 0 || f[10] != 0 || f[11] != 0) return;
-    unsigned slot = (unsigned)(addr >> 4) % 64;   // a block bound for a second draw is narrow already
-    if (done[slot].addr == addr && done[slot].x == f[0]) return;
+    // A block bound for a second draw is narrow already. It is known by its address and its rect as narrowed: the width
+    // alone is not enough, as the game reuses the addresses for other elements frame by frame, and the world labels come
+    // in fixed widths, some half of another (0.35 and 0.175 of the clip width). A fresh label at the address of one
+    // narrowed to its own width passed for done and kept the canvas's scale for that frame: twice as wide and twice as
+    // far from the centre, as NPC names and icons flashed at some camera angles (#224).
+    unsigned slot = (unsigned)(addr >> 4) % 64;
+    if (done[slot].addr == addr && done[slot].x[0] == f[0] && done[slot].x[1] == f[3] && done[slot].x[2] == f[5] &&
+        done[slot].x[3] == f[7]) return;
     float a = f[3], b = f[3] + f[0], lo = a < b ? a : b, hi = a < b ? b : a;
     // An element as wide as the canvas, or a tall shade over a whole side, keeps its full reach. Tall means over three
     // quarters of the canvas's height: the Load Game rows and the Active Members level linework (the lower right quarter)
@@ -1017,7 +1051,7 @@ static void ui_fit(const Cpu *c, int st, uint64_t addr, uint64_t size) {
     // (0.27 of the canvas width in clip space), segment outlines, icons and world markers sit on such lists and end on a
     // canvas edge whenever they are scrolled there, and stretching one smeared it over its neighbours (#90, #91).
     int right = fabsf(hi - 1) < UI_EDGE_EXACT && lo >= -UI_EDGE_EXACT, left = fabsf(lo + 1) < UI_EDGE_EXACT && hi <= UI_EDGE_EXACT;
-    if (!nd) {
+    if (!nd || (ui_list_item && shift == 0)) {
         float y0 = f[7], y1 = f[7] + f[5];
         // A pane slides in from its side, its shade past the canvas edge until it settles on it.
         int past = (hi >= 1 - UI_EDGE_EXACT && lo >= -UI_EDGE_EXACT && lo < 1) - (lo <= UI_EDGE_EXACT - 1 && hi <= UI_EDGE_EXACT && hi > -1);
@@ -1027,13 +1061,13 @@ static void ui_fit(const Cpu *c, int st, uint64_t addr, uint64_t size) {
         if (side == UI_PANE_STRETCH) {
             float p = right ? (1 - lo * k) / (hi - lo) : (hi * k + 1) / (hi - lo), q = right ? 1 - p * hi : -1 - p * lo;
             f[0] *= p, f[3] = f[3] * p + q;
-            done[slot].addr = addr, done[slot].x = f[0];
+            ui_fit_done(&done[slot].addr, done[slot].x, addr, f);
             return;
         }
         shift = side < 0 ? k - 1 : side > 0 ? 1 - k : 0;
     }
     f[0] *= k, f[1] *= k, f[3] = f[3] * k + shift;
-    done[slot].addr = addr, done[slot].x = f[0];
+    ui_fit_done(&done[slot].addr, done[slot].x, addr, f);
 }
 
 // Uniform and storage buffers: one record per binding (CB_SIZE/ADDRESS 4 words + CB_BIND 1 on hardware).

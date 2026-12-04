@@ -16,9 +16,13 @@
 #include "achievements.h"
 #include "cfg.h"
 #include "cheats.h"
+#include "dev_state.h"
+#include "dev_warp.h"
 #include "fs.h"
 #include "gfx.h"
+#include "mod_state.h"
 #include "nvn_api.h"
+#include "test_hooks.h"
 #include "vk.h"
 #include "platform/platform.h"
 
@@ -401,14 +405,22 @@ static void crash_test(uint64_t n) {
 
 // A --seconds run ends at the first present after the world clock (game time since the save's first frame,
 // frame_step_world_us) passed S seconds, so a run covers the same game time at any frame rate; any other frame is
-// counted by the back end only.
+// counted by the back end only. A test plan that ended (test_hooks_frame) ends the run the same way.
 void rt_frame_presented(const tex_t *t, uint64_t n) {
     const RtConfig *cfg = rt_config();
+    rt_aniso_update();
     hang_note_present();
     crash_test(n);
     series_shot(t, n);
+    rt_grass_update();
+    rt_objlod_update();
+    rt_crowd_update();
+    rt_day_length_update();
+    rt_dawn_dusk_update();
+    mod_state_update();   // a save the game loaded: its mods' state (runtime/mod_state.c)
+    int quit = TEST_HOOKS_ON() && test_hooks_frame(n);   // a test plan that ended asks the run to end here
     int64_t w = cfg->seconds ? frame_step_world_us() : -1;
-    if (w < 0 || (double)w < cfg->seconds * 1e6) return;
+    if (!quit && (w < 0 || (double)w < cfg->seconds * 1e6)) return;
     if (cfg->shot) save_shot(t, cfg->shot);
     GfxStats g = gfx_stats();
     rt_logf("boot: frames %llu presented (nvn calls %llu, distinct %llu, unimplemented %llu, validation errors %llu, "
@@ -443,7 +455,8 @@ static void guest_main(Cpu *c) {
 static void prewarm_main(void *arg) {
     (void)arg;
     vk_pipeline_prewarm();
-    const char *prep = cfg_get("XCX_TEST_PREPARE_SHADERS");   // Task 2.3 test hook; Task 2.6 builds the preparation
+    gfx_shader_prepare_start();   // its own thread: the guest does not wait for it
+    const char *prep = getenv("XCX_TEST_PREPARE_SHADERS");   // Task 2.3 test hook; Task 2.6 builds the preparation
     if (prep && !strcmp(prep, "1")) {
         int cpus = (int)plat_cpu_count();
         gfx_shader_prepare_recorded(cpus, cpus / 2 > 16 ? 16 : cpus / 2 < 1 ? 1 : cpus / 2);
@@ -454,15 +467,22 @@ static void prewarm_main(void *arg) {
 void rt_boot(void) {
     check_npdm();
     if (!rt_config()->shot) vk_pipeline_async_enable();   // a --shot image must not depend on build timing
+    gfx_shader_cache_clear_at_start();   // the menu's "Clear shader cache", before the prewarm reads any of it
     // Shaders and pipelines recorded in earlier runs are made ready while the modules load; the guest waits for them.
     PlatThread *warm = plat_thread_new(prewarm_main, NULL, "prewarm");
     ldr_load(rt_config()->exefs);
     rt_patches_init();
+    rt_dawn_dusk_init();
+    rt_aniso_init();
     frame_step_init();
     res_init();
+    rt_grass_init();
+    rt_crowd_init();
     voice_lang_init();
     cheats_start();
     achievements_start();
+    dev_state_start();
+    dev_warp_start();
     cb_addr[0] = hostfn_register("<rtld loader_ready>", cb_loader_ready);
     cb_addr[1] = hostfn_register("<rtld module_inits>", cb_module_inits);
     cb_addr[2] = hostfn_register("<rtld module_finis>", cb_module_finis);

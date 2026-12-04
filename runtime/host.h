@@ -178,8 +178,32 @@ int mem_frozen(uint64_t a);                                // the 2 MiB region o
                                                            // since its freeze
 void mem_thaw(uint64_t a, uint64_t n);                     // makes the frozen regions over [a, a+n) writable again;
                                                            // before a kernel write (file read) into guest memory
+uint32_t mem_unmapped(uint64_t a, uint64_t n, uint32_t *seen);
+                                                           // 1 when pages of [a, a+n) were decommitted (heap shrink,
+                                                           // UnmapPhysicalMemory, stack moves) or made read-only or
+                                                           // no-access since *seen (0: never asked), then *seen = now
 void mem_freeze_stats(uint64_t *frozen, uint64_t *freezes, uint64_t *fault_thaws, uint64_t *other_thaws);
                                                            // regions frozen now; freezes and thaws since the last call
+// Copy-on-write snapshots (memory.c, "copy-on-write blocks"): the async replay reads guest memory as of a submission.
+// Submissions are numbered by mem_cow_begin. A block protected at submission p and written at q keeps a copy of its
+// bytes valid for submissions p..q until the replay is done with q.
+void mem_cow_init(int blk_shift, uint64_t arena_bytes);   // 0 arena: off
+int mem_cow_on(void);
+int mem_cow_blk_shift(void);
+uint64_t mem_cow_arena_bytes(void);
+uint32_t mem_cow_begin(void);                              // game thread, at a submit: its number; holds the lock
+void mem_cow_protect(uint64_t lo, uint64_t hi);            // between begin and end: the whole blocks of [lo, hi)
+void mem_cow_end(void);                                    // releases idle regions, drops the lock
+void mem_cow_done(uint32_t s);                             // replay: submission s recorded; its copies may go
+// Replay, recording submission s: n bytes at a (inside one block) as of s into dst. Returns 2 when they came from a
+// saved copy, 1 from a block still protected since s or earlier, 0 live (not protected: as before, read late).
+// *when is the plat_now_ns time the bytes are from: the save's, else now.
+int mem_cow_read(uint64_t a, uint64_t n, uint32_t s, void *dst, uint64_t *when);
+uint64_t mem_cow_oldest(void);                             // the plat_now_ns time of the oldest saved copy held, else now
+void mem_cow_stats(uint64_t out[15]);                      // protects, faults, saves, overflows, releases, protected
+                                                           // blocks now, saves held now, fault ns; protect pass: lock
+                                                           // wait, state and protect ns, protect calls, state calls,
+                                                           // the longest pass ns; blocks skipped in a thaw hold; since the last call
 void mem_kernel_free(void *p, uint64_t size);              // TLR/TLS reuse after thread exit
 
 // ---- modules (loader.c)
@@ -278,17 +302,39 @@ void res_sizes(unsigned out[2], unsigned scene[2]);      // the output and scene
 // ---- code patches (patches.c) and the frame step (frame_rate.c)
 void rt_patches_init(void);                                // after ldr_load: switches from the environment, the patch
                                                            // page committed; logs the sets
+void rt_aniso_init(void);                                   // after patches: initializes the anisotropic filtering level
+void rt_aniso_update(void);                                 // at every present: applies a changed live menu setting
 int rt_patch_set(const char *name);                        // index of a set of generated patches.h, -1 if absent
 int rt_patch_enabled(int set);                             // the set is on (0 for -1)
 void rt_patch_disable(int set);                            // before the guest starts: a set needs another that is off
 void rt_patch_switch(int set, int on);                     // at run time (live settings): each site takes the new code
                                                            // the next time it runs
 void *rt_patch_page(void);                                 // the page the patched code reads (NULL without the table)
+void rt_grass_init(void);                                  // after rt_patches_init: XCX_GRASS_DISTANCE (grass.c)
+void rt_grass_update(void);                                // at every present: applies a changed grass distance
+int rt_grass_available(void);                              // the grass patch set exists (the 2.0.0 update)
+void rt_objlod_update(void);                               // at every present: XCX_OBJECT_LOD_RANGE (objlod.c)
+int rt_objlod_available(void);                             // the 2.0.0 update's map object settings were found
+// the automatic object detail range (objlod.c): its state for the menu; 0 when Auto is not in effect
+int rt_objlod_status(float *now_m, float *max_m, float *busy_ms, float *budget_ms);
+uint64_t perf_last_frame(uint64_t *interval_ns, uint64_t *pace_ns);   // perf.c: the last frame's interval and pacing wait
+void rt_crowd_init(void);                                  // after rt_patches_init: XCX_CROWD_DISTANCE (crowd.c)
+void rt_crowd_update(void);                                // at every present: applies a changed crowd distance
+int rt_crowd_available(void);                              // the crowd patch set exists (the 2.0.0 update)
+// The Effects rows can apply on this game build (the 2.0.0 update; vk_exec_draw.c): the menu grays them otherwise, and
+// the depth of field stays off whatever xcx.ini or the environment says (vk_bokeh.c read_setting).
+int rt_effects_available(void);
 void frame_step_init(void);                                // after rt_patches_init: the real-time step's first value
 int frame_step_realtime(void);                             // the real-time step is on: presents ignore the interval
 int frame_rate_paced(void);                                // XCX: the game runs at the frame limit (frame_rate.c)
 uint64_t frame_step_cap_ns(void);                          // with the real-time step: the shortest frame in ns
 double frame_step_limit_hz(void);                         // the frame rate the limit gives (overlay); 0 unknown
+// Restarts the game (the F1 Mods tab's Restart now): starts a copy that waits for this process to end, then closes
+// the window as Quit game does. 0 when the copy could not be started (nothing is closed then). Runs once: later
+// calls do nothing and return 1.
+int rt_restart_game(void);
+// 1 once rt_restart_game has started the copy (the Restart buttons are disabled from then on).
+int rt_restart_started(void);
 int64_t frame_step_world_us(void);                         // game time since the loaded save's first frame, -1 before
                                                            // (XCX_FPS_LIMIT, live)
 int boot_shot_request(const char *name, float x0, float y0, float x1, float y1);   // the next present as <XCX_SHOTS_DIR>/<name>.png, cropped (fractions); 0 if one is pending
@@ -306,6 +352,13 @@ int rt_knob_n(const char *name, int def);
 #define RT_KNOB_ON(mode) ((mode) == 2 ? rt_ab() : (mode))
 void frame_step_present(uint64_t display_ns, int interval); // nvnQueuePresentTexture: the frame's display time and
                                                            // present interval (60 Hz ticks)
+// ---- day length (day_length.c): XCX_DAY_LENGTH, the game clock's speed
+void rt_day_length_update(void);                           // every present
+int rt_day_length_state(void);                             // 0 not this game build, 2 the clock didn't read as one, 1 on
+double rt_day_length_hours(void);                          // the time of day in hours [0, 24), -1 without the clock
+void rt_dawn_dusk_init(void);                              // after rt_patches_init: its four sets off, page neutral
+void rt_dawn_dusk_update(void);                            // every present: Dawn and dusk, Night darkness (dawn_dusk.c)
+
 // ---- boot (boot.c, main.c)
 typedef struct { const char *exefs, *romfs, *profile; int boot; double seconds; const char *shot, *gpu; } RtConfig;
                                                            // romfs: directory with romfs.bin and index.json;

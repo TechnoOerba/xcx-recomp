@@ -1,7 +1,11 @@
 #include "mods.h"
 // xcx.exe entry: reserves the guest address space, parses the command line and runs one mode.
 //
-//   xcx.exe [--exefs DIR] [--romfs DIR] [--profile DIR] <mode>
+//   xcx.exe [--exefs DIR] [--romfs DIR] [--profile DIR] [--set KEY=VALUE]... [--fullscreen | --windowed] <mode>
+//     --set KEY=VALUE   a setting of xcx.ini (any case, XCX_ optional), as if the environment set XCX_KEY:
+//                       it wins over xcx.ini (cfg.c cfg_args); repeatable; an unknown key stops with exit 2
+//     --fullscreen, --windowed    --set FULLSCREEN=1, --set FULLSCREEN=0
+//     --help            this list on stdout, exit 0
 //     --selftest        layout, dispatch table and host-function registry; needs no game files
 //     --probe-loader    load and relocate the modules, check them against the measured 1.2.1 values
 //     --probe-kernel, --probe-ipc, --probe-services, --probe-fs    host probes
@@ -21,6 +25,7 @@
 // rt_ticks, the function profiler hook), logging, SHA-256, and the crash reporter (a vectored exception handler that
 // names the lifted function, the guest registers and the guest frame-pointer chain).
 #include <limits.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,6 +40,7 @@
 #include "sha256.h"
 #include "bug_report.h"
 #include "pii_mask.h"
+#include "test_hooks.h"
 
 #define MAX_MODULES 16
 
@@ -526,11 +532,18 @@ static double now_s(void) { return (double)plat_now_ns() / 1e9; }
 static volatile int host_probe_hits;
 static void host_probe(Cpu *c) { host_probe_hits++; c->x[0] = 42; }
 
+// The level this build was compiled for (build_game.py --cpu).
 static void check_cpu(void) {
     __builtin_cpu_init();
+#ifdef __AVX2__
     int ok = __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma") && __builtin_cpu_supports("bmi2");
-    printf("cpu: x86-64-v3 (AVX2, FMA, BMI2) %s\n", ok ? "present" : "MISSING");
-    CHECK(ok, "the lifted code is built for x86-64-v3");
+    const char *level = "x86-64-v3 (AVX2, FMA, BMI2)";
+#else
+    int ok = __builtin_cpu_supports("sse4.2") && __builtin_cpu_supports("popcnt");
+    const char *level = "x86-64-v2 (SSE4.2, POPCNT)";
+#endif
+    printf("cpu: %s %s\n", level, ok ? "present" : "MISSING");
+    CHECK(ok, "the lifted code is built for %s", level);
 }
 
 // Layout: ascending, no overlap, below 2^39, and inside the window mem_init reserved.
@@ -639,6 +652,9 @@ static void check_memory(void) {
     CHECK(mem_unmap(stack, a, 0x4000) == 0 && LD64(a + 0x10) == 0x5678, "UnmapMemory did not copy the stack back");
 
     CHECK(mem_unmap_physical(a - 0x4000, 0x20000) == 0, "UnmapPhysicalMemory");
+    const char *grace = cfg_get("XCX_PHYS_GRACE_MS");   // memory.c alias_map: a late read sees the old contents
+    if (!grace || atoi(grace) > 0)
+        CHECK(LD64(a + 0x10) == 0x5678, "unmapped physical memory is not readable in its grace period");
     mem_query(a, &q);
     CHECK(q.state == 0 && q.base == g->alias.base && q.size == g->alias.size, "QueryMemory on the free alias region");
     CHECK(mem_map_physical(a, 0x1000) == 0 && LD64(a + 0x10) == 0 && mem_unmap_physical(a, 0x1000) == 0,
@@ -717,18 +733,37 @@ static int probe_mask(void) {
     return out ? 0 : 1;
 }
 
+static const char USAGE[] =
+    "usage: %s [options] [mode]\n"
+    "\n"
+    "options:\n"
+    "  --set KEY=VALUE   a setting of xcx.ini (xcx.ini.example lists them; any case, XCX_ optional) for this run, with\n"
+    "                    the priority of the environment variable XCX_KEY: it wins over xcx.ini. Repeatable.\n"
+    "  --fullscreen      --set FULLSCREEN=1\n"
+    "  --windowed        --set FULLSCREEN=0\n"
+    "  --exefs DIR, --romfs DIR, --profile DIR\n"
+    "                    the game's ExeFS, RomFS and save folders (default: exefs/, romfs/, profile/ beside the exe)\n"
+    "  --help            this text\n"
+    "\n"
+    "modes (none: play the game):\n"
+    "  --seconds S [--shot PNG]   play until S seconds of game time, then exit (optionally saving that frame)\n"
+    "  --boot                     run the game to the first NVN call\n"
+    "  --selftest | --probe-loader | --probe-cfg | --probe-cheats | --probe-kernel | --probe-ipc | --probe-services |\n"
+    "  --probe-fs | --probe-gfx-abi | --probe-nvn | --probe-nvn-tex | --probe-window | --probe-shader | --probe-vkmem |\n"
+    "  --probe-vkexec | --probe-vkdevice | --probe-astc | --probe-movie | --probe-mask | --prepare-shaders |\n"
+    "  --warm-shaders             checks and set-up steps (runtime/main.c)\n";
+
 static int usage(const char *argv0) {
-    fprintf(stderr, "usage: %s [--exefs DIR] [--romfs DIR] [--profile DIR] [--selftest | --probe-loader | "
-                    "--probe-cfg | --probe-cheats | --probe-kernel | --probe-ipc | --probe-services | --probe-fs | --probe-gfx-abi | "
-                    "--probe-nvn | --probe-nvn-tex | --probe-window | --probe-shader | --probe-vkmem | "
-                    "--probe-vkexec | --probe-astc | --probe-movie | --probe-mask | --prepare-shaders | --warm-shaders | --boot |--seconds S [--shot PNG]]\n", argv0);
+    fprintf(stderr, USAGE, argv0);
     return 2;
 }
 
-// Paths for a copied folder (tools/package_build.py). Per path: XCX_EXEFS, XCX_ROMFS, XCX_PROFILE_DIR, else the
-// folder next to xcx.exe (exefs, romfs, profile) if it exists, else the path baked in at build time. A relative
-// value is relative to xcx.exe's folder. A build copied to another machine can name a drive that machine lacks: a
-// profile folder that cannot be made at the baked path goes next to xcx.exe instead.
+// Paths for a moved or copied folder (a Setup install moved to another drive, tools/package_build.py). Per path:
+// XCX_EXEFS, XCX_ROMFS, XCX_PROFILE_DIR (environment or xcx.ini), else the folder next to xcx.exe (exefs, romfs,
+// profile) if it exists, else the path baked in at build time. A relative value is relative to xcx.exe's folder. The
+// Setup puts profile/ next to xcx.exe, so its saves follow the folder wherever it goes. A build copied to another
+// machine can name a drive that machine lacks: a profile folder that cannot be made at the baked path goes next to
+// xcx.exe instead.
 static char pp_exefs[PLAT_PATH_MAX * 2], pp_romfs[PLAT_PATH_MAX * 2], pp_profile[PLAT_PATH_MAX * 2];
 
 static const char *portable_path(const char *dir, const char *var, const char *sub, const char *must, char *out, size_t cap,
@@ -742,6 +777,7 @@ static const char *portable_path(const char *dir, const char *var, const char *s
     }
     char probe[PLAT_PATH_MAX * 3];
     snprintf(out, cap, "%s/%s", dir, sub);
+    if (!must) return plat_dir_exists(out) ? out : fallback;   // the folder itself (profile: may still be empty)
     snprintf(probe, sizeof probe, "%s/%s", out, must);
     return plat_file_exists(probe) ? out : fallback;
 }
@@ -754,19 +790,72 @@ static void portable_paths(RtConfig *c) {
     *cut = 0;
     c->exefs = portable_path(exe, "XCX_EXEFS", "exefs", "main.npdm", pp_exefs, sizeof pp_exefs, c->exefs);
     c->romfs = portable_path(exe, "XCX_ROMFS", "romfs", "romfs.bin", pp_romfs, sizeof pp_romfs, c->romfs);
-    c->profile = portable_path(exe, "XCX_PROFILE_DIR", "profile", ".", pp_profile, sizeof pp_profile, c->profile);
+    c->profile = portable_path(exe, "XCX_PROFILE_DIR", "profile", NULL, pp_profile, sizeof pp_profile, c->profile);
 }
 
 // After the command line: a path given there or in XCX_PROFILE_DIR is the player's own and stays as it is.
+// The folder in use goes to the log, so a report of missing saves shows where the game looked (issue #247).
 static void profile_fallback(RtConfig *c) {
-    if (c->profile != rt_default_profile || !*pp_profile) return;
-    plat_file_mkdir_p(c->profile);
-    if (plat_dir_exists(c->profile)) return;
-    rt_log("cfg: cannot use the profile folder %s: using %s", c->profile, pp_profile);
-    c->profile = pp_profile;
+    if (c->profile == rt_default_profile && *pp_profile) {
+        plat_file_mkdir_p(c->profile);
+        if (!plat_dir_exists(c->profile)) {
+            rt_log("cfg: cannot use the profile folder %s: using %s", c->profile, pp_profile);
+            c->profile = pp_profile;
+        }
+    }
+    rt_log("cfg: profile folder %s", c->profile);
+}
+
+// rt_restart_game: the copy started for a restart waits up to this long for the game it replaces to close.
+#define RESTART_WAIT_MS 120000
+
+void gfx_window_request_close(void);   // ui/menu.h (C++)
+
+// Set once a restart has started a copy: a second press while the window closes (which takes a while: the save
+// flush, the pipeline cache) would start a second copy waiting on the same process, and two games on one save.
+static atomic_int restart_started;
+
+int rt_restart_started(void) { return atomic_load(&restart_started); }
+
+int rt_restart_game(void) {
+    int expect = 0;
+    if (!atomic_compare_exchange_strong(&restart_started, &expect, 1)) return 1;   // under way already
+    char set[48];
+    snprintf(set, sizeof set, "XCX_RESTART_AFTER=%u", plat_process_id());
+    // XCX_REEXEC counts this process's own address-space retries (memory.c): the copy starts its count afresh
+    static const char *const drop[] = {"XCX_REEXEC", NULL};
+    int ok = plat_start_copy(set, drop);
+    rt_log("restart: %s", ok ? "a new copy waits for this one to close" : "the new copy could not be started");
+    if (ok) gfx_window_request_close();
+    else atomic_store(&restart_started, 0);   // nothing started: the button may be tried again
+    return ok;
 }
 
 int main(int argc, char **argv) {
+    // A restart from the menu (rt_restart_game): wait for the game this replaces to close, before anything here
+    // claims memory, files or the window.
+    const char *after = getenv("XCX_RESTART_AFTER");
+    if (after && *after) {
+        uint32_t old = (uint32_t)strtoul(after, NULL, 10);
+        plat_setenv("XCX_RESTART_AFTER", NULL);
+        if (old && !plat_wait_process_exit(old, RESTART_WAIT_MS)) {
+            fprintf(stderr, "restart: the game being restarted (process %u) did not close; not starting\n", old);
+#ifdef _WIN32
+            // said where the player sees it: this copy has no window yet, and nothing else would say why it didn't start
+            MessageBoxW(NULL, L"The game being restarted did not close within two minutes, so the new copy did not "
+                        L"start. Close the old window if it is still open, then start the game again.",
+                        L"XCX Recomp: restart", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
+#endif
+            return 1;
+        }
+    }
+    // Before mem_init, which reads xcx.ini: --set and its short forms become environment variables (cfg.c cfg_args)
+    for (int i = 1; i < argc; i++)
+        if (!strcmp(argv[i], "--help") || !strcmp(argv[i], "-h")) {
+            printf(USAGE, argv[0]);
+            return 0;
+        }
+    if (!cfg_args(&argc, argv)) return 2;
     mem_init();   // first: claim the guest address space before anything else can land there; reads xcx.ini
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
@@ -820,6 +909,7 @@ int main(int argc, char **argv) {
     if (cfg.shot && !cfg.seconds) return usage(argv[0]);
     if (cfg.seconds && mode) return usage(argv[0]);
     log_open(!mode);
+    test_hooks_init();   // after the settings and the log: whether any test key is set (test_hooks.h)
     if (!mode) {
         profile_fallback(&cfg);
         cfg.boot = cfg.seconds > 0;   // --seconds starts the game like --boot, with its checkpoints

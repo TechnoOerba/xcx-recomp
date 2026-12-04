@@ -23,8 +23,8 @@ typedef struct {
     float cpu_total_pct, cpu_game_pct, cpu_temp_c;
     // memory, MB
     float ram_used_mb, ram_total_mb, ram_game_mb;
-    // GPU: load and dedicated memory from the system's counters, temperature, power and clock from NVML (NVIDIA) or
-    // ADL (AMD). gpu_game_pct: this process's part of the load (Windows; -1 elsewhere)
+    // GPU: load and dedicated memory from the system's counters, temperature, power and clock from NVML (NVIDIA),
+    // ADL (AMD on Windows) or hwmon (AMD on Linux). gpu_game_pct: this process's part of the load (Windows; -1 elsewhere)
     char gpu_name[96];
     float gpu_pct, gpu_game_pct, gpu_temp_c, gpu_power_w, gpu_clock_mhz, vram_used_mb, vram_total_mb;
     // per frame, averaged over the last half second: replay (NVN to Vulkan recording), GPU busy time (timestamps; -1

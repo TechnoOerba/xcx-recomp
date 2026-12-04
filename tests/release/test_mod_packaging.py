@@ -54,13 +54,14 @@ class ModPackaging(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             ctx = SimpleNamespace(dest=root / 'install', temp=root / 'temp', state={'version': '2.0.0'},
-                                  keys={'lift': 'test', 'extract': 'inputs'}, layout=SimpleNamespace(recomp=ROOT / 'recomp'),
+                                  keys={'lift': 'test', 'extract': 'inputs'},
+                                  layout=SimpleNamespace(recomp=ROOT / 'recomp', tools=ROOT / 'tools'),
                                   reporter=SimpleNamespace(progress=lambda *a, **k: None))
             self.assertNotEqual(steps.Lift().key(ctx), steps.fingerprint('lift-2', 'inputs', ctx.layout.recomp))
             seen = []
-            def tool(ctx, name, script, args, parse):
+            def tool(ctx, name, script, args, parse=None):   # the cheats step calls it without parse
                 seen.extend(args)
-                (ctx.temp / 'gen').mkdir(parents=True)
+                (ctx.temp / 'gen').mkdir(parents=True, exist_ok=True)
                 return 0, root / 'tool.log'
             with patch.object(steps, 'run_tool', side_effect=tool):
                 steps.Lift().run(ctx)

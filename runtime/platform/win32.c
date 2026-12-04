@@ -5,6 +5,7 @@
 #include <signal.h>
 #include <stdio.h>
 #include <windows.h>
+#include <intrin.h>
 #include <bcrypt.h>
 #include <pdh.h>
 #include <pdhmsg.h>
@@ -14,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
+#include <ctype.h>
 #include <wctype.h>
 
 #include "platform.h"
@@ -44,7 +46,7 @@ PlatThread *plat_thread_new_ex(PlatThreadFn fn, void *arg, const char *name, siz
     if (!t) return NULL;
     t->fn = fn;
     t->arg = arg;
-    t->h = CreateThread(NULL, stack ? stack : PLAT_STACK_DEFAULT, thread_main, t,
+    t->h = CreateThread(NULL, !stack ? PLAT_STACK_DEFAULT : stack < PLAT_STACK_MIN ? PLAT_STACK_MIN : stack, thread_main, t,
                         CREATE_SUSPENDED | STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
     if (!t->h) { free(t); return NULL; }
     if (name) {
@@ -106,6 +108,36 @@ uint64_t plat_thread_cpu_ns(uint32_t tid) {
              100;
     if (th) CloseHandle(th);
     return ns;
+}
+
+// GetThreadTimes advances in clock ticks (~15.6 ms), too coarse for one frame. QueryThreadCycleTime counts the
+// thread's CPU cycles; on the invariant time-stamp counter every x86-64-v3 CPU has, those are counter ticks, turned
+// into ns with the counter's rate, measured once against the performance counter over 20 ms (flight_init calls this
+// first for that). Handles stay open in a small table without a lock: the flight recorder (render thread) is the one
+// caller.
+uint64_t plat_thread_busy_ns(uint32_t tid) {
+    static struct { uint32_t tid; HANDLE h; } tab[8];
+    static double ns_per_cycle;
+    if (!tid) return 0;
+    if (!ns_per_cycle) {
+        LARGE_INTEGER f, a, b;
+        QueryPerformanceFrequency(&f);
+        QueryPerformanceCounter(&a);
+        uint64_t c0 = __rdtsc();
+        do QueryPerformanceCounter(&b); while ((double)(b.QuadPart - a.QuadPart) < f.QuadPart * 0.02);
+        uint64_t c1 = __rdtsc();
+        ns_per_cycle = (double)(b.QuadPart - a.QuadPart) * 1e9 / (double)f.QuadPart / (double)(c1 - c0);
+    }
+    HANDLE h = NULL;
+    for (int i = 0; i < 8 && !h; i++) {
+        if (tab[i].tid == tid) h = tab[i].h;
+        else if (!tab[i].tid) {
+            if (!(h = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, tid))) return 0;
+            tab[i].tid = tid, tab[i].h = h;
+        }
+    }
+    ULONG64 cyc = 0;
+    return h && QueryThreadCycleTime(h, &cyc) ? (uint64_t)(cyc * ns_per_cycle) : 0;
 }
 
 // ---- thread interruption: SuspendThread, Get/SetThreadContext, ResumeThread.
@@ -568,6 +600,58 @@ int64_t plat_file_size(const char *path) {
     return (int64_t)(((uint64_t)d.nFileSizeHigh << 32) | d.nFileSizeLow);
 }
 
+int plat_file_stat(const char *path, int64_t *size, int64_t *mtime_ns) {
+    wchar_t w[WPATH];
+    WIN32_FILE_ATTRIBUTE_DATA d;
+    if (!widen(path, w, WPATH) || !GetFileAttributesExW(w, GetFileExInfoStandard, &d)) return 0;
+    *size = (int64_t)(((uint64_t)d.nFileSizeHigh << 32) | d.nFileSizeLow);
+    *mtime_ns = (int64_t)(((uint64_t)d.ftLastWriteTime.dwHighDateTime << 32) | d.ftLastWriteTime.dwLowDateTime) * 100;
+    return 1;
+}
+
+int plat_file_identity(const char *path, uint64_t id[4]) {
+    wchar_t w[WPATH];
+    if (!widen(path, w, WPATH)) return 0;
+    HANDLE h = CreateFileW(w, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                           OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    FILE_BASIC_INFO b;
+    // FILE_ID_INFO and FileIdInfo (18) by hand: the headers declare them only for a Windows 8 target
+    struct { ULONGLONG VolumeSerialNumber; BYTE FileId[16]; } fid;
+    BY_HANDLE_FILE_INFORMATION bh;
+    // Only NTFS and ReFS are known to keep a change time and a file id a copy tool can't carry over; FAT and exFAT
+    // (USB sticks, SD cards) may report the last-write time as the change time and an id from the directory entry,
+    // so there a file overwritten in place with its size and dates kept would look the same. A network share reports
+    // the server's name for its file system (Samba says NTFS) and may give the write time as the change time, so a
+    // handle with a remote protocol (FileRemoteProtocolInfo, class 13, answers only for those) is never trusted, nor
+    // one the handle's own NT path puts under the multiple UNC provider (\Device\Mup\, where every network redirector
+    // registers), for third-party redirectors that answer no remote protocol. The handle, not the path string, so a
+    // mods folder linked to a share is caught too.
+    wchar_t fs[16] = L"", nt[WPATH];
+    union { BYTE b[512]; ULONGLONG align; } remote;
+    DWORD ntlen = GetFinalPathNameByHandleW(h, nt, WPATH, VOLUME_NAME_NT);
+    int ok = ntlen > 0 && ntlen < WPATH && _wcsnicmp(nt, L"\\Device\\Mup\\", 12) &&
+             !GetFileInformationByHandleEx(h, (FILE_INFO_BY_HANDLE_CLASS)13, &remote, sizeof remote) &&
+             GetVolumeInformationByHandleW(h, NULL, 0, NULL, NULL, NULL, fs, 16) &&
+             (!_wcsicmp(fs, L"NTFS") || !_wcsicmp(fs, L"ReFS")) &&
+             GetFileInformationByHandleEx(h, FileBasicInfo, &b, sizeof b) && b.ChangeTime.QuadPart != 0;
+    if (ok) {
+        id[0] = (uint64_t)b.ChangeTime.QuadPart;
+        if (GetFileInformationByHandleEx(h, (FILE_INFO_BY_HANDLE_CLASS)18, &fid, sizeof fid)) {   // 128-bit ids (ReFS)
+            memcpy(&id[1], fid.FileId, 16);
+            id[3] = fid.VolumeSerialNumber;
+        } else if (GetFileInformationByHandle(h, &bh)) {
+            id[1] = ((uint64_t)bh.nFileIndexHigh << 32) | bh.nFileIndexLow;
+            id[2] = 0;
+            id[3] = bh.dwVolumeSerialNumber;
+        } else {
+            ok = 0;
+        }
+    }
+    CloseHandle(h);
+    return ok && (id[1] || id[2]);
+}
+
 int plat_file_set_readonly(const char *path, int on) {
     wchar_t w[WPATH];
     if (!widen(path, w, WPATH)) return 0;
@@ -891,6 +975,71 @@ void plat_reexec(void) {
     DWORD code = 70;
     GetExitCodeProcess(pi.hProcess, &code);
     ExitProcess(code);
+}
+
+// Whether environment entry e ("NAME=value") is named name (ASCII, case-insensitive as Windows compares them).
+static int env_named(const wchar_t *e, const char *name) {
+    size_t i = 0;
+    for (; name[i]; i++)
+        if (towupper(e[i]) != (wchar_t)toupper((unsigned char)name[i])) return 0;
+    return e[i] == L'=';
+}
+
+int plat_start_copy(const char *set, const char *const *drop) {
+    // the exe by its own path: the command line's first word may be relative or unquoted
+    wchar_t exe[32768];
+    DWORD n = GetModuleFileNameW(NULL, exe, (DWORD)(sizeof exe / sizeof *exe));
+    if (!n || n >= sizeof exe / sizeof *exe) return 0;
+    // the copy's environment block: this process's, less drop and set's name, plus set
+    wchar_t *cur = GetEnvironmentStringsW();
+    if (!cur) return 0;
+    wchar_t wset[4096] = L"";
+    if (set && !MultiByteToWideChar(CP_UTF8, 0, set, -1, wset, (int)(sizeof wset / sizeof *wset))) {
+        FreeEnvironmentStringsW(cur);
+        return 0;
+    }
+    char setname[256] = "";
+    const char *eq = set ? strchr(set, '=') : NULL;
+    if (eq && (size_t)(eq - set) < sizeof setname) memcpy(setname, set, (size_t)(eq - set));
+    size_t total = 0;
+    for (const wchar_t *e = cur; *e; e += wcslen(e) + 1) total += wcslen(e) + 1;
+    wchar_t *block = malloc((total + wcslen(wset) + 2) * sizeof *block), *w = block;
+    for (const wchar_t *e = cur; block && *e; e += wcslen(e) + 1) {
+        int skip = setname[0] && env_named(e, setname);
+        for (const char *const *d = drop; d && *d && !skip; d++) skip = env_named(e, *d);
+        if (skip) continue;
+        size_t len = wcslen(e) + 1;
+        memcpy(w, e, len * sizeof *w);
+        w += len;
+    }
+    FreeEnvironmentStringsW(cur);
+    if (!block) return 0;
+    if (wset[0]) {
+        size_t len = wcslen(wset) + 1;
+        memcpy(w, wset, len * sizeof *w);
+        w += len;
+    }
+    *w++ = 0;
+    if (w == block + 1) *w = 0;   // an empty block still needs its two terminators
+    STARTUPINFOW si = {.cb = sizeof si};
+    PROCESS_INFORMATION pi;
+    wchar_t *cmd = _wcsdup(GetCommandLineW());   // CreateProcessW may write its command line
+    int ok = cmd && CreateProcessW(exe, cmd, NULL, NULL, FALSE, CREATE_UNICODE_ENVIRONMENT, block, NULL, &si, &pi);
+    free(cmd);
+    free(block);
+    if (ok) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+    return ok;
+}
+
+int plat_wait_process_exit(uint32_t pid, uint32_t ms) {
+    HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, pid);
+    if (!h) return 1;   // gone already
+    DWORD r = WaitForSingleObject(h, ms);
+    CloseHandle(h);
+    return r == WAIT_OBJECT_0;
 }
 
 int plat_mem_read(uint64_t addr, void *out, size_t n) {
@@ -1701,6 +1850,12 @@ void plat_child_stop(PlatChild *c) {
     CloseHandle(c->proc);
     free(c);
 }
+
+// Nothing on Windows: its priority classes are strict, so a below-normal translator gets almost no CPU while the game
+// and anything else keep the cores busy (the background pass ran about ten times slower on a loaded PC), and a game
+// draw that needs the shader it holds would wait with it. The pass's own threads already run below the game's.
+void plat_child_lower(PlatChild *c) { (void)c; }
+int plat_child_lowers(void) { return 0; }
 
 int plat_child_write(PlatChild *c, const void *data, size_t n) {
     DWORD put = 0;

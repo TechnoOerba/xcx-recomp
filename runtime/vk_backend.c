@@ -81,11 +81,16 @@ static void present_main(void *arg) {
         vk_present_flip();
         // XCX_TRACE=present: one line per present: the host present's interval, the interval of the game's present
         // calls (when the host present went out before back-edge pacing), the wait and how far past its target it went
-        if (rt_trace & RT_TRACE_PRESENT)
-            rt_log("present: frame %llu interval %.3f ms, game %.3f ms, waited %.3f ms, %.3f ms past target",
+        if (rt_trace & RT_TRACE_PRESENT) {
+            double pt[5];
+            vk_present_times(pt);
+            uint64_t t2 = kern_now_ns();
+            rt_log("present: frame %llu interval %.3f ms, game %.3f ms, waited %.3f ms, %.3f ms past target, "
+                   "flip %.3f ms; since last: qlock %.3f fence %.3f acquire %.3f qpresent %.3f (max %.3f) ms",
                    (unsigned long long)j.frame, last ? (t1 - last) / 1e6 : 0.0,
                    last_queued ? (j.queued - last_queued) / 1e6 : 0.0, (t1 - t0) / 1e6,
-                   j.at && t1 > j.at ? (t1 - j.at) / 1e6 : 0.0);
+                   j.at && t1 > j.at ? (t1 - j.at) / 1e6 : 0.0, (t2 - t1) / 1e6, pt[0], pt[1], pt[2], pt[3], pt[4]);
+        }
         last = t1;
         last_queued = j.queued;
         vk_pipeline_autosave();   // starts the autosave thread once
@@ -109,6 +114,9 @@ static void present_image(const tex_t *t, const int crop[4], uint64_t at_ns, uin
     static volatile int32_t n_skipped;
     vk_exec_frame_log(t, frame);
     vk_dlss_frame();
+    vk_exec_hide_ui_frame();
+    vk_ao_frame();
+    vk_bokeh_frame();
     vk_mvsurvey_frame();
     vk_mvprev_frame();
     vk_mem_census(frame);
@@ -152,6 +160,7 @@ typedef struct {
     int kind, n, has_crop, crop[4];
     uint64_t value, submit_no, at, queued;
     uint32_t base;      // RI_SUBMIT: the page write generation at the submit (vk_texture_submit_baseline)
+    uint32_t cow;       // RI_SUBMIT: its copy-on-write snapshot number (vk_mem_cow_submit), 0 none
     uint64_t *h;
     const tex_t *tex;   // RI_RELEASE: a copy the item owns (the game may reuse the object's memory)
 } ReplayItem;
@@ -217,7 +226,9 @@ static void replay_main(void *arg) {
         plat_mutex_unlock(&rl);
         if (it.kind == RI_SUBMIT) {
             vk_texture_replay_base(it.base);
+            vk_mem_cow_use(it.cow);
             uint64_t f = submit_sync(it.h, it.n);
+            vk_mem_cow_done(it.cow);
             vk_texture_replay_base(0);
             if (f != it.value)
                 rt_fatal("vk: replayed submission signalled %llu, queued as %llu", (unsigned long long)f,
@@ -409,6 +420,7 @@ static uint64_t vk_be_submit(const uint64_t *handles, int n) {
         if (!it.h) rt_fatal("vk: out of memory (replay queue)");
         memcpy(it.h, handles, sizeof *it.h * (size_t)n);
     }
+    it.cow = vk_mem_cow_submit();   // the mirrored blocks as of now: later writes save them first
     return replay_enqueue(&it);
 }
 static void vk_be_finish(void) { vk_sync_start(); replay_drain(DR_FINISH); vk_present_drain(); vk_sync_finish(); }

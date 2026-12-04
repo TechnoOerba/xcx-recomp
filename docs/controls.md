@@ -2,13 +2,13 @@
 
 Input comes from the first SDL3 gamepad, the keyboard and the mouse, merged into one Switch controller (`runtime/input_win.c`). Buttons are ORed; each stick takes the source with the larger deflection. Keys and mouse buttons count only while the game window is in the foreground. `XCX_INPUT=none` disables both (automated runs). `XCX_*` settings can also be set in `xcx.ini` next to `xcx.exe` (`input = none`, `motion = 0`, `rumble = 0`); the environment overrides the file. `XCX_RUMBLE_STRENGTH` is the rumble strength in percent (0 to 300, default 130; 0 is the same as `rumble = 0`). `XCX_RUMBLE_CURVE` is the exponent applied to the amplitude before the strength (0.2 to 1.5, default 0.6; lower makes weak pulses stronger, 1 is linear). `XCX_RUMBLE_TRIGGERS=1` also drives the impulse triggers of an Xbox pad.
 
-`XCX_PAD_LAYOUT` (`pad_layout`, the *Confirmation/Cancel* row on the Controls tab, live; options Automatic, Default and Flipped) picks which face button is Switch A:
+`XCX_PAD_LAYOUT` (`pad_layout`, the *Confirm button* row on the Controls tab, live; options Automatic, Right and Bottom) picks which face button is Switch A, the game's confirm button:
 
-- `nintendo` (shown as *Default*): by position, as on a Switch, the original layout (the table below).
-- `xbox` (shown as *Flipped*, which swaps the confirmation and cancel buttons): south A, east B, west X, north Y, as an Xbox pad labels them; on a PlayStation pad cross is A, circle B, square X, triangle Y.
+- `nintendo` (shown as *Right*): by position, as on a Switch, the original layout (the table below). Confirm is the right face button on every pad; on an Xbox pad that button is labelled B, and with Xbox button icons the prompts show B for confirm, as the XC3 recomp does.
+- `xbox` (shown as *Bottom*; confirm and cancel swap places compared with the original): south A, east B, west X, north Y, as an Xbox pad labels them; on a PlayStation pad cross is A, circle B, square X, triangle Y.
 - `auto` (default): `nintendo` for a pad whose east button SDL reports labelled A (Switch Pro Controller, Nintendo-layout pads), `xbox` for the others.
 
-The log names the layout in effect (`input: gamepad layout ...`); the menu shows it under *Automatic*. The game's button prompts stay Switch letters by default. The experimental HUD style preference below is separate from this input layout.
+The log names the layout in effect (`input: gamepad layout ...`); the menu shows the button it picked under *Automatic* ("in use: Right"). The game's button prompts stay Switch letters by default. The experimental HUD style preference below is separate from this input layout.
 
 | Switch | Gamepad (by position, Nintendo layout) | Keyboard and mouse | Action in the world |
 |---|---|---|---|
@@ -37,11 +37,13 @@ Esc is unbound in the game; it opens the settings menu and releases the mouse cu
 | F1 or Esc | Minus and Plus together | open or close the settings menu; the game gets no input while it is open |
 | F2 or F10 | L3 + R3 (both stick clicks) | performance overlay: off, frame rate, full panel |
 | F11 | | between the window and the last full mode (Borderless at first), saved to `xcx.ini` |
-| | L + R + ZL + ZR held for a second | Quit Game prompt: No has the cursor first, B or Esc also answer No; Yes closes the game as the window's close button does, without saving |
+| | L + R + ZL + ZR held for a second | Quit Game prompt: No has the cursor first, B or Esc also answer No; Yes closes the game as the window's close button does, without saving. Not while a switched-on cheat uses the four buttons (Custom Augments) |
 
-The display mode is the *Display mode* row of the Screen tab (`fullscreen` in `xcx.ini`): Window (`0`), Borderless (`borderless`, a frameless window over the monitor that the desktop keeps composing, so the taskbar, Alt+Tab and notifications come up over it) or Fullscreen (`1`, the same window, and the Vulkan driver may take the monitor for the game at the desktop's resolution). The modes never change the display's resolution. On Windows the difference between the two full modes is the swapchain's `VK_EXT_full_screen_exclusive` request (disallowed or allowed); with SDL, Fullscreen is SDL's exclusive mode at the desktop's display mode.
+The display mode is the *Display mode* row of the Display tab (`fullscreen` in `xcx.ini`): Window (`0`), Borderless (`borderless`, a frameless window over the monitor that the desktop keeps composing, so the taskbar, Alt+Tab and notifications come up over it) or Fullscreen (`1`, the same window, and the Vulkan driver may take the monitor for the game at the desktop's resolution). The modes never change the display's resolution. On Windows the difference between the two full modes is the swapchain's `VK_EXT_full_screen_exclusive` request (disallowed or allowed); with SDL, Fullscreen is SDL's exclusive mode at the desktop's display mode.
 
 The Minus+Plus combo never reaches the game. Nor do L, R, ZL and ZR once all four are down, until all four are released. In the menu the arrow keys, the D-pad or the left stick move, Enter or A selects, Q and E or L and R switch tabs, Esc or B goes back (Switch button names, as in the table above).
+
+A setting row with a list of values shows it as `< value >`: left and right step through the values, A or a click on the row takes the next one, and a click on an arrow steps that way. The value sits in a column of fixed width, the same on every row of a page (`value_column` in `runtime/ui/option_rows.cpp`: 32 % of the row, at least six font heights), so the arrows line up down the page and stay where they are while the value changes. On/off rows put On or Off in the same column, without arrows. A value or a label too long for its room is drawn smaller, down to 75 % of the font size, and is cut with "..." only if it still doesn't fit; the description pane then shows the whole text while the row is selected or under the mouse.
 
 ## Remapping
 
@@ -73,6 +75,17 @@ Mouse motion (raw input) becomes right-stick deflection. Each presented frame ta
 
 The stick direction bits (`StickLLeft` to `StickRDown`) are derived from the sticks at 50% deflection. A gamepad plugged in later is picked up within one second; with none connected the log says `input: no gamepad`.
 
+## Stick deadzone and calibration
+
+Each gamepad stick goes through `input_stick_shape` (`runtime/input_map.c`) before the game sees it. The resting offset `XCX_STICK_CENTER_L` / `_R` (`"x,y"` in raw SDL units, y down, -16384 to 16384 on each axis; unset is none) is taken off, and the deflection stretched so the edge still gives full deflection. Then the deadzone `XCX_STICK_DEADZONE_L` / `_R` (percent of full deflection, 0 to 40, default 7.63, which is 2500 of 32767; the menu steps in whole percents plus 7.63) applies in the shape `XCX_STICK_DEADZONE_SHAPE`:
+
+- `axis` (default, *Per axis*): each axis reads 0 while it is under the deadzone and passes unchanged above it. This is how the runtime always handled the sticks: at the defaults, with no calibration, the game gets exactly what it got before these settings existed.
+- `round` (*Round*): the stick reads center while its distance from the center is under the deadzone, in any direction, and the deflection past it is stretched to start from 0 and still reach full deflection at the edge. Diagonal drift is caught as well as drift along an axis, and a larger deadzone does not make the stick jump when it leaves it.
+
+All of them are live. The game's own stick curve and dead zone apply after this.
+
+The Controls tab has a row for each deadzone, *Deadzone shape* (both sticks), *Calibrate stick centers* (let go of both sticks: after a short wait it averages each stick for a second and saves the result, at most 16384 off center on each axis, the most a center can hold; a stick that moves more than about 12% during that second cancels it, and a stick that rests inside the default deadzone, or inside its own deadzone when that is set lower, gets no center and loses an earlier one; with *Round*, inside means its distance from the center) and *Clear stick calibration*. Under them a view shows each stick: the grey dot is the raw position (orange while the game sees a deflection), the cyan dot what the game sees, the cross the calibrated center and the ring or square the deadzone. A drifting stick whose dot rests outside it keeps the character walking: calibrate, raise that stick's deadzone until the dot rests inside, or try *Round*.
+
 ## Scripted input
 
 `XCX_INPUT_SCRIPT=<file>` replays presses. It is ORed with real input and still applies under `XCX_INPUT=none`. One event per line, `#` starts a comment:
@@ -82,7 +95,14 @@ The stick direction bits (`StickLLeft` to `StickRDown`) are derived from the sti
 <frame> LSTICK|RSTICK <x> <y> [hold_frames]   # -32767..32767, up is +y
 @<ms> <button> [hold_ms]                  # timed on the world clock
 @<ms> LSTICK|RSTICK <x> <y> [hold_ms]
+<frame> <button> [hold_frames] every <ticks> [until world]   # the press again every <ticks>
 ```
+
+A button line may end in `every <ticks>`: the press repeats every `<ticks>` from `<frame>` on, for the whole run, or
+with `until world` until the game starts loading a save (`tools/input/load_save_fast.txt` gets into the first save
+that way). `every` takes untimed lines only, and a period no longer than the hold is a single press. With the test
+hooks' virtual gamepad (`XCX_FAKE_PAD`, [testing.md](testing.md)) the stick lines move its raw sticks instead of being
+ORed in after the shaping, so they pass through the deadzone and calibration like a controller's.
 
 `<frame>` counts 60 Hz ticks of game time since the first frame (presented frames at 60 fps), so the title menus get the presses at the same game time at any frame limit. `@<ms>` counts milliseconds of the world clock: game time stepped since the end of the first save load (the player leaves the title screen's origin), so a timed event lands at the same game time at any frame rate and load length. A later load, such as fast travel, still shifts what follows. In a script with timed lines the untimed ones stop when the world clock starts, as the load ends at another tick in each run. Each event logs once (`input: script frame N tick T: A`). `tools/input/load_save.txt` loads the first save from the title screen.
 
@@ -106,7 +126,7 @@ Original leaves game artwork unchanged. Automatic also keeps native virtual labe
 
 **Button Appearance: Colored (default) / Standard** is separate from style and bindings. Colored face buttons uses licensed PlayStation, Xbox and Steam face-button variants. Other buttons, keyboard/mouse and native Nintendo retain Standard. Automatic honors the applicable appearance choice.
 
-The existing **Confirmation/Cancel** option changes physical mappings: which physical button emits A/B/X/Y. Glyph style and appearance only change displayed artwork. They do not replace that option or alter your rebinding settings.
+The existing **Confirm button** option changes physical mappings: which physical button emits A/B/X/Y. Glyph style and appearance only change displayed artwork. They do not replace that option or alter your rebinding settings.
 
 The weapon guide uses the current X binding (Space on the default keyboard map); field A, Target and Board guides use A, R and ZL respectively. The default keyboard ZL has multiple bindings, so Board retains native virtual artwork. Unsupported bindings keep the original virtual label for that guide.
 

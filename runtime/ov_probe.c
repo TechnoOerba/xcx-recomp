@@ -893,9 +893,14 @@ static void probe_menu_text(void) {
     cfg_set("XCX_MENU_LANG", "en");
     CHECK(menu_text(UI_MENU_CONTINUE) == ui_text_in("en", UI_MENU_CONTINUE), "menu_text did not follow MENU_LANG=en");
     cfg_set("XCX_MENU_LANG", "");
-    const char *sys = plat_ui_language();
-    int ru = !strncmp(sys, "ru", 2);
-    CHECK(menu_text(UI_MENU_CONTINUE) == ui_text_in(ru ? "ru" : "en", UI_MENU_CONTINUE), "menu_text auto ignores the system language");
+    const char *lang = menu_lang();
+    CHECK(!strcmp(lang, "en") || !strcmp(lang, "ru") || !strcmp(lang, "zh-Hans"), "menu_lang auto gives an unexpected language: %s", lang);
+    CHECK(menu_text(UI_MENU_CONTINUE) == ui_text_in(lang, UI_MENU_CONTINUE), "menu_text auto ignores the system language");
+    cfg_set("XCX_MENU_LANG", "zh-Hant");
+    CHECK(!strcmp(menu_lang(), "en"), "menu_lang zh-Hant is not English");
+    for (int id = UI_MENU_FIRST; id <= UI_MENU_LAST_ID; id++)
+        CHECK(ui_text_defined("zh-Hans", (UiTextId)id), "zh-Hans menu text id %d missing", id);
+    cfg_set("XCX_MENU_LANG", "");
 }
 
 static void probe_main(Cpu *c) {

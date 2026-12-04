@@ -350,7 +350,9 @@ static float f32_at(uint64_t a) { uint32_t b = LD32(a); float v; memcpy(&v, &b, 
 static void component_body(Cpu *c);
 void avatar_beard_component(Cpu *c) { uint64_t t0 = bperf_begin(); component_body(c); bperf_end(PF_COMPONENT, t0); }
 static void component_body(Cpu *c) {
-    const char *mode = getenv("XCX_BEARD_COMPONENTS");
+    static const char *mode;   // called for every component the game builds: the key is read once
+    static int mode_read;
+    if (!mode_read) { mode = getenv("XCX_BEARD_COMPONENTS"); mode_read = 1; }
     uint64_t F = c->x[0];
     uint32_t index = (uint32_t)c->x[1];
     if (index > 255) return;
@@ -739,7 +741,7 @@ static void fit_tick(void) {
     }
     if (f >= 0 && fit_state[f] == 3 && now_ns() - fit_fail_ns[f] > 3000000000ull) fit_state[f] = 0;   // the head may not have been loaded yet: look again
     {   // XCX_BEARD_FITTEST="scale change,x,y,z,tilt" (metres, degrees): every style that is shown gets these values (a test aid, not kept)
-        const char *e = test_key("XCX_BEARD_FITTEST");
+        const char *e = TEST_HOOKS_ON() ? test_key("XCX_BEARD_FITTEST") : NULL;   // per UI update: no lookup unless the test hooks are on
         static uint32_t done[2]; static int done_face = -1;
         double t[5];
         if (e && f >= 0 && sscanf(e, "%lf,%lf,%lf,%lf,%lf", &t[0], &t[1], &t[2], &t[3], &t[4]) == 5) {

@@ -3655,7 +3655,7 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
             const char *dir = cfg_get("XCX_MENU_TEST_DIR");
             snprintf(tpath, sizeof tpath, "%s/%s.png", dir ? dir : ".", tag);
             *shot = tpath;
-        } else if (test_key("XCX_HAIR_HINT_SHOT") && hint_wanted()) {   // test hook: a few frames with the page hint on them go to XCX_MENU_TEST_DIR
+        } else if (TEST_HOOKS_ON() && test_key("XCX_HAIR_HINT_SHOT") && hint_wanted()) {   // test hook: a few frames with the page hint on them go to XCX_MENU_TEST_DIR
             static int n;
             static uint64_t last;
             static char hpath[512];

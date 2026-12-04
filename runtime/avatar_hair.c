@@ -1182,9 +1182,10 @@ static const char modify_label[] = "Modify";
 static uint64_t modify_text_guest;   // guest copy of the label (the text setter takes a guest pointer)
 static int cats_logged;
 
-static int modify_on(void) {
-    const char *e = cfg_get("XCX_HAIR_MODIFY");
-    return !custom && !(e && *e == '0');
+static int modify_on(void) {   // called per frame from the overlay and the driver: the key is read once
+    static int off = -1;
+    if (off < 0) { const char *e = cfg_get("XCX_HAIR_MODIFY"); off = e && *e == '0'; }
+    return !custom && !off;
 }
 
 // The kind of the row whose picture the Modify row shows: Style (6) unless another row was confirmed last (the Mustache and Beard rows, once their styles can be fitted);
@@ -1379,7 +1380,7 @@ int avatar_hair_text(Cpu *c) {
     if (!hooks_seen) hooks_seen = 1;
     if (!cur_ui || !hair_tab_active()) return 0;
     static int shown;
-    if (test_key("XCX_HAIR_TRACE") && shown < 40) {
+    if (TEST_HOOKS_ON() && shown < 40 && test_key("XCX_HAIR_TRACE")) {
         shown++;
         rt_log("avatar hair: text setter x0 %#llx x1 %#llx lr %#llx id %#x", (unsigned long long)c->x[0], (unsigned long long)c->x[1], (unsigned long long)c->x[30], LD16(c->x[1] + 8));
     }

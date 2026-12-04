@@ -12,6 +12,7 @@
 // Copyright (c) 2026 Peiikai); the pages are rows of option_rows.cpp.
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <ctype.h>
 #include <float.h>
 #include <math.h>

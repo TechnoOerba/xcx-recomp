@@ -1833,7 +1833,7 @@ static M4 m4_inv(M4 a) {   // affine inverse
     return r;
 }
 
-typedef struct { uint64_t rig; int n; M4 *w; uint32_t *h; double head_y; } RigW;
+typedef struct { uint64_t rig; int n; M4 *w; uint32_t *h; double head_y; int fresh; } RigW;   // fresh: built since avatar_hair_pose last looked
 static RigW rigs[16];
 static int n_rigs;
 
@@ -1878,6 +1878,7 @@ static RigW *rig_world(uint64_t rig) {
         r->h[i] = hh;
         if (!strcmp(nm, "JU_head")) r->head_y = r->w[i].m[1][3];
     }
+    r->fresh = 1;
     return r;
 }
 
@@ -1979,11 +1980,14 @@ void avatar_hair_pose(Cpu *c, uint64_t sp, uint64_t slot, uint64_t wrap, uint64_
     RigW *rw = rig_world(rig);
     // the creator's male skeleton has its head joint at 1.608 m and the female at 1.643 m; other skeletons of 150 bones (a creature's, a
     // story character's) must not take their place
-    if (rw && rw->n > 100) {
+    // keep_sex_rig compares the cached world matrices, which change only when rig_world builds an entry: look only then, not per bone
+    if (rw && rw->n > 100 && rw->fresh) {
+        rw->fresh = 0;
         if (rw->head_y > 1.595 && rw->head_y < 1.62) keep_sex_rig(0, rw);
         else if (rw->head_y > 1.635 && rw->head_y < 1.655) keep_sex_rig(1, rw);
     }
-    if (!rw || w >= rw->n) { if (mode == 2 && why[2]++ < 20) rt_log("avatar fit: bone %d out of the skeleton (%d bones)", w, rw ? rw->n : -1); return; }
+    if (mode == 1) return;   // XCX_HAIR_FIT=1 only keeps the wearers' skeletons for avatar_hair_ibind; the rest is the log mode's
+    if (!rw || w < 0 || w >= rw->n) { if (mode == 2 && why[2]++ < 20) rt_log("avatar fit: bone %d out of the skeleton (%d bones)", w, rw ? rw->n : -1); return; }
     M4 iw = m4_inv(rw->w[w]), hb = m4_inv(ib);
     M4 f = m4_mul(iw, hb);
     double dev = 0;
@@ -2020,7 +2024,6 @@ void avatar_hair_pose(Cpu *c, uint64_t sp, uint64_t slot, uint64_t wrap, uint64_
         }
         return;
     }
-    (void)dev;   // XCX_HAIR_FIT=1 only keeps the wearers' skeletons for avatar_hair_ibind
 }
 
 // The palette builder (main+0x9bc940) multiplies a skin bone's pose by the model's inverse bind matrix, loaded as four 16-byte vectors from the

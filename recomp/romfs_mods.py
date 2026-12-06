@@ -32,6 +32,14 @@ def verified(mod):
     return True
 
 
+def validate_patches(table):
+    """A patched list load gets no hook (gen.py emits the patch and no after hook, whether its set is on or off), so loose
+    mod files would stop loading on that path."""
+    for off in table.sites.get('main', {}):
+        if off in LISTS:
+            raise ValueError(f'RomFS mods: patch at the hooked site main+{off:#x}')
+
+
 def after(mod, address):
     """C to run after the instruction at address, or None."""
     path = LISTS.get(address - mod.base)

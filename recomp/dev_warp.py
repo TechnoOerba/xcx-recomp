@@ -1,8 +1,8 @@
 """Verified XCX DE 2.0.0 site for the dev warp (runtime/dev_warp.c, XCX_DEV_WARP).
 
-One entry hook on the game's frame update, so a warp the dev warp's thread asks for runs on the game thread, where the
-game's own fast travel and map jump are called. The hook reads one flag and returns while nothing is asked. Another
-build gets no hook.
+One entry hook on the game's frame update, so a warp the dev warp's thread or a request (dev_warp_request) asks
+for runs on the game thread, where the game's own fast travel and map jump are called. The hook reads one flag and
+returns while nothing is asked. Another build gets no hook.
 """
 
 BUILD = 'ec4ed46bbc4a9ebbe7ce0af7a4a8ebbc09e5724a'

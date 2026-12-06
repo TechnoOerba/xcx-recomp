@@ -495,6 +495,9 @@ int sim_registry_reward(int id, uint32_t *rare, int *no_rare);
 void sim_registry_augments(int id, uint8_t *avatar);
 void sim_build_kit(uint8_t *avatar, int kit, int tier, uint64_t key);   // sim_registry.c: an augment kit on an avatar
 int sim_scout_registry_hint(const char *role, char *out, int cap);      // the chat engine's {registry.<role>}
+// The Effects rows can apply on this game build (the 2.0.0 update; vk_exec_draw.c): the menu grays them otherwise, and
+// the depth of field stays off whatever xcx.ini or the environment says (vk_bokeh.c read_setting).
+int rt_effects_available(void);
 void frame_step_init(void);                                // after rt_patches_init: the real-time step's first value
 int frame_step_realtime(void);                             // the real-time step is on: presents ignore the interval
 int frame_rate_paced(void);                                // XCX: the game runs at the frame limit (frame_rate.c)
@@ -521,6 +524,9 @@ int rt_knob_n(const char *name, int def);
 #define RT_KNOB_ON(mode) ((mode) == 2 ? rt_ab() : (mode))
 void frame_step_present(uint64_t display_ns, int interval); // nvnQueuePresentTexture: the frame's display time and
                                                            // present interval (60 Hz ticks)
+// ---- battle music (battle_music.c): XCX_BATTLE_MUSIC
+void rt_battle_music_update(void);                         // every present
+int rt_battle_music_available(void);                       // this game build has the hook (the 2.0.0 update)
 // ---- day length (day_length.c): XCX_DAY_LENGTH, the game clock's speed
 void rt_day_length_update(void);                           // every present
 int rt_day_length_state(void);                             // 0 not this game build, 2 the clock didn't read as one, 1 on

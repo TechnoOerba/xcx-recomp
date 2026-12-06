@@ -7,7 +7,7 @@
 [display]
 # Device profile: auto (the Steam Deck when this is one), desktop or deck. On a Steam Deck the keys this file does not
 # set default to fullscreen = 1, window_size = 1280x800, output_res = 1280x720, render_scale = game, vk_present = fifo
-# and fps_limit = 40 (starting points, not measured yet). Read at start.
+# and fps_limit = 40. docs/steam-deck.md recommends replay_async = 1 there as well. Read at start.
 # device_profile = auto
 # Presentation mode: mailbox (default when the driver offers it, vsync otherwise), fifo (vsync) or immediate.
 # vk_present = mailbox
@@ -112,8 +112,9 @@
 # Chinese is zh-Hans or zh-Hant; the older zh-CN and zh-TW, in which the game cannot start either, play as those.
 # locale = en-US
 # lang = en-US
-# Language of the settings menu and the overlay: en or ru. Default: the Windows display language, English if it is
-# neither.
+# Language of the settings menu and the overlay: en, ru or zh-Hans. Automatic (the default) uses English, Russian or
+# Simplified Chinese when the Windows display language is one of those, and English otherwise. Simplified Chinese
+# needs a system font; without one the menu stays English.
 # menu_lang = en
 # Real minutes a game day lasts on the in-game clock (the F1 menu's Game tab, Day length). 24 (default) is the game's
 # own, a game minute each second; 12 runs the clock twice as fast, 48 half as fast, 0 stops it (a time change in the
@@ -157,6 +158,10 @@
 # game picks: Japanese voices with Japanese or Chinese text, English otherwise. Takes effect when the game next
 # applies its options, as on loading a save.
 # voice_lang = ja
+# When a fight changes the music (the Sound tab's Battle music). original (default) is the game's own: every fight.
+# big_fights keeps the field's music playing through ordinary fights; Tyrants, bosses, scripted fights and enemies with a
+# track of their own keep theirs. Takes effect with the next fight. Game version 2.0.0 only.
+# battle_music = original
 # 1 pauses the game and its sound while the window is in the background, as a console does under its HOME menu.
 # 0 (default) keeps the game running in the background, so cutscenes and their sound always stay together; pause with
 # the game's own menu (+ / Start).
@@ -219,6 +224,9 @@
 # in the game's save (docs/mod-state.md). 0 turns this off: mods' flag ids then reach the game's own flag storage.
 # Default: 1. Read once at start.
 # mod_state = 1
+# Map regions a game-file mod adds by shipping a SEG_TerminalZone<id> table (docs/regions.md). 0 turns this off: such
+# tables are not looked for and the game runs its own region code only. Default: 1. Read once a boot.
+# region_tables = 1
 # Save folder. Default: the profile folder next to xcx.exe, else the one the build was made with. A relative path is
 # relative to the folder of xcx.exe; --profile on the command line overrides this.
 # profile_dir =
@@ -237,7 +245,7 @@
 
 [performance]
 # The keys of this section and of [diagnostics] are for testing and troubleshooting, and take effect at the next start.
-# The Advanced tab of the settings menu (F1) shows all of them except zstd_native and zstd_check.
+# The Advanced tab of the settings menu (F1) shows all of them except zstd_native, zstd_check and state_log.
 
 # Scheduling.
 # A thread waiting for a virtual core interrupts the owner when it runs game code: 1 = on, 2 = priority inheritance
@@ -269,7 +277,13 @@
 # pipe_prebuild = 1
 # Threads that translate known shaders at start (1 to 64; default: half the CPU threads, at most 16).
 # prewarm_xlate = 8
-# Vulkan graphics pipeline library, 0 or 1. Default: on, except on AMD's driver for RDNA 1 and 2 (RX 5000 and 6000).
+# When the shader seed is there (tools/prepare_shaders.py) but not prepared yet (never prepared, a failed
+# preparation, another graphics card or translator, or a cleared cache), prepare it in the background while the
+# game runs, and the threads for it (1 to 16; default: an eighth of the CPU threads, 1 to 4).
+# shader_prepare = 1
+# shader_prepare_threads = 2
+# Vulkan graphics pipeline library, 0 or 1. Default: on where the driver supports it, except on AMD's Windows driver
+# for RX 6000 and older.
 # gpl = 1
 
 # Textures and memory.
@@ -331,3 +345,6 @@
 # takes longer than flight_spike_ms (0 to 60000).
 # flight = 0
 # flight_spike_ms = 100
+# Game state in the log (docs/state-log.md): where you are in the game and what changes while you play, as ids and
+# numbers, so a bug report can be rebuilt as a save. 0 turns it off. Default: 1.
+# state_log = 1

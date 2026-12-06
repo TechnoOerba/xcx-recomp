@@ -1,6 +1,6 @@
 // Dev warp: moves the player once a save has loaded (XCX_DEV_WARP), so a test starts where it needs to be instead of
-// walking there. Off without the variable; a development aid, not a player feature, so it has no xcx.ini key and no
-// menu entry. XCX DE 2.0.0 only (recomp/dev_warp.py adds the hook for that build alone).
+// walking there. Off without the variable or a request (below); a development aid, not a player feature, so it has no
+// xcx.ini key and no menu entry. XCX DE 2.0.0 only (recomp/dev_warp.py adds the hook for that build alone).
 //
 //   XCX_DEV_WARP=<location>          a FLD_Location row: the game's own fast travel to its landing point. The row's
 //                                    SkipTravel_id (FLD_SkipTravel) is read through the game's table reader
@@ -18,6 +18,16 @@
 //                                    reaches the zones of the current world; a separate interior needs <location>.
 // xcx-db's tools/warp_for.py prints the line for a location, a placement or an FN site.
 //
+// Requests: other parts of the runtime ask for the same moves at any time (dev_warp_request, dev_warp_request_skip;
+// the test plan's warp and jump lines, runtime/world_probe.c), made by the same frame hook. A position request may
+// leave the zone out (0): the move within NEAR units is made from any zone, a farther one is a map jump with the world
+// field 0 (measured to reach targets in Primordia, Noctilum, Oblivia and Sylvalum; the field itself is not traced), so
+// give 6000 and 7000. The party faces rot degrees (the game's yaw: 0 is +z, 90 is +x), or as the leader faces now
+// with NAN; the setting's own warps face 0. The caller reads the position back itself (dev_warp_player_pos) and
+// dev_warp_last_move says which move was made. One move at a time: a request claims the one slot (go) with a
+// compare-and-swap, so a second request, or one while the frame hook is making the last, is refused. Requests are
+// refused while XCX_DEV_WARP is set: its warp after every load would undo a requested move.
+//
 // When: each time a save loads, once the player and the zone have been in place for READY_MS (a warp asked for while
 // the zone still reads 0, during the load, was dropped by the game). A thread watches the flag store
 // as runtime/dev_state.c does (a load moves it or rewrites LOAD_WORDS or more words at once; a warp does neither, so
@@ -28,7 +38,8 @@
 // The player: the party's slot 0 at [main+0x1d55110] (0x14 bytes a slot; the actor handle at +0x10, or +0xc when
 // +0x16 is set), its handle resolved through the actor table at [main+0x1d55130] (index = handle >> 19, 0x18 bytes an
 // entry from +0x10: the actor, then the serial, handle & 0x7ffff, at +0x10 of the entry), as main+0x1a2dc does; the
-// position is at +0x50 of the actor. The zone is +0xac of [[main+0x1d55148]] (getZone, main+0x3ed2d0).
+// position is at +0x50 of the actor and the way it faces at +0x64, the yaw in radians (measured in game, not traced).
+// The zone is +0xac of [[main+0x1d55148]] (getZone, main+0x3ed2d0).
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -64,14 +75,23 @@ extern const char rt_game_name[];
 #define ARRIVE_MS 60000          // reading back gives up after this
 #define ARRIVE_UNITS 30.0f       // a position warp has arrived this close (the party lands on the ground below it)
 #define NEAR 250.0f              // the area warp's own limit for a move without a map jump
+#define REQUEST_LIMIT 1e5f       // a requested position further out than this in any axis is refused
 
-enum { MODE_NONE, MODE_LOCATION, MODE_POSITION };
+enum { MODE_NONE, MODE_LOCATION, MODE_POSITION, MODE_SKIP };
 
 static int mode;
 static uint32_t location, zone;
 static float target[3];
 static char setting[128];
-static volatile int go;          // the thread asks, the frame hook clears it once the warp is made
+static volatile int setting_on;  // XCX_DEV_WARP's thread runs: requests are refused
+// go: GO_SETTING is ORed in by the thread; a request moves it 0 -> GO_CLAIM (written) -> GO_REQUEST (waiting) ->
+// GO_BUSY (the frame hook makes it) -> 0. The frame hook ignores GO_CLAIM.
+enum { GO_SETTING = 1, GO_CLAIM = 2, GO_REQUEST = 4, GO_BUSY = 8 };
+static volatile int go;
+static volatile int last_move;   // DEV_WARP_* of the last request's move, 0 until the frame hook made it
+static struct { int mode; uint32_t zone, skip; float target[3], rot; } req;   // a request's move (written under GO_CLAIM)
+
+static int available(void) { return !strcmp(rt_game_name, "2.0.0"); }
 
 static int rd(uint64_t a, void *out, uint64_t n) { return a && a < RT_ADDRESS_LIMIT && plat_mem_read(a, out, n); }
 
@@ -80,14 +100,17 @@ static uint64_t rd64(uint64_t a) {
     return rd(a, &v, 8) ? v : 0;
 }
 
-// The player's actor, or 0 when there is none (title screen, load).
+// The player's actor, or 0 when there is none (title screen, load): the party's driven handle (the leader's own on
+// foot, +0xc; the Skell they pilot, +0x10) looked up in the game's handle table, as the game's own lookups do: a
+// handle with bit 31 set (a Skell) takes 12 index bits and the table's second block, 0x1a028 bytes in.
 static uint64_t player(void) {
     uint64_t party = rd64(MAIN + PARTY_GOT), actors = rd64(MAIN + ACTORS_GOT);
     uint8_t alt = 0;
     uint32_t h = 0, serial = 0;
     if (!party || !actors || !rd(party + 0x16, &alt, 1) || !rd(party + (alt ? 0xc : 0x10), &h, 4)) return 0;
-    if (!(h & 0x7ffff) || (h & 0x80000000u)) return 0;
-    uint64_t e = actors + (uint64_t)(h >> 19) * 0x18;
+    if (!(h & 0x7ffff)) return 0;
+    uint64_t e = h & 0x80000000u ? actors + 0x1a028 + (uint64_t)((h >> 19) & 0xfff) * 0x18
+                                 : actors + (uint64_t)(h >> 19) * 0x18;
     if (!rd(e + 0x20, &serial, 4) || serial != (h & 0x7ffff)) return 0;
     return rd64(e + 0x10);
 }
@@ -95,6 +118,15 @@ static uint64_t player(void) {
 static int player_pos(float p[3]) {
     uint64_t a = player();
     return a && rd(a + 0x50, p, 12) && isfinite(p[0]) && isfinite(p[1]) && isfinite(p[2]);
+}
+
+// The way the leader faces, degrees (0 is +z, 90 is +x).
+static int facing(float *deg) {
+    uint64_t a = player();
+    float yaw;
+    if (!a || !rd(a + 0x64, &yaw, 4) || !isfinite(yaw)) return 0;
+    *deg = yaw * 57.29578f;
+    return 1;
 }
 
 static uint32_t current_zone(void) {
@@ -150,46 +182,66 @@ static void warp_location(Cpu *c) {
     rt_log("dev_warp: location %u: fast travel to skip travel point %u", location, skip);
 }
 
-static void warp_position(Cpu *c) {
+// Returns the move made: DEV_WARP_NEAR, DEV_WARP_MAP_JUMP, or 0 (none).
+static int warp_position(Cpu *c, uint32_t z, const float to[3], int any_zone, float rot) {
     uint64_t b = scratch();
     if (!b) {
         rt_log("dev_warp: no guest memory for the request, nothing done");
-        return;
+        return 0;
     }
     float here[3];
     uint32_t now_zone = current_zone();
-    int near = now_zone == zone && player_pos(here) && dist(here, target) < NEAR;
+    int near = (any_zone || now_zone == z) && player_pos(here) && dist(here, to) < NEAR;
     memset((void *)(uintptr_t)b, 0, 0x100);
     if (near) {
-        memcpy((void *)(uintptr_t)b, target, 12);
-        c->v[0] = 0;   // rotation 0 degrees
+        memcpy((void *)(uintptr_t)b, to, 12);
+        uint32_t bits;
+        memcpy(&bits, &rot, 4);
+        c->v[0] = bits;   // the rotation in degrees
         rt_call(c, F_INNER_POS, 2, b, (uint64_t)0xFFFFFFFFu);
         rt_call(c, F_INNER_DONE, 0);
-        rt_log("dev_warp: zone %u (%.1f, %.1f, %.1f): moved within the zone, %.0f units", zone, target[0], target[1],
-               target[2], dist(here, target));
-        return;
+        rt_log("dev_warp: zone %u (%.1f, %.1f, %.1f): moved within the zone, %.0f units", z, to[0], to[1],
+               to[2], dist(here, to));
+        return DEV_WARP_NEAR;
     }
-    memcpy((void *)(uintptr_t)b, target, 12);
-    memcpy((void *)(uintptr_t)(b + 0x10), target, 12);
-    ST32(b + 0x2c, zone == 6000 ? 4u : zone == 7000 ? 5u : 0u);
+    memcpy((void *)(uintptr_t)b, to, 12);
+    memcpy((void *)(uintptr_t)(b + 0x10), to, 12);
+    memcpy((void *)(uintptr_t)(b + 0x20), &rot, 4);   // the party's and the Skell's rotation, degrees, written where
+    memcpy((void *)(uintptr_t)(b + 0x24), &rot, 4);   // the fast travel writes them
+    ST32(b + 0x2c, z == 6000 ? 4u : z == 7000 ? 5u : 0u);
     ST32(b + 0x40, 0xFFFFFFFFu);
     rt_call(c, F_MAP_JUMP, 2, b, 0ull);
-    rt_log("dev_warp: zone %u (%.1f, %.1f, %.1f): map jump from zone %u", zone, target[0], target[1], target[2], now_zone);
+    rt_log("dev_warp: zone %u (%.1f, %.1f, %.1f): map jump from zone %u", z, to[0], to[1], to[2], now_zone);
+    return DEV_WARP_MAP_JUMP;
 }
 
 // Entry hook of the game's frame update. Everything the game's functions may change is put back for the update.
 void rt_dev_warp_frame(Cpu *c) {
-    if (!__atomic_load_n(&go, __ATOMIC_ACQUIRE)) return;
+    int g = __atomic_load_n(&go, __ATOMIC_ACQUIRE), want = GO_REQUEST;
+    if (!(g & GO_SETTING) &&
+        !(g == GO_REQUEST && __atomic_compare_exchange_n(&go, &want, GO_BUSY, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)))
+        return;
     uint64_t x[19], lr = c->x[30];
     __uint128_t v[32];
     memcpy(x, c->x, sizeof x);
     memcpy(v, c->v, sizeof v);
-    if (mode == MODE_LOCATION) warp_location(c);
-    else warp_position(c);
+    if (g & GO_SETTING) {
+        if (mode == MODE_LOCATION) warp_location(c);
+        else warp_position(c, zone, target, 0, 0.0f);
+    } else if (req.mode == MODE_SKIP) {
+        rt_call(c, F_FAST_TRAVEL, 2, (uint64_t)req.skip, 0ull);
+        rt_log("dev_warp: fast travel to skip travel point %u (asked for)", req.skip);
+        last_move = DEV_WARP_FAST_TRAVEL;
+    } else {
+        float rot = req.rot;
+        if (isnan(rot) && !facing(&rot)) rot = 0.0f;   // as the leader faces now
+        last_move = warp_position(c, req.zone, req.target, !req.zone, rot);
+    }
     memcpy(c->x, x, sizeof x);
     memcpy(c->v, v, sizeof v);
     c->x[30] = lr;
-    __atomic_store_n(&go, 0, __ATOMIC_RELEASE);
+    if (g & GO_SETTING) __atomic_and_fetch(&go, ~GO_SETTING, __ATOMIC_RELEASE);
+    else __atomic_store_n(&go, 0, __ATOMIC_RELEASE);
 }
 
 static uint64_t store_address(void) {
@@ -229,11 +281,11 @@ static void warp_thread(void *arg) {
                 from_zone = current_zone();
                 rt_log("dev_warp: %s: from zone %u (%.1f, %.1f, %.1f)", setting, from_zone, p[0], p[1], p[2]);
                 asked = now, still = 0, armed = 0;
-                __atomic_store_n(&go, 1, __ATOMIC_RELEASE);
+                __atomic_or_fetch(&go, GO_SETTING, __ATOMIC_RELEASE);
             }
             continue;
         }
-        if (!asked || __atomic_load_n(&go, __ATOMIC_ACQUIRE)) continue;
+        if (!asked || (__atomic_load_n(&go, __ATOMIC_ACQUIRE) & GO_SETTING)) continue;
         // The warp was made: read the position back once the player stands still where the warp puts them (a
         // position: within ARRIVE_UNITS of it; a location, whose landing the host does not know: away from the start).
         int moved = present && (mode == MODE_POSITION ? dist(p, target) < ARRIVE_UNITS
@@ -258,7 +310,7 @@ static void warp_thread(void *arg) {
 
 void dev_warp_start(void) {
     if (!plat_getenv("XCX_DEV_WARP", setting, sizeof setting) || !setting[0]) return;
-    if (strcmp(rt_game_name, "2.0.0")) {
+    if (!available()) {
         rt_log("dev_warp: XCX_DEV_WARP needs the 2.0.0 game, ignored");
         return;
     }
@@ -266,7 +318,64 @@ void dev_warp_start(void) {
         rt_log("dev_warp: XCX_DEV_WARP=%s not understood (<location> or <zone>:<x>,<y>,<z>)", setting);
         return;
     }
-    if (!plat_thread_spawn(warp_thread, NULL, "dev_warp", 128 << 10)) rt_log("dev_warp: no thread, no warp");
-    else if (mode == MODE_LOCATION) rt_log("dev_warp: location %u after each save load", location);
+    if (!plat_thread_spawn(warp_thread, NULL, "dev_warp", 128 << 10)) {
+        rt_log("dev_warp: no thread, no warp");
+        return;
+    }
+    setting_on = 1;
+    if (mode == MODE_LOCATION) rt_log("dev_warp: location %u after each save load", location);
     else rt_log("dev_warp: zone %u (%.1f, %.1f, %.1f) after each save load", zone, target[0], target[1], target[2]);
 }
+
+// ---- requests (dev_warp.h)
+static int request(int m, uint32_t z, uint32_t skip, const float p[3], float rot) {
+    if (!available()) {   // another build has no frame hook: nothing would make the move
+        rt_log("dev_warp: a warp needs the 2.0.0 game, refused");
+        return 0;
+    }
+    if (setting_on) {
+        rt_log("dev_warp: XCX_DEV_WARP is set and warps after every load, which would undo this move; refused");
+        return 0;
+    }
+    int free_slot = 0;
+    if (!__atomic_compare_exchange_n(&go, &free_slot, GO_CLAIM, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        rt_log("dev_warp: another warp is waiting, refused");
+        return 0;
+    }
+    req.mode = m, req.zone = z, req.skip = skip, req.rot = rot;
+    if (p) memcpy(req.target, p, sizeof req.target);
+    last_move = 0;
+    __atomic_store_n(&go, GO_REQUEST, __ATOMIC_RELEASE);
+    return 1;
+}
+
+int dev_warp_request(uint32_t z, const float p[3], float rot) {
+    for (int i = 0; i < 3; i++)
+        if (!isfinite(p[i]) || fabsf(p[i]) > REQUEST_LIMIT) {
+            rt_log("dev_warp: position (%g, %g, %g) out of range (finite, at most %g), refused", p[0], p[1], p[2],
+                   (double)REQUEST_LIMIT);
+            return 0;
+        }
+    if (isinf(rot)) return 0;
+    if (!isnan(rot)) rot = remainderf(rot, 360.0f);
+    return request(MODE_POSITION, z, 0, p, rot);
+}
+
+int dev_warp_request_skip(uint32_t skip) { return skip && skip <= 0xFFFF && request(MODE_SKIP, 0, skip, NULL, 0.0f); }
+
+int dev_warp_pending(void) { return (__atomic_load_n(&go, __ATOMIC_ACQUIRE) & (GO_CLAIM | GO_REQUEST | GO_BUSY)) != 0; }
+
+int dev_warp_cancel(void) {
+    int waiting = GO_REQUEST;
+    return __atomic_compare_exchange_n(&go, &waiting, 0, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
+
+int dev_warp_last_move(void) { return last_move; }
+
+int dev_warp_available(void) { return available(); }
+
+int dev_warp_player_pos(float p[3]) { return available() && player_pos(p); }
+
+int dev_warp_player_facing(float *deg) { return available() && facing(deg); }
+
+uint32_t dev_warp_zone(void) { return available() ? current_zone() : 0; }

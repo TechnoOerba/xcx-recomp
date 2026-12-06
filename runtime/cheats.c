@@ -78,6 +78,10 @@ typedef struct {
 
 typedef struct { char key[9], content[9], kind[16]; uint32_t buttons; char *note; } StatusLine;
 
+// Two patched cheats of tools/cheats.py's clash lines: they replace the same instruction, and nothing that runs with both
+// switched on does what both do, so one of them would silently do nothing. Only one of a pair is ever on (clash_off).
+typedef struct { int source[2], cheat[2]; } Clash;
+
 static PlatMutex lock = PLAT_MUTEX_INIT;   // sources and the enabled flags, against the cheat thread
 static Source *sources;
 static int nsources, other_builds, started;
@@ -89,6 +93,8 @@ static _Atomic uint64_t keys;
 static _Atomic int allowed;   // XCX_CHEATS: off, no cheat runs and every patch set is off
 static StatusLine *status;  // build-cache/cheats.status
 static int nstatus;
+static Clash *clashes;
+static int nclashes;
 
 // ---- cheats-enabled.txt
 static char *state_path(char *out, size_t cap) {
@@ -97,12 +103,18 @@ static char *state_path(char *out, size_t cap) {
     return out;
 }
 
-static char *state_line(const char *source, const char *cheat) {
-    size_t n = strlen(source) + strlen(cheat) + 2;
-    char *s = malloc(n);
-    if (!s) rt_fatal("cheats: out of memory");
-    snprintf(s, n, "%s\t%s", source, cheat);
-    return s;
+// The line of cheat k of source s: "<source>\t<name>". A name repeated in one file gets "#2", "#3" ... after it, as the
+// setup's name hash does (match_status), so each of two cheats with one name is switched on and off on its own.
+static char *state_line(const Source *s, int k) {
+    const char *cheat = s->cheats.cheats[k].name;
+    int seen = 1;
+    for (int j = 0; j < k; j++) seen += !strcmp(s->cheats.cheats[j].name, cheat);
+    size_t n = strlen(s->name) + strlen(cheat) + 16;
+    char *line = malloc(n);
+    if (!line) rt_fatal("cheats: out of memory");
+    if (seen == 1) snprintf(line, n, "%s\t%s", s->name, cheat);
+    else snprintf(line, n, "%s\t%s#%d", s->name, cheat, seen);
+    return line;
 }
 
 static int state_find(const char *line) {
@@ -124,7 +136,8 @@ static void state_read(void) {
     uint64_t n = 0;
     char *text = (char *)plat_file_read(path, &n);
     if (!text) return;
-    for (uint64_t i = 0; i < n;) {
+    uint64_t start = n >= 3 && !memcmp(text, "\xEF\xBB\xBF", 3) ? 3 : 0;   // editors add a BOM
+    for (uint64_t i = start; i < n;) {
         uint64_t e = i;
         while (e < n && text[e] != '\n') e++;
         uint64_t b = e;
@@ -134,7 +147,10 @@ static void state_read(void) {
             if (!s) rt_fatal("cheats: out of memory");
             memcpy(s, text + i, b - i);
             s[b - i] = 0;
-            state_push(s);
+            // One line per cheat: state_set takes out one, so a second copy would switch the cheat on again at the next
+            // start. Builds that missed a first line behind a BOM added such a copy when the cheat was switched on.
+            if (state_find(s) >= 0) free(s);
+            else state_push(s);
         }
         i = e + 1;
     }
@@ -154,8 +170,8 @@ static void state_write(void) {
     free(text);
 }
 
-static void state_set(const char *source, const char *cheat, int on) {
-    char *s = state_line(source, cheat);
+static void state_set(const Source *src, int k, int on) {
+    char *s = state_line(src, k);
     int at = state_find(s);
     if (on && at < 0) {
         state_push(s);
@@ -488,18 +504,81 @@ static void add_source(const char *name, const char *text, size_t n) {
     if (code_end) cheat_scan_code_writes(&s->cheats, code_end);
     for (int k = 0; k < s->cheats.count; k++) {
         Cheat *c = &s->cheats.cheats[k];
-        char *line = state_line(s->name, c->name);
+        char *line = state_line(s, k);
         c->enabled = state_find(line) >= 0;
         free(line);
     }
     match_status(s);
     apply_sets(s);
     if (s->ncombos) rt_log("cheats: %s: %d combination sets for cheats that change the same instruction", s->name, s->ncombos);
-    for (int k = 0; k < s->cheats.count; k++) {
-        const Cheat *c = &s->cheats.cheats[k];
-        if (c->state == CHEAT_PATCHED && ((allowed && c->enabled) || c->master))
-            rt_log("cheats: %s: %s on (patch set %d%s)", s->name, c->name, s->code[k].set,
-                   s->code[k].buttons ? ", while its buttons are held" : "");
+}
+
+// The cheat whose name hash is key, in any source; 0 when no patched cheat has it.
+static int find_patched(const char *key, int *source, int *cheat) {
+    for (int i = 0; i < nsources; i++)
+        for (int k = 0; k < sources[i].cheats.count; k++)
+            if (!strncmp(sources[i].code[k].key, key, 8) && sources[i].cheats.cheats[k].state == CHEAT_PATCHED &&
+                !sources[i].cheats.cheats[k].master) {
+                *source = i, *cheat = k;
+                return 1;
+            }
+    return 0;
+}
+
+// The clash lines of the status ("<key> <key> clash 0 <cheat key> <cheat key>") whose two cheats are both built in.
+static void read_clashes(void) {
+    for (int i = 0; i < nstatus; i++) {
+        const char *t = status[i].note;
+        Clash c;
+        if (strcmp(status[i].kind, "clash") || strlen(t) != 17 || t[8] != ' ' ||
+            !find_patched(t, &c.source[0], &c.cheat[0]) || !find_patched(t + 9, &c.source[1], &c.cheat[1]))
+            continue;
+        Clash *grown = realloc(clashes, (size_t)(nclashes + 1) * sizeof *grown);
+        if (!grown) rt_fatal("cheats: out of memory");
+        clashes = grown;
+        clashes[nclashes++] = c;
+    }
+}
+
+// Switches off every cheat that clashes with cheat k of source s, which is being switched on. Returns how many.
+static int clash_off(int s, int k) {
+    int n = 0;
+    for (int i = 0; i < nclashes; i++)
+        for (int side = 0; side < 2; side++) {
+            if (clashes[i].source[side] != s || clashes[i].cheat[side] != k) continue;
+            Source *o = &sources[clashes[i].source[!side]];
+            Cheat *c = &o->cheats.cheats[clashes[i].cheat[!side]];
+            if (!c->enabled) continue;
+            c->enabled = 0;
+            state_set(o, clashes[i].cheat[!side], 0);
+            apply_sets(o);
+            rt_log("cheats: %s: %s off: it changes the same code as %s, and only one of them can act", o->name, c->name,
+                   sources[s].cheats.cheats[k].name);
+            n++;
+        }
+    return n;
+}
+
+// Where cheats-enabled.txt switches on cheats that clash, the one that runs at the shared instruction today stays on: a
+// patch site runs its first switched-on alternative, and each clash line names the earlier cheat of the patch file
+// first (tools/cheats.py clashes). Of Damage Dealt x4, x16 and One-Hit Kill, Damage Dealt x4 stays. The lines come in
+// patch file order, so a cheat already switched off by an earlier pair wins no later one: with A-B and B-C clashing
+// and A-C not, A and C stay on. A cheat is on or off as a whole, as in the menu, so a loser that also changes code
+// the winner does not stops acting there too: a cheat acting in part is neither of the two. Of the built-in pairs only
+// Enemy Stats x3 has such code: the low half of the multiplier, which x0.5 and x2 leave as the game has it, so with
+// both on the winner's multiplier ran 0.4% high and now runs exactly. Every other built-in loser acted nowhere.
+static void settle_clashes(void) {
+    for (int i = 0; i < nclashes; i++) {
+        const Clash *p = &clashes[i];
+        Source *ws = &sources[p->source[0]], *ls = &sources[p->source[1]];
+        const Cheat *w = &ws->cheats.cheats[p->cheat[0]];
+        Cheat *l = &ls->cheats.cheats[p->cheat[1]];
+        if (!w->enabled || !l->enabled) continue;
+        l->enabled = 0;
+        state_set(ls, p->cheat[1], 0);
+        apply_sets(ls);
+        rt_log("cheats: %s: %s off: it changes the same code as %s, which runs in its place, and only one of them can "
+               "act", ls->name, l->name, w->name);
     }
 }
 
@@ -537,6 +616,20 @@ static void load_mod(const char *dir, const char *mod) {
     names_free(&files);
 }
 
+// Once every source is read: the clashing pairs, one of each left on, then which patched cheats are on.
+static void loaded(void) {
+    read_clashes();
+    settle_clashes();
+    if (nclashes) rt_log("cheats: %d pairs of cheats change the same code and are one choice in the menu", nclashes);
+    for (int i = 0; i < nsources; i++)
+        for (int k = 0; k < sources[i].cheats.count; k++) {
+            const Cheat *c = &sources[i].cheats.cheats[k];
+            if (c->state == CHEAT_PATCHED && ((allowed && c->enabled) || c->master))
+                rt_log("cheats: %s: %s on (patch set %d%s)", sources[i].name, c->name, sources[i].code[k].set,
+                       sources[i].code[k].buttons ? ", while its buttons are held" : "");
+        }
+}
+
 // Under lock.
 static void load_all(void) {
     for (int i = 0; i < nsources; i++) {
@@ -560,6 +653,9 @@ static void load_all(void) {
     free(sources);
     sources = NULL;
     nsources = other_builds = 0;
+    free(clashes);
+    clashes = NULL;
+    nclashes = 0;
     for (int i = 0; i < nstate; i++) free(state[i]);
     free(state);
     state = NULL;
@@ -568,7 +664,10 @@ static void load_all(void) {
     status_read();
     if (!strcmp(build_id, BUILTIN_BUILD)) add_source(CHEATS_BUILTIN, builtin_text, sizeof builtin_text);
     const char *dir = romfs_mods_dir();
-    if (!dir || !plat_dir_exists(dir)) return;
+    if (!dir || !plat_dir_exists(dir)) {
+        loaded();
+        return;
+    }
     Names names = list_sorted(dir);
     for (int i = 0; i < names.n; i++) {
         char path[PATH_CAP];
@@ -576,6 +675,7 @@ static void load_all(void) {
         if (plat_dir_exists(path)) load_mod(dir, names.names[i]);
     }
     names_free(&names);
+    loaded();
 }
 
 // ---- the cheat thread
@@ -657,6 +757,21 @@ void cheats_keys(uint64_t buttons) {
     plat_mutex_unlock(&lock);
 }
 
+int cheats_wait_for(uint64_t buttons) {
+    if (!started || !allowed) return 0;
+    int on = 0;
+    plat_mutex_lock(&lock);
+    for (int i = 0; i < nsources && !on; i++)
+        for (int k = 0; k < sources[i].cheats.count && !on; k++) {
+            const Cheat *c = &sources[i].cheats.cheats[k];
+            uint32_t held = sources[i].code[k].buttons;   // a key cheat's set
+            on = c->enabled && (c->state == CHEAT_PATCHED ? held && (held & buttons) == buttons
+                                                          : c->state == CHEAT_OK && cheat_waits_for(c, buttons));
+        }
+    plat_mutex_unlock(&lock);
+    return on;
+}
+
 int cheats_count(void) {
     int n = 0;
     for (int i = 0; i < nsources; i++) n += sources[i].cheats.count;
@@ -687,11 +802,57 @@ void cheats_set(int i, int on) {
     Cheat *c = cheat_at(i, &s);
     if (c) {
         c->enabled = on != 0;
-        state_set(s->name, c->name, on);
+        state_set(s, (int)(c - s->cheats.cheats), on);
+        if (on) clash_off((int)(s - sources), (int)(c - s->cheats.cheats));   // before this cheat's set goes on
         apply_sets(s);
         rt_log("cheats: %s: %s %s", s->name, c->name, on ? "on" : "off");
     }
     plat_mutex_unlock(&lock);
+}
+
+static int by_place(const void *a, const void *b) {   // two {source, cheat} pairs, in list order
+    const int *x = a, *y = b;
+    return x[0] != y[0] ? x[0] - y[0] : x[1] - y[1];
+}
+
+int cheats_clash_names(const int *rows, int nrows, char *out, size_t cap, int *shown) {
+    int n = 0, full = !cap;   // full: a name did not fit, and the list ends at the last one that did
+    size_t len = 0;
+    if (cap) out[0] = 0;
+    *shown = 0;
+    plat_mutex_lock(&lock);
+    int mine[CHEATS_CLASH_ROWS][2], nmine = 0;   // the rows' {source, cheat}
+    for (int r = 0; r < nrows && nmine < CHEATS_CLASH_ROWS; r++) {
+        Source *s = NULL;
+        Cheat *c = cheat_at(rows[r], &s);
+        if (c) mine[nmine][0] = (int)(s - sources), mine[nmine][1] = (int)(c - s->cheats.cheats), nmine++;
+    }
+    int (*found)[2] = nclashes ? malloc((size_t)nclashes * 2 * sizeof *found) : NULL;   // the others, once each
+    if (nclashes && !found) rt_fatal("cheats: out of memory");
+    for (int j = 0; j < nclashes; j++)
+        for (int side = 0; side < 2; side++) {
+            int is_mine = 0, other_mine = 0, os = clashes[j].source[!side], oc = clashes[j].cheat[!side];
+            for (int r = 0; r < nmine; r++) {
+                is_mine |= mine[r][0] == clashes[j].source[side] && mine[r][1] == clashes[j].cheat[side];
+                other_mine |= mine[r][0] == os && mine[r][1] == oc;
+            }
+            int seen = 0;
+            for (int f = 0; f < n && !seen; f++) seen = found[f][0] == os && found[f][1] == oc;
+            if (is_mine && !other_mine && !seen) found[n][0] = os, found[n][1] = oc, n++;
+        }
+    if (n) qsort(found, (size_t)n, sizeof *found, by_place);
+    for (int f = 0; f < n && !full; f++) {
+        const Source *o = &sources[found[f][0]];
+        const char *name = o->cheats.cheats[found[f][1]].name;
+        // "name" for a cheat of the first row's own file, "mod: name" for another's
+        int w = found[f][0] == mine[0][0] ? snprintf(out + len, cap - len, "%s%s", len ? ", " : "", name)
+                                          : snprintf(out + len, cap - len, "%s%s: %s", len ? ", " : "", o->name, name);
+        if (w > 0 && len + (size_t)w < cap) len += (size_t)w, ++*shown;
+        else out[len] = 0, full = 1;
+    }
+    free(found);
+    plat_mutex_unlock(&lock);
+    return n;
 }
 
 void cheats_reload(void) {

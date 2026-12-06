@@ -52,6 +52,7 @@
 #include "nvn_hmap.h"
 #include "platform/platform.h"
 #include "tex.h"
+#include "vk_exec.h"
 
 #define LOG_ONCE(...) do { static volatile int32_t once_; if (!plat_xchg32(&once_, 1)) rt_log(__VA_ARGS__); } while (0)
 
@@ -618,12 +619,17 @@ PFN_vkCmdPushDescriptorSetKHR vk_pipeline_push_fn(void) { return ensure_init() ?
 PFN_vkCmdPushDescriptorSetWithTemplateKHR vk_pipeline_push_tpl_fn(void) { return ensure_init() && P.tpl ? P.tpl_push : NULL; }
 PFN_vkUpdateDescriptorSetWithTemplate vk_pipeline_update_tpl_fn(void) { return ensure_init() && P.tpl ? P.tpl_update : NULL; }
 
+// The pipeline table keys on the mode (GKey.indep), but the draws' memos (vk_exec_draw.c PM, PMT) key on the draw state
+// alone: when the mode changes they are forgotten, or a draw would keep the pipeline built for the other layout (the
+// probe's shared-layout draw would compare the independent pipeline with itself).
 int vk_pipeline_set_indep(int on) {
     if (!ensure_init()) return 0;
     plat_mutex_lock(&P.lock);
     int was = P.indep;
     P.indep = on && vk_caps.gpl;
+    int changed = P.indep != was;
     plat_mutex_unlock(&P.lock);
+    if (changed) vk_exec_draw_forget_pipelines();
     return was;
 }
 
@@ -2875,7 +2881,8 @@ static void lb_warm_worker(void *arg) {
     }
 }
 
-// Preparation: every variant of <dir>/shader-prepared.bin on every core at normal priority.
+// Preparation: every variant of <dir>/shader-prepared.bin on every core at normal priority (with P.gpl 0 only the
+// compute ones: there are no stage libraries to build).
 static void lb_warm_prepared(const char *dir) {
     char path[PLAT_PATH_MAX * 2 + 32];
     snprintf(path, sizeof path, "%s/shader-prepared.bin", dir);
@@ -2894,10 +2901,27 @@ static void lb_warm_prepared(const char *dir) {
     PlatThread *t[64];
     for (int i = 0; i < cpus && i < 64; i++)
         if ((t[k] = plat_thread_new(lb_warm_worker, NULL, "lib warm"))) k++;
+    // "prepare-shaders: warm <done> of <total>" once a second, as prepare_files prints its translation progress: the
+    // setup (installer/steps.py PrepareMeter) shows it, so the window does not sit at N / N shaders meanwhile
+    printf("prepare-shaders: warm 0 of %zu\n", n), fflush(stdout);
     if (!k) lb_warm_worker(NULL);
+    for (double last = now_ms();;) {   // checked every 50 ms, so the end is seen at once; printed once a second
+        plat_mutex_lock(&LB.stat);
+        uint64_t d = LB.done;
+        plat_mutex_unlock(&LB.stat);
+        if (d >= n) break;
+        if (now_ms() - last >= 1000) {
+            last = now_ms();
+            printf("prepare-shaders: warm %llu of %zu\n", (unsigned long long)d, n), fflush(stdout);
+        }
+        plat_sleep_ms(50);
+    }
+    printf("prepare-shaders: warm %zu of %zu\n", n, n), fflush(stdout);
     for (int i = 0; i < k; i++) plat_thread_join(t[i]);
     lb_report("preparation done");
-    printf("prepare-shaders: %zu variants built into the driver cache on %d threads in %.0f ms\n", n, k, now_ms() - LB.t0);
+    printf(P.gpl ? "prepare-shaders: %zu variants built into the driver cache on %d threads in %.0f ms\n"
+                 : "prepare-shaders: of %zu variants only the compute ones built into the driver cache on %d threads in %.0f ms: "
+                   "graphics pipeline libraries are off\n", n, k, now_ms() - LB.t0);
     free(LB.e), LB.e = NULL, LB.n = 0, LB.next = 0, LB.done = 0;
 }
 
@@ -2905,15 +2929,13 @@ static void lb_warm_prepared(const char *dir) {
 // cache key), the seed next to xcx.exe is translated on every core, then every prepared variant's stage library or
 // compute pipeline is built once into the driver's disk cache (lb_warm_prepared). No game runs.
 int vk_pipeline_prepare_shaders(void) {
+    gfx_shader_cache_clear_at_start();   // a Clear pressed in the menu, before the setup prepares again
     if (!ensure_init()) {
         fprintf(stderr, "prepare-shaders: no Vulkan device\n");
         return 1;
     }
-    char dir[PLAT_PATH_MAX * 2];
-    snprintf(dir, sizeof dir, "%s", P.cache_path);
-    char *cut = plat_last_sep(dir);
-    if (!cut) return 1;
-    *cut = 0;
+    char dir[PLAT_PATH_MAX * 2];   // the seed and the prepared list: beside xcx.exe (gfx_shader_seed_dir)
+    if (!gfx_shader_seed_dir(dir, sizeof dir)) return 1;
     int cpus = (int)plat_cpu_count();
     const char *pe = cfg_get("XCX_PREWARM_XLATE");   // no fixed default: half the CPUs, at most 16, when unset
     int procs = pe && *pe ? atoi(pe) : cpus / 2 > 16 ? 16 : cpus / 2;
@@ -2927,20 +2949,22 @@ int vk_pipeline_prepare_shaders(void) {
 // 1.8 s) and holds a limited amount: preparing another build dir evicted this one's libraries, and a library a draw
 // needed then took 40-220 ms in play instead of 0.2 ms. Seconds when the libraries are still there.
 int vk_pipeline_warm_shaders(void) {
+    gfx_shader_cache_clear_at_start();
     if (!ensure_init()) {
         fprintf(stderr, "warm-shaders: no Vulkan device\n");
         return 1;
     }
-    char dir[PLAT_PATH_MAX * 2];
-    snprintf(dir, sizeof dir, "%s", P.cache_path);
-    char *cut = plat_last_sep(dir);
-    if (!cut) return 1;
-    *cut = 0;
+    char dir[PLAT_PATH_MAX * 2];   // the seed and the prepared list: beside xcx.exe (gfx_shader_seed_dir)
+    if (!gfx_shader_seed_dir(dir, sizeof dir)) return 1;
     char prp[PLAT_PATH_MAX * 2 + 32];
     snprintf(prp, sizeof prp, "%s/shader-prepared.bin", dir);
     if (!plat_file_exists(prp)) {
         fprintf(stderr, "warm-shaders: no %s (tools/prepare_shaders.py writes it)\n", prp);
         return 1;
+    }
+    if (!gfx_shader_prepared_current(dir)) {   // another card or translator, or its translations gone: the setup then
+        fprintf(stderr, "warm-shaders: %s is not current; run --prepare-shaders\n", prp);   // runs --prepare-shaders
+        return 2;
     }
     lb_warm_prepared(dir);
     return 0;

@@ -14,6 +14,16 @@
 #include <stdint.h>
 #include <stdlib.h>
 
+// Where the clock lives (2.0.0 only: rt_day_length_state says 0 on another build): the game data object's pointer, set
+// once a save has loaded, and the clock object, both in main's image, with the clock's fields. Day length and the test
+// hooks' time pin (time_of_day.c) read it.
+#define DL_GAMEDATA_PTR 0x1DC1408ull
+#define DL_CLOCK 0x1FEFC38ull
+#define DL_C_FLAGS 0x08   // bit 0: the update's own hold (it stores the time now as the stamp and adds nothing)
+#define DL_C_STAMP 0x18
+#define DL_C_TIME 0x2C
+#define DL_C_FLOAT 0x30
+
 // The clock speed for an XCX_DAY_LENGTH value, in real minutes a game day lasts: 24 is the game's own (1.0), 12 twice
 // as fast, 48 half as fast, 0 stopped. NULL, "" or text that is not a number are the game's own; so are negative
 // values and NaN. Above 1440 (a game day a real day) counts as 1440, and under 1 as 1: the faster mode adds at most

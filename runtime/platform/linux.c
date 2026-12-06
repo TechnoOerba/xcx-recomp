@@ -125,7 +125,7 @@ PlatThread *plat_thread_new_ex(PlatThreadFn fn, void *arg, const char *name, siz
     pthread_attr_t a;
     pthread_attr_init(&a);
     // The stack is mapped lazily, as Windows reserves it: only the pages a thread touches cost memory.
-    pthread_attr_setstacksize(&a, stack ? stack : PLAT_STACK_DEFAULT);
+    pthread_attr_setstacksize(&a, !stack ? PLAT_STACK_DEFAULT : stack < PLAT_STACK_MIN ? PLAT_STACK_MIN : stack);
     int e = pthread_create(&t->t, &a, thread_main, t);
     pthread_attr_destroy(&a);
     if (e) { free(t); return NULL; }
@@ -1847,6 +1847,13 @@ void plat_child_stop(PlatChild *c) {
     waitpid(c->pid, NULL, 0);
     free(c);
 }
+
+// Raising a process's nice value needs no privilege; lowering it again would, so this is for good.
+void plat_child_lower(PlatChild *c) {
+    if (c && c->pid > 0) setpriority(PRIO_PROCESS, (id_t)c->pid, nice_of(PLAT_PRIO_LOWEST));
+}
+
+int plat_child_lowers(void) { return 1; }
 
 // A child that died makes the write fail with EPIPE; SIGPIPE is ignored for the process (main.c), as Windows has none.
 int plat_child_write(PlatChild *c, const void *data, size_t n) { return write_all(c->in, data, n); }

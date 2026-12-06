@@ -4,11 +4,23 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def glyph_tiles(path):
+    """The tiles of a glyph_art.inc, decompressed: [(style, input, appearance, file, RGBA bytes)]. Compared instead of the
+    file's bytes, because zstd's output at one level differs between zstd versions (Python on Linux uses the system's)."""
+    from compression import zstd
+    text = path.read_text()
+    blob = bytes(int(x, 16) for x in re.findall(r'0x([0-9a-f]{2})', text.split('glyph_art_bytes[]', 1)[1]))
+    rows = re.findall(r'\{(GLYPH_\w+), (\w+), (GLYPH_\w+), (\d+), (\d+), "([^"]+)"\}', text)
+    return [(style, inp, look, name, zstd.decompress(blob[int(off):int(off) + int(size)]))
+            for style, inp, look, off, size, name in rows]
 
 
 def run(command, env=None, log=None):
@@ -47,7 +59,8 @@ def main():
     run([args.cc, '-std=gnu11', '-O1', '-g', '-fsanitize=address,undefined', '-I'+str(ROOT/'runtime'), ROOT/'tests/input_glyphs_test.c', ROOT/'runtime/input_glyphs.c', ROOT/'runtime/glyph_art.c', ROOT/'runtime/input_map.c', '-lzstd', '-lm', '-o', policy])
     run([policy], env, out/'policy.log')
     run([sys.executable, ROOT/'tools/make_glyph_styles.py', '--out', out/'styles.inc'])
-    assert (out/'styles.inc').read_bytes() == (ROOT/'runtime/glyph_art.inc').read_bytes()
+    assert glyph_tiles(out/'styles.inc') == glyph_tiles(ROOT/'runtime/glyph_art.inc'), \
+        'runtime/glyph_art.inc does not hold what tools/make_glyph_styles.py makes'
     run([unit, 'enabled'], env, out/'unit-enabled.log')
     run([unit, 'guides'], env, out/'unit-guides.log')
     run([unit, 'resources'], env, out/'unit-resources.log')

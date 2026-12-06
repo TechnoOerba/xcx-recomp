@@ -13,11 +13,12 @@ the row's flag_index (SEG_ExploreReward). Two sites:
   main+0x561f78  orr w9, w9, w23              the word with the mark set, stored to [x24, x8] next
 After each the generated C passes the word through runtime/mod_state.c: for a row in the mods' range the test answers
 from the mod state and the claim keeps the game's word as it was, so the block is never changed for mod rows. (For a
-mod row the game still loads, and stores back unchanged, the word its index would select: x24 + (flag_index >> 5) * 4,
-4 to 8 KiB past the 40-byte block, other save data. The store writes back the value loaded a few instructions
-before, so a write by another thread in those few instructions would be undone; which other code writes that word
-was not traced.) The grant's entry (main+0x561b90) forgets the row the
-last grant tested.
+mod row the game still stores back, unchanged, the word its index would select: x24 + (flag_index >> 5) * 4, 4 to 8
+KiB past the 40-byte block, other save data. The claim gets that word's address and reads it as its last step, after
+its own bookkeeping, so the store that follows writes back what the word holds at that moment. That is the same
+unlocked read, change and store the game does on its own block for its own rows, from its load at 0x561cd0 to the
+store at 0x561f7c, with the read moved next to the store, so the hook opens no window the game's own claim doesn't
+have.) The grant's entry (main+0x561b90) forgets the row the last grant tested.
 """
 import re
 
@@ -26,11 +27,12 @@ SHA256 = '0a9dbf1f3816dd0fab0a08883d538c74d9b9fd7d939cb29aaf0947d71a201026'
 FLAG_GET = 0xc96d0
 FLAG_SET = 0xc94a0
 GRANT = 0x561b90
+CLAIM_STORE = 0x561f7c
 ENTRIES = {FLAG_GET: 'if (mod_flag_get(c)) return;',
            FLAG_SET: 'if (mod_flag_set(c)) return;',
            GRANT: 'mod_reward_begin();'}
 AFTER = {0x561cd0: 'c->x[8] = mod_reward_test(c->x[0], c->x[8], c->x[23]);',
-         0x561f78: 'c->x[9] = mod_reward_claim(c->x[9], LD32(c->x[24] + c->x[8]));'}
+         0x561f78: 'c->x[9] = mod_reward_claim(c->x[9], c->x[24] + c->x[8]);'}
 # The runtime functions these hooks call ("mod_flag_get(", ...), from their lines: a chunk that calls one includes
 # mod_state.h. By name, as the register planner rewrites the arguments (c->x[8] becomes a local) in the emitted text.
 CALLS = tuple(sorted({f + '(' for line in (*ENTRIES.values(), *AFTER.values())
@@ -40,7 +42,7 @@ WORDS = {FLAG_GET: 0xf000f649,   # adrp x9, <the flag tables' page>: the first i
          GRANT: 0xd10383ff,      # sub sp, sp, #0xe0
          0x561cd0: 0xb87b7b08,   # ldr w8, [x24, x27, lsl #2]
          0x561f78: 0x2a170129,   # orr w9, w9, w23
-         0x561f7c: 0xb8286b09}   # str w9, [x24, x8]: the claim's store reads x24 + x8 as the hook does
+         CLAIM_STORE: 0xb8286b09}   # str w9, [x24, x8]: the claim's store reads x24 + x8 as the hook does
 
 
 def verified(mod):
@@ -62,3 +64,13 @@ def entry(mod, address):
 def after(mod, address):
     """C to run after the instruction at address, or None."""
     return AFTER.get(address - mod.base)
+
+
+def validate_patches(table):
+    """Refuses an instruction patch where it would break a hook. At a patched site the generator emits the patch and no
+    after hook, not even while the patch's set is off, so the two after sites would stop keeping mod rows' reward marks
+    without a word. The claim's store right behind the second one must stay the store that hook works for. The entry
+    hooks are emitted ahead of the function's first instruction whether it is patched or not, so a patch there is fine."""
+    for off in table.sites.get('main', {}):
+        if off in AFTER or off == CLAIM_STORE:
+            raise ValueError(f'Mod state: patch at the hooked site main+{off:#x}')

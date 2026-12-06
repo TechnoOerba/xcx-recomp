@@ -15,6 +15,10 @@ sets or code checks are missing, and the menu leaves their rows out.
 At the defaults the game runs its own code: the `grass` and `crowd` patch sets are off and Object detail range writes
 nothing. Only `grasspool`, the larger grass heap below, is always on.
 
+On a Steam Deck these rows can cost frames, Crowd distance most of all. Values that hold the Deck's 40 fps limit, with
+the measurements, are in the Steam Deck guide: [step 4](steam-deck.md#recommended-setup) and
+[Graphics rows](steam-deck.md#graphics-rows).
+
 ## Grass distance
 
 Grass pops in close to the character because each grass layer loads only within a fixed range of the camera: 10 to
@@ -41,8 +45,12 @@ site and the registers it writes):
 setting stops at 3 because at 4x grass stops loading and the game then crashes in its cell list code
 (main + 0x993ad0), even with a much larger heap, so some other fixed structure of the loader is the limit.
 
-The new ranges apply to the grass the game loads after the change, so with the camera standing still the change
-shows once the camera moves.
+A change shows at once, also with the camera standing still. The game rebuilds a grass layer only when the camera
+has moved far enough from where that layer was last built, so after a change the runtime makes every layer's next
+pass a full one: the next grass update stores the grass object on our patch page (the `grassrescan` patch set, on
+only while a rescan waits), and the runtime then sets each layer's last camera position far away. A pointer it reads
+there that is not inside the game's memory leaves the grass as it is and logs why. `XCX_GRASS_RESCAN=0` (read at
+start) turns this off; the change then shows once the camera moves.
 
 ## Object detail range
 

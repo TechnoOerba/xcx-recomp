@@ -40,6 +40,11 @@ const char *cfg_device_profile(void);
 // when missing), comments and every other line stay byte for byte. 1 on success or with nothing to write.
 int cfg_save(void);
 int cfg_save_to(const char *path);
+// Test hooks (test_hooks.c test_hooks_init): while held, cfg_save writes nothing and returns 1, so a test run without
+// its own XCX_INI never writes the player's xcx.ini by any path (a menu row, a plan line, F11's window size, the fps
+// overlay's cycle). The settings it changes hold for that run only. cfg_saves_held says whether they are held.
+void cfg_hold_saves(void);
+int cfg_saves_held(void);
 
 // Reset (the menu's "Reset all settings to defaults"). Removes the active line of each key (names without XCX_, any
 // case) from xcx.ini at the next cfg_save and its value from memory, so the consumer's own default applies again; the

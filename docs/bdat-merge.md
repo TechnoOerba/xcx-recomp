@@ -65,11 +65,21 @@ Per table:
 - **Row numbers.** Rows that end up at another number than in a mod's own copy are reported for that mod: its other
   tables may point at them by number (text ids, for one).
 
-A mod whose file has another list of tables is not merged: if it is the top mod its whole file is used (with the
-other mods' changes to that file left out), otherwise its changes to that file are left out. A file that isn't a data
-table file at all is left out wherever it is, and reported. A mod file that can't be read from disk (a read error, not
-its contents) stops that file's merge: the top mod's whole file is used, with the other mods' changes to it left out,
-or the game's own copy when the mods have only JSON tables of it, as when the merge can't be made at all.
+**New tables.** A table that is not in the game's file (a new area's own hexagon list, for one) is kept: from a mod's
+full copy whose list is the game's with new tables among it, or from a JSON table that names itself with a `"table"`
+key (below). Two mods adding a table of the same name: the higher one's is used, and the lower one's is left out,
+unless the two are alike (then nothing is lost, and it is not reported). New tables come after the game's in the
+merged file, ordered by name hash. A new table is the mod's own data, so it is always shipped whole. In the report, a
+mod's new table that is used counts as one of the tables it changes, and one alike to a higher mod's as one the
+higher mod has alike (for "adds nothing" and "partly alike").
+
+A mod whose file has another list of tables (some of the game's tables missing or in another order; new tables alone
+don't count) is not merged: if it is the top mod its whole file is used, with the new tables its JSON tables name after
+its own tables, by name hash (and the other mods' changes to that file left out), otherwise its changes to that file are
+left out. A file that isn't a data table file at all is left out wherever it is, and reported. A mod file that can't be
+read from disk (a read error, not its contents) stops that file's merge: the top mod's whole file is used, with the
+other mods' changes to it left out, or the game's own copy when the mods have only JSON tables of it, as when the merge
+can't be made at all.
 
 ## Tables as JSON
 
@@ -88,9 +98,65 @@ change, so options of one mod that change different cells of a table stack, and 
 part already changes adds nothing. The game merges a file whenever an enabled mod has JSON tables for it, also when
 that mod is the only one.
 
-Only whole tables are read: a JSON file whose rows aren't numbered one after another (a table with only some of its
-rows), that isn't valid JSON, has a value that doesn't fit its column, or names a table the game's file doesn't have
-is left out and reported. If a mod has only JSON tables and none of it can be used, the game gets its own copy.
+A JSON table may name its table with a `"table"` key (a plain name or `<8 hex digits>`). A name the file has (the
+mod's full copy, or the game's) stands for that table; any other name makes a new table (above). Its file name must
+not be another table's: `SEG_TerminalZone26.json` with `"table": "SEG_TerminalZone26"` is fine, `T0.json` with
+`"table": "Other"` is left out ("its file name is another table's").
+
+A JSON table that isn't marked as a table of only some rows (below) must be whole. These leave it out, with the
+reason in the report: not valid JSON ("not valid JSON"); no `"schema"` or `"rows"` list ("no schema or rows"); no
+columns, no rows, more than 4096 columns or more than 16,777,215 rows ("no columns or no rows"); a column without a
+name or a known type ("column N: no name or no known type"); a row without `"$id"` ("row N: no $id"); rows not
+numbered one after another ("its rows are not numbered one after another"); a row without a value for a column ("row
+N: no value for column N"); a value that doesn't fit its column ("not a value of its type"); a `"table"` that is not a
+name ("its "table" is not a name"); a file name that is no table of the file, without a `"table"` key ("the game's
+file has no such table"); a `"table"` JSON whose file name is another table's ("its file name is another table's");
+bytes no table can be read from ("no table can be made of it"). Of two JSON tables of one mod for the same table
+("another of its tables is for that table"), or with the same new name ("another of its tables has that name"), the
+first by file name is used. If a mod has only JSON tables and none of it can be used, the game gets its own copy.
+
+### Tables of only some rows
+
+A mod that ships none of the game's data writes only the rows it adds or changes, with `"patch": true`:
+
+```json
+{
+  "patch": true,
+  "rows": [
+    { "$id": 12, "Price": 500 },
+    { "<8C7DD24D>": "my_mod_line1", "<554EE944>": 1, "<DBAF43F0>": "A line of our own." }
+  ]
+}
+```
+
+The rows are put on the table the file names (as for a whole JSON table), in the mod's full copy or else the game's:
+
+- a row with `"$id"` changes that row; it keeps its key (a key cell, if it gives one, must be the row's own);
+- a row without one, in a table whose first column is a unique hash key, changes the row with the key it gives, or is
+  added at the end when the table has no such key (a second row with the same new key changes the added one); in a
+  table whose first column is a hash, an added row must give its key;
+- in any other table, a row without `"$id"` is added at the end;
+- a row changes only the cells it names, by column name (plain or `<8 hex digits>`), with values as in a whole JSON
+  table; the cells it doesn't name keep the table's values, and an added row's are 0 or the empty string.
+
+The result is the mod's copy of that whole table, merged like any other: rows that repeat the game's values are no
+change, and another mod's changes to other cells of the table stack. A table of only some rows has no `"schema"`
+(the table's own columns are used) and no `"table"` key (a new table is always whole).
+
+What it can't do: remove rows or change their order (ship the whole table for that), or pick an added row's number.
+Added rows come after the table's rows, so their numbers move when a higher mod adds rows to the same table too (see
+"Row numbers" above): point at an added row by its key where the game allows it.
+
+These leave the file out, with the reason in the report: `"patch"` neither true nor false ("its "patch" is not true or
+false"); a `"table"` key ("a table of only some rows names no table of its own"); a `"schema"` ("a table of only some
+rows has no schema"); a file name that is no table of the file ("the game's file has no such table"); no rows ("no
+rows"); more than 16,777,215 rows, before or after the added ones ("too many rows"); a row that is not an object ("row N
+is not an object"); an `"$id"` that isn't one of the table's rows ("$id is not one of the table's rows"); a row with
+`"$id"` and a key cell other than the row's own ("a row with $id keeps its key"); a key that is not a hash ("its key is
+not a hash"); an added row without its key in a table whose first column is a hash ("an added row gives the table's
+key"); a column the table doesn't have ("the table has no column ..."); a value that doesn't fit its column ("not a
+value of its type"); a table over 4 GB ("the table would be too big"); rows no table can be made of ("no table can be
+made of it").
 
 ## The report
 

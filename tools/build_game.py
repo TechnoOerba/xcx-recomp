@@ -19,7 +19,8 @@ Every runtime/*.c is compiled. build/<version>/modules.c carries the layout, the
 expected SHA-256 of each ExeFS file (tools/data/expected-<display version>.json) and the default game paths
 (--exefs, --romfs, --profile), which xcx.exe uses unless its own command line names others. tools/romfs_index.py
 writes build/<version>/romfs-index.bin and romfs_config.h from the RomFS directory's index.json (runtime/romfs.c reads
-the index next to xcx.exe).
+the index next to xcx.exe). tools/cfg_rows.py writes cfg_rows_list.h, the list of runtime/cfg_rows/*.inc that
+runtime/cfg.c's settings table is collected from.
 
 Private builds reuse the main build's objects. When --out differs from build/<version>, the main build's generated
 objects are up to date (checked with a dry run of its build.ninja) and every header they include from runtime/ is
@@ -70,6 +71,7 @@ import sys
 import time
 from pathlib import Path
 
+import cfg_rows
 import romfs_index
 from build_shaders import stale as stale_shaders
 from check_content import GENERATED_MARKER
@@ -100,6 +102,10 @@ SDL3_DLLS = [UCRT / 'SDL3.dll', UCRT / 'libiconv-2.dll', UCRT / 'libopus-0.dll']
 GEN_FLAGS = ['-O1', '-fno-strict-aliasing', '-Wno-return-type', '-Wno-unused-label', '-fvisibility=hidden',
              '-march=x86-64-v3']
 RT_FLAGS = ['-O2', '-g', '-Wall', '-fno-strict-aliasing', '-march=x86-64-v3']
+# The test hooks (runtime/test_hooks.h): Dear ImGui's item hooks, which ui/menu.cpp implements so a test plan can find
+# a menu item by its label (ImGui calls them only while a plan runs). --no-test-hooks builds without any test hook:
+# XCX_NO_TEST_HOOKS makes TEST_HOOKS_ON() the constant 0, which removes every hook site.
+TEST_HOOK_FLAGS = ['-DIMGUI_ENABLE_TEST_ENGINE']
 CPU_LEVELS = ('x86-64-v3', 'x86-64-v2')
 
 # Profile-guided optimisation (--pgo), adapted from TotK PC Recomp tools/build_game.py set_pgo (MIT). Both modes compile
@@ -785,11 +791,14 @@ def main():
                     help='profile-guided optimisation, generated code at -O2: gen builds an instrumented xcx.exe '
                          '(needs --toolchain on Windows: MSYS2 clang ships no profile runtime); FILE builds with that '
                          '.profdata (tools/pgo.py merge)')
+    ap.add_argument('--no-test-hooks', action='store_true',
+                    help='build without the test hooks (runtime/test_hooks.h): every hook site compiled out')
     ap.add_argument('--cpu', choices=CPU_LEVELS, default=CPU_LEVELS[0],
                     help=f'x86-64 level to compile for (default {CPU_LEVELS[0]}; x86-64-v2 for CPUs without AVX2)')
     args = ap.parse_args()
     for flags in (GEN_FLAGS, RT_FLAGS):
         flags[flags.index('-march=x86-64-v3')] = f'-march={args.cpu}'
+    RT_FLAGS.extend(['-DXCX_NO_TEST_HOOKS'] if args.no_test_hooks else TEST_HOOK_FLAGS)
 
     gen = (args.gen or ROOT / 'generated' / args.version).resolve()
     out = (args.out or ROOT / 'build' / args.version).resolve()
@@ -870,6 +879,7 @@ def main():
     stale = stale_shaders(RUNTIME)
     if stale:
         sys.exit(f'{stale[0]}: its SPIR-V header no longer matches; run python tools/build_shaders.py')
+    cfg_rows.write_list(out, RUNTIME)   # runtime/cfg.c's settings rows (tools/cfg_rows.py)
     skip = {s for s in args.skip_runtime.split(',') if s}
     main_out = (ROOT / 'build' / args.version).resolve()
     pairs = None

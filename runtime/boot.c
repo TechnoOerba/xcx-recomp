@@ -17,11 +17,13 @@
 #include "cfg.h"
 #include "cheats.h"
 #include "dev_state.h"
+#include "state_log.h"
 #include "dev_warp.h"
 #include "fs.h"
 #include "gfx.h"
 #include "mod_state.h"
 #include "nvn_api.h"
+#include "test_hooks.h"
 #include "vk.h"
 #include "platform/platform.h"
 
@@ -170,17 +172,21 @@ static void png_chunk(FILE *f, const char *type, const uint8_t *data, uint32_t n
     fwrite(tail, 1, 4, f);
 }
 
-void rt_write_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h) {
+// 1 written, 0 the file could not be written, -1 out of memory.
+static int write_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h) {
     uint64_t row = 1 + 4ull * w, raw_n = row * h;
     uint8_t *raw = malloc(raw_n);
-    if (!raw) rt_fatal("boot: out of memory for the shot");
+    if (!raw) return -1;
     for (uint32_t y = 0; y < h; y++) {
         raw[y * row] = 0;   // filter: none
         memcpy(raw + y * row + 1, rgba + 4ull * w * y, 4ull * w);
     }
     uint64_t blocks = (raw_n + 65534) / 65535;
     uint8_t *z = malloc(2 + raw_n + 5 * blocks + 4);
-    if (!z) rt_fatal("boot: out of memory for the shot");
+    if (!z) {
+        free(raw);
+        return -1;
+    }
     uint64_t zn = 0;
     z[zn++] = 0x78, z[zn++] = 0x01;
     uint32_t a = 1, b = 0;
@@ -194,8 +200,12 @@ void rt_write_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h)
     }
     uint32_t ad = b << 16 | a;
     z[zn++] = (uint8_t)(ad >> 24), z[zn++] = (uint8_t)(ad >> 16), z[zn++] = (uint8_t)(ad >> 8), z[zn++] = (uint8_t)ad;
+    free(raw);
     FILE *f = fopen(path, "wb");
-    if (!f) rt_fatal("boot: cannot write %s", path);
+    if (!f) {
+        free(z);
+        return 0;
+    }
     static const uint8_t sig[8] = {0x89, 'P', 'N', 'G', 13, 10, 26, 10};
     uint8_t ihdr[13] = {(uint8_t)(w >> 24), (uint8_t)(w >> 16), (uint8_t)(w >> 8), (uint8_t)w,
                         (uint8_t)(h >> 24), (uint8_t)(h >> 16), (uint8_t)(h >> 8), (uint8_t)h, 8, 6, 0, 0, 0};
@@ -203,19 +213,35 @@ void rt_write_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h)
     png_chunk(f, "IHDR", ihdr, 13);
     png_chunk(f, "IDAT", z, (uint32_t)zn);
     png_chunk(f, "IEND", NULL, 0);
-    if (fclose(f)) rt_fatal("boot: cannot write %s", path);
     free(z);
-    free(raw);
+    int ok = !ferror(f);
+    return fclose(f) == 0 && ok;
 }
 
-static void save_shot(const tex_t *t, const char *path) {
+void rt_write_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h) {
+    int r = write_png(path, rgba, w, h);
+    if (r < 0) rt_fatal("boot: out of memory for the shot");
+    if (!r) rt_fatal("boot: cannot write %s", path);
+}
+
+// The presented texture as a PNG. --shot stops the run on a failure; a test hook's picture (hook) only logs it, as the
+// hook's own work (a saved test spot) is already done.
+static void save_shot(const tex_t *t, const char *path, int hook) {
     int fmt = t->d.format;
     int bgra = fmt == NVN_FORMAT_BGRA8 || fmt == NVN_FORMAT_BGRA8_SRGB;
-    if (!bgra && fmt != NVN_FORMAT_RGBA8 && fmt != NVN_FORMAT_RGBA8_SRGB)
-        rt_fatal("boot: --shot supports 8-bit RGBA and BGRA targets, the presented texture has NVN format %#x", fmt);
+    if (!bgra && fmt != NVN_FORMAT_RGBA8 && fmt != NVN_FORMAT_RGBA8_SRGB) {
+        if (!hook)
+            rt_fatal("boot: --shot supports 8-bit RGBA and BGRA targets, the presented texture has NVN format %#x", fmt);
+        rt_log("boot: no picture %s: the presented texture has NVN format %#x (8-bit RGBA and BGRA only)", path, fmt);
+        return;
+    }
     uint32_t w = t->d.width, h = t->d.height;
     uint8_t *px = malloc(4ull * w * h);
-    if (!px) rt_fatal("boot: out of memory for the shot");
+    if (!px) {
+        if (!hook) rt_fatal("boot: out of memory for the shot");
+        rt_log("boot: no picture %s: out of memory", path);
+        return;
+    }
     view_t view;
     memset(&view, 0, sizeof view);
     NVNcopyRegion r = {.width = (int)w, .height = (int)h, .depth = 1};
@@ -227,9 +253,12 @@ static void save_shot(const tex_t *t, const char *path) {
             px[i] = px[i + 2];
             px[i + 2] = x;
         }
-    rt_write_png(path, px, w, h);
+    int ok = 1;
+    if (hook) ok = write_png(path, px, w, h) > 0;
+    else rt_write_png(path, px, w, h);
     free(px);
-    rt_logf("boot: shot %s (%ux%u)\n", path, w, h);
+    if (ok) rt_logf("boot: shot %s (%ux%u)\n", path, w, h);
+    else rt_log("boot: no picture %s: the file could not be written", path);
 }
 
 // XCX_SHOTS=lo-hi:step [XCX_SHOTS_DIR=dir]: every step-th present in [lo, hi] saved as <dir>/f<n>.png (n the
@@ -356,7 +385,7 @@ static void crash_test(uint64_t n) {
 
 // A --seconds run ends at the first present after the world clock (game time since the save's first frame,
 // frame_step_world_us) passed S seconds, so a run covers the same game time at any frame rate; any other frame is
-// counted by the back end only.
+// counted by the back end only. A test plan that ended (test_hooks_frame) ends the run the same way.
 void rt_frame_presented(const tex_t *t, uint64_t n) {
     const RtConfig *cfg = rt_config();
     rt_aniso_update();
@@ -368,10 +397,18 @@ void rt_frame_presented(const tex_t *t, uint64_t n) {
     rt_crowd_update();
     rt_day_length_update();
     rt_dawn_dusk_update();
+    rt_battle_music_update();
     mod_state_update();   // a save the game loaded: its mods' state (runtime/mod_state.c)
+    int quit = 0;
+    if (TEST_HOOKS_ON()) {
+        quit = test_hooks_frame(n);   // a test plan that ended asks the run to end here
+        char *pic = test_hooks_take_shot();   // a hook's picture of this frame (a saved test spot's)
+        if (pic) save_shot(t, pic, 1);
+        free(pic);
+    }
     int64_t w = cfg->seconds ? frame_step_world_us() : -1;
-    if (w < 0 || (double)w < cfg->seconds * 1e6) return;
-    if (cfg->shot) save_shot(t, cfg->shot);
+    if (!quit && (w < 0 || (double)w < cfg->seconds * 1e6)) return;
+    if (cfg->shot) save_shot(t, cfg->shot, 0);
     GfxStats g = gfx_stats();
     rt_logf("boot: frames %llu presented (nvn calls %llu, distinct %llu, unimplemented %llu, validation errors %llu, "
            "shader failures %llu, draws skipped %llu)\n", (unsigned long long)g.frames,
@@ -405,7 +442,8 @@ static void guest_main(Cpu *c) {
 static void prewarm_main(void *arg) {
     (void)arg;
     vk_pipeline_prewarm();
-    const char *prep = cfg_get("XCX_TEST_PREPARE_SHADERS");   // Task 2.3 test hook; Task 2.6 builds the preparation
+    gfx_shader_prepare_start();   // its own thread: the guest does not wait for it
+    const char *prep = getenv("XCX_TEST_PREPARE_SHADERS");   // Task 2.3 test hook; Task 2.6 builds the preparation
     if (prep && !strcmp(prep, "1")) {
         int cpus = (int)plat_cpu_count();
         gfx_shader_prepare_recorded(cpus, cpus / 2 > 16 ? 16 : cpus / 2 < 1 ? 1 : cpus / 2);
@@ -416,6 +454,7 @@ static void prewarm_main(void *arg) {
 void rt_boot(void) {
     check_npdm();
     if (!rt_config()->shot) vk_pipeline_async_enable();   // a --shot image must not depend on build timing
+    gfx_shader_cache_clear_at_start();   // the menu's "Clear shader cache", before the prewarm reads any of it
     // Shaders and pipelines recorded in earlier runs are made ready while the modules load; the guest waits for them.
     PlatThread *warm = plat_thread_new(prewarm_main, NULL, "prewarm");
     ldr_load(rt_config()->exefs);
@@ -428,10 +467,16 @@ void rt_boot(void) {
     res_init();
     rt_grass_init();
     rt_crowd_init();
+    if (TEST_HOOKS_ON()) {   // after rt_patches_init: the weather set
+        test_weather_init();
+        test_time_init();
+        test_world_probe_init();   // the camera, the party leader, warp, jump, spots, turn
+    }
     voice_lang_init();
     cheats_start();
     achievements_start();
     dev_state_start();
+    state_log_start();
     dev_warp_start();
     cb_addr[0] = hostfn_register("<rtld loader_ready>", cb_loader_ready);
     cb_addr[1] = hostfn_register("<rtld module_inits>", cb_module_inits);

@@ -40,6 +40,8 @@
 #include "sha256.h"
 #include "bug_report.h"
 #include "pii_mask.h"
+#include "state_log.h"
+#include "test_hooks.h"
 
 #define MAX_MODULES 16
 
@@ -416,6 +418,8 @@ static void crash_begin(void) {
     crash_file_only(line, strlen(line));
 }
 
+static void crash_line(const char *s) { crash_file_only(s, strlen(s)); }
+
 // The log's last lines before the report into crash.txt (the log has them already), then a line in the log that tells
 // the player where the report is. Ends the process.
 #define CRASH_TAIL_LINES 80
@@ -432,6 +436,7 @@ _Noreturn static void crash_end(int code) {
     static const char head[] = "\nThe last lines of the log before the crash:\n";
     crash_file_only(head, sizeof head - 1);
     crash_file_only(tail + at, (size_t)have - at);
+    state_log_crash(crash_line);   // the game state and its last changes (state_log.c)
     if (g_crash_file)
         rt_logf("[host] crash: the report is in %s. Attach it to a bug report, or after a restart use F1 > Advanced > "
                 "Make a bug report, which packs it with the logs.\n", rt_crash_report_path());
@@ -531,11 +536,18 @@ static double now_s(void) { return (double)plat_now_ns() / 1e9; }
 static volatile int host_probe_hits;
 static void host_probe(Cpu *c) { host_probe_hits++; c->x[0] = 42; }
 
+// The level this build was compiled for (build_game.py --cpu).
 static void check_cpu(void) {
     __builtin_cpu_init();
+#ifdef __AVX2__
     int ok = __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma") && __builtin_cpu_supports("bmi2");
-    printf("cpu: x86-64-v3 (AVX2, FMA, BMI2) %s\n", ok ? "present" : "MISSING");
-    CHECK(ok, "the lifted code is built for x86-64-v3");
+    const char *level = "x86-64-v3 (AVX2, FMA, BMI2)";
+#else
+    int ok = __builtin_cpu_supports("sse4.2") && __builtin_cpu_supports("popcnt");
+    const char *level = "x86-64-v2 (SSE4.2, POPCNT)";
+#endif
+    printf("cpu: %s %s\n", level, ok ? "present" : "MISSING");
+    CHECK(ok, "the lifted code is built for %s", level);
 }
 
 // Layout: ascending, no overlap, below 2^39, and inside the window mem_init reserved.
@@ -901,6 +913,7 @@ int main(int argc, char **argv) {
     if (cfg.shot && !cfg.seconds) return usage(argv[0]);
     if (cfg.seconds && mode) return usage(argv[0]);
     log_open(!mode);
+    test_hooks_init();   // after the settings and the log: whether any test key is set (test_hooks.h)
     if (!mode) {
         profile_fallback(&cfg);
         cfg.boot = cfg.seconds > 0;   // --seconds starts the game like --boot, with its checkpoints

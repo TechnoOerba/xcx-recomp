@@ -3,6 +3,7 @@
 // of cheat_vm.c; cheats that change code were built into the game by the setup (tools/cheats.py) as patch sets, which
 // switching them on or off flips (runtime/cheats.c).
 #pragma once
+#include <stddef.h>
 #include <stdint.h>
 #include "cheat_vm.h"
 
@@ -23,11 +24,20 @@ void cheats_start(void);
 int cheats_active(void);   // cheats are on and at least one is switched on (or a master code runs)
 // The buttons the game was handed this poll (nn::hid bits), for the cheats that wait for a button.
 void cheats_keys(uint64_t buttons);
+// 1 while a switched-on cheat acts on all of these buttons held at once (nn::hid bits). input.c then leaves the chord
+// to the game and the cheat instead of taking it for its own (L+R+ZL+ZR, the Quit Game prompt).
+int cheats_wait_for(uint64_t buttons);
 
 // For the menu, from its thread. The rows stay valid until cheats_reload.
 int cheats_count(void);
 CheatRow cheats_row(int i);
-void cheats_set(int i, int on);   // kept in cheats-enabled.txt of the mods folder
+void cheats_set(int i, int on);   // kept in cheats-enabled.txt of the mods folder; on switches off its clashes
+// The cheats that change the same code as one of the nrows rows (at most CHEATS_CLASH_ROWS), other than those rows, so
+// that only one of them can be on (tools/cheats.py clashes): "name, name" in out, "mod: name" for a cheat of another
+// source than the first row's, each once and in list order. Returns how many; *shown is how many fit in out, so the
+// caller can say how many more there are.
+enum { CHEATS_CLASH_ROWS = 16 };
+int cheats_clash_names(const int *rows, int nrows, char *out, size_t cap, int *shown);
 void cheats_reload(void);         // reads the cheat files again
 const char *cheats_build_id(void);   // 16 hex digits, "" when main was not read
 int cheats_other_builds(void);       // mod folders whose cheat files are all for another build

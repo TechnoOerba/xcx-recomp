@@ -1,4 +1,5 @@
-"""The generator's hook modules (recomp/mod_state.py): every site a hook changes is checked.
+"""The generator's hook modules (recomp/mod_state.py, recomp/regions.py, recomp/render_lists.py): every site a hook changes
+is checked, and a patch that would drop a hook is refused (recomp/hook_checks.py, tools/cheats.py).
 
 A hook module adds C at chosen addresses of one build. Its verified() compares an instruction word at each listed
 address with the build's, so a hook on a moved or different instruction stops the generation instead of running.
@@ -9,12 +10,18 @@ first instruction).
 import sys
 import unittest
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'recomp'))
 
+import battle_music  # noqa: E402
+import hook_checks  # noqa: E402
+import render_lists  # noqa: E402
 import mod_state  # noqa: E402
 import sim_hooks  # noqa: E402
+import regions  # noqa: E402
+import romfs_mods  # noqa: E402
 
 BASE = 0x7000000000
 
@@ -64,7 +71,7 @@ class HookSites(unittest.TestCase):
         self.assertTrue(hooks.verified(mod))
         hooked = set()
         for a in addresses(hooks):
-            if hooks.entry(mod, BASE + a) or hooks.after(mod, BASE + a):
+            if hooks.entry(mod, BASE + a) or (hasattr(hooks, 'after') and hooks.after(mod, BASE + a)):
                 hooked.add(a)
             if hasattr(hooks, 'call'):
                 w = hooks.WORDS.get(a)
@@ -92,6 +99,10 @@ class HookSites(unittest.TestCase):
         self.assertFalse(hooks.verified(other))
         self.assertFalse(hooks.verified(FakeModule(hooks, name='subsdk0')))
 
+    def test_battle_music(self):
+        self.check(battle_music)
+        self.mismatch(battle_music)
+
     def test_mod_state(self):
         self.check(mod_state)
         self.mismatch(mod_state)
@@ -99,6 +110,77 @@ class HookSites(unittest.TestCase):
     def test_sim_hooks(self):
         self.check(sim_hooks)
         self.mismatch(sim_hooks)
+
+    def test_regions(self):
+        self.check(regions)
+        self.mismatch(regions)
+
+    def test_regions_patch_guard(self):
+        # a patch on any hooked site (a checked word, an entry, an after site, a hooked call) stops the generation
+        class Table:
+            def __init__(self, *offsets):
+                self.sites = {'main': {o: None for o in offsets}}
+        for off in (regions.SITE, regions.SEG_INIT, sorted(regions.SLOT_SITES)[0], sorted(regions.LOOP_SKIPS)[0],
+                    sorted(regions.INTEL_COUNT_STORES)[0], regions.INTEL_FILL_CALL):
+            with self.assertRaises(ValueError, msg=hex(off)):
+                regions.validate_patches(Table(off))
+        regions.validate_patches(Table(0x100))   # elsewhere: fine
+        regions.validate_patches(Table())
+
+    def refuses(self, hooks, offsets):
+        # a patch there would drop or break the hook: refused, naming the site
+        hooks.validate_patches(SimpleNamespace(sites={'main': {0x1234: None}}))
+        for off in sorted(offsets):
+            hooks.validate_patches(SimpleNamespace(sites={'subsdk0': {off: None}}))
+            with self.assertRaisesRegex(ValueError, rf'main\+{off:#x}'):
+                hooks.validate_patches(SimpleNamespace(sites={'main': {off: None}}))
+
+    def test_mod_state_refuses_patch_on_after_sites(self):
+        self.refuses(mod_state, {*mod_state.AFTER, mod_state.CLAIM_STORE})
+        # the entry hooks stay in front of a patched first instruction, so cheats there keep working
+        mod_state.validate_patches(SimpleNamespace(sites={'main': dict.fromkeys(mod_state.ENTRIES)}))
+
+    def test_romfs_mods_refuses_patch_on_list_loads(self):
+        self.refuses(romfs_mods, romfs_mods.LISTS)
+
+    def test_a_refused_cheat_is_left_out_alone(self):
+        # tools/cheats.py itself; nso.py imports lz4, which this does not use and the runner does not have
+        try:
+            import lz4.block  # noqa: F401
+        except ImportError:
+            sys.modules['lz4'], sys.modules['lz4.block'] = ModuleType('lz4'), ModuleType('lz4.block')
+        sys.path.insert(0, str(ROOT / 'tools'))
+        import cheats
+        bad, claim = cheats.Cheat('bad', False, 1), 0x561f78
+        for kind, sites, states in (('code', {claim: [0]}, []), ('key', {claim: [0]}, []),
+                                    ('mixed', {}, [{0x1234: [0]}, {claim: [0]}])):
+            bad.kind, bad.sites, bad.states, bad.buttons, bad.writes = kind, sites, states, 4, {claim: 0}
+            cheats.leave_out_refused(bad)
+            self.assertEqual((bad.kind, bad.sites, bad.states, bad.buttons, bad.writes), ('unsupported', {}, [], 0, {}))
+            self.assertIn(f'{claim:#x}', bad.note)
+        good = cheats.Cheat('good', False, 1)
+        good.kind, good.sites = 'code', {mod_state.FLAG_GET: [0]}
+        cheats.leave_out_refused(good)
+        self.assertEqual((good.kind, good.sites), ('code', {mod_state.FLAG_GET: [0]}))
+        main = (ROOT / 'tools' / 'cheats.py').read_text(encoding='utf-8').split('def main()')[1]
+        self.assertRegex(main, r'(?ms)^ +classify\(m, c, shared\)$.*?^ +leave_out_refused\(c\)$.*?sites\.append')   # before its sites are written
+
+    def test_every_check_is_known_to_gen_and_hook_checks(self):
+        self.assertIsNone(hook_checks.refusal({0x1234}))
+        self.assertIsNone(hook_checks.refusal(set()))
+        for off in (*mod_state.AFTER, *romfs_mods.LISTS):
+            self.assertIn(f'{off:#x}', hook_checks.refusal({0x1234, off}))
+        # every hook module with the check is called by gen.py and known to tools/cheats.py
+        gen = (ROOT / 'recomp' / 'gen.py').read_text(encoding='utf-8')
+        known = {m.__name__ for m in hook_checks.MODULES}
+        for p in sorted((ROOT / 'recomp').glob('*.py')):
+            if 'def validate_patches(table)' in p.read_text(encoding='utf-8'):
+                self.assertIn(p.stem, known, 'recomp/hook_checks.py MODULES')
+                self.assertIn(f'{p.stem}.validate_patches(table)', gen, 'recomp/gen.py main')
+
+    def test_render_lists(self):
+        self.check(render_lists)
+        self.mismatch(render_lists)
 
 
 if __name__ == '__main__':

@@ -5,6 +5,8 @@
 #define XCX_MOD_UI_TESTING
 #include "../runtime/ui/mods_page.cpp"
 #include <cstdlib>
+#include <cstddef>
+#include <cstdint>
 
 // What mods_page.cpp calls besides ImGui and the menu text, as the game would answer with no Lua mods and nothing
 // merged. Weak, so the file links whichever of these the page calls.
@@ -56,6 +58,8 @@ const char *cfg_value(const char *) { return "en"; }
 unsigned cfg_version(void) { return 1; }
 const char *ov_language(void) { return "en-US"; }
 const char *plat_ui_language(void) { return "en"; }
+int plat_font_path(const char *, char *, size_t) { return 0; }
+int64_t plat_file_size(const char *) { return -1; }
 }
 
 static int checks, failures;

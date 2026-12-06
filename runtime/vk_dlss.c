@@ -714,10 +714,13 @@ void vk_dlss_draw(VkExec *ex, int32_t count) {
     if (dl_active() && D.gbuf && !D.post && !D.done && ex->depth.image && ex->depth.image == D.depth.image) {
         const p_bind_buf *b = &ex->ubo[0][0];   // vertex c3: the replay keeps user banks from c3 on
         if (!D.cam_ok && b->size == CAM_SIZE && b->addr) {
+            // The block from the submit's snapshot, else from guest memory once vk_mem_resolve says all of it is
+            // backed (as vk_exec_draw.c fs_c3_read does); neither: cam_ok stays 0 and the next draw tries again.
             const float *f = (const float *)vk_usnap_bytes(b->addr, CAM_SIZE);
-            if (!f) f = (const float *)(uintptr_t)b->addr;   // no snapshot: guest memory as it is now
-            const float *proj_w = f + 6 * 4, *vp = f + CAM_VP / 4;
-            if (proj_w[0] == 0 && proj_w[1] == 0 && proj_w[2] == -1.0f && proj_w[3] == 0) {
+            VkMemSpan ms;
+            if (!f && vk_mem_resolve(b->addr, CAM_SIZE, &ms)) f = (const float *)(uintptr_t)b->addr;
+            const float *proj_w = f ? f + 6 * 4 : NULL, *vp = f ? f + CAM_VP / 4 : NULL;
+            if (f && proj_w[0] == 0 && proj_w[1] == 0 && proj_w[2] == -1.0f && proj_w[3] == 0) {
                 for (int i = 0; i < 16; i++) D.cam[i] = vp[i];
                 D.cam_ok = 1, D.cam_addr = b->addr;
             }

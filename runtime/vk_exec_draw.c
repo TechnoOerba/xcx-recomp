@@ -26,6 +26,7 @@
 #include "host.h"
 #include "nvn_api.h"
 #include "nvn_hmap.h"
+#include "test_hooks.h"
 #include "vk.h"
 #include "appendage_glyph.h"
 #include "vk_exec.h"
@@ -101,8 +102,14 @@ static struct {
     VkPipeline pipe[2];                  // bound per bind point: 0 graphics, 1 compute
     VkPipeState st;                      // the state of the last draw whose dynamic state was recorded
     int st_valid;                        // cleared when a graphics pipeline is bound
-    VkPipeState dyn;                     // the state vk_pipeline_set_dynamic(_delta) last recorded
-    int dyn_valid;                       // not cleared by a pipeline bind: dynamic state stays (vk_pipeline.c set_dynamic)
+    // dyn: the state vk_pipeline_set_dynamic(_delta) last recorded. dyn_valid is not cleared by a pipeline bind (dynamic
+    // state stays, vk_pipeline.c set_dynamic). The delta records only the commands whose values differ from dyn, so dyn
+    // must be what the command buffer really holds: every path that records commands of its own into it (a pipeline,
+    // descriptors, dynamic state: vk_ao.c, vk_bokeh.c, vk_dlss.c, the motion pass, a command buffer split in
+    // vk_exec.c) must call vk_exec_draw_new_cb after them. A path that does not leaves the next draws with the wrong
+    // state and no validation error.
+    VkPipeState dyn;
+    int dyn_valid;
     VkBuffer vb[17];                     // vertex buffers last bound
     VkDeviceSize vo[17], vsz[17], vstr[17];
     int vcls[17];                        // their pool class and pool record, for the census
@@ -126,6 +133,9 @@ static struct {
     VkDescriptorSetLayout ds_last_layout[2];
     int ds_pushed[2];                    // set number holds the push of DS.psig under ds_layout
     int res_valid;                       // the graphics sets bound hold what the inputs in RS give (bind_resources)
+    const uint8_t *fx_c1;                // the effect constants last narrowed (fx_c1_info) and where the copy lives
+    VkBuffer fx_buf;
+    VkDeviceSize fx_off;
 } B;
 
 // Contents of B.ds_last: the set's packed descriptors (VkDescSlot), which with its layout determine every write. A draw
@@ -883,6 +893,31 @@ static void limits_init(void) {
 static int mo_ovr_on;
 static VkDescriptorBufferInfo mo_ovr[2][32];   // [vertex, fragment][slot]; buffer 0: not replaced
 
+// The effects' vertex shaders (particles, the hologram rings and panels over items, the markers over NPCs) place a
+// camera-facing quad by adding its corners to the projected centre in clip space, scaled by the compiler constants
+// c1[0].x and c1[0].y: 1/1280 and 1/720, so a corner offset counts in pixels of a 1280x720 frame. Those are baked into the
+// shader for 16:9, and on a wider frame each quad came out wider by the frame's ratio over 16:9: round rings drew as
+// ovals and the text panels stretched (#275). The copy bound here keeps c1[0].y and scales c1[0].x by 16:9 over the
+// frame's ratio, so a corner is as many pixels across as up, as at 16:9. The shaders are known by their first three
+// constants, these two and 0.001 (a depth clamp); at 16:9 or narrower they keep their own.
+static int fx_c1_info(VkExec *ex, const uint8_t *c1, uint32_t n, VkDescriptorBufferInfo *out) {
+    static const uint32_t sig[3] = {0x3a4ccccd, 0x3ab60b61, 0x3a83126f};   // 1/1280, 1/720, 0.001
+    if (n < sizeof sig || n > 0x1000 || memcmp(c1, sig, sizeof sig)) return 0;
+    unsigned o[2], scene[2];
+    res_sizes(o, scene);
+    float k = 16.0f / 9 * (float)o[1] / (float)o[0];
+    if (!(k < 1)) return 0;
+    if (B.fx_c1 != c1) {
+        uint8_t *p = scratch(ex, n, &B.fx_buf, &B.fx_off);
+        memcpy(p, c1, n);
+        float x;
+        memcpy(&x, c1, 4), x *= k, memcpy(p, &x, 4);
+        B.fx_c1 = c1;
+    }
+    *out = (VkDescriptorBufferInfo){B.fx_buf, B.fx_off, n};
+    return 1;
+}
+
 static VkDescriptorBufferInfo ubo_info(VkExec *ex, int st, int slot) {
     if (mo_ovr_on && (st == NVN_STAGE_VS || st == NVN_STAGE_FS) && slot >= 0 && slot < 32 && mo_ovr[st][slot].buffer)
         return mo_ovr[st][slot];
@@ -895,6 +930,7 @@ static VkDescriptorBufferInfo ubo_info(VkExec *ex, int st, int slot) {
         uint32_t len, c1;
         if (find_stage(ex->prog, st, &ctl, &code, &len)) {
             memcpy(&c1, ctl + 0x700, 4);
+            if (c1 < len && st == NVN_STAGE_VS && fx_c1_info(ex, code + c1, len - c1, &bi)) return bi;
             if (c1 < len && bind_range(ex, (uint64_t)(uintptr_t)code + c1, len - c1, align, max, VK_MUSE_UBO, 0, &bi))
                 return bi;
         }
@@ -1100,12 +1136,64 @@ static uint32_t feedback_scan(VkExec *ex, const GfxShader *fs) {
     return m;
 }
 
-// Before the pipeline lookup of a draw with fragment shader fs: learns and restarts as the mode says. Returns the
-// sampled attachments in the feedback layout (the pipeline's feedback flag and feedback_barrier).
-static uint32_t feedback_prepare(VkExec *ex, const GfxShader *fs) {
+// The attachments the draw with state s writes: colour targets with a nonzero effective write mask, depth with depth
+// writes or the stencil test on.
+static uint32_t feedback_writes(const VkExec *ex, const VkPipeState *s) {
+    uint32_t w = 0;
+    if (ex->depth.image && ((s->ds.dt && s->ds.dw) || s->ds.st)) w |= 0x100;
+    for (uint32_t i = 0; i < ex->pass_ncolor; i++)
+        if (ex->color[i].image && vk_pipeline_target_wmask(s, (int)i)) w |= 1u << i;
+    return w;
+}
+
+// Write after read (XCX_FEEDBACK_WAR, default on): a draw of the open pass sampled an attachment that a later draw or
+// clear of the pass writes. Vulkan keeps attachment writes in rasterization order, but not an earlier draw's texture
+// reads against them, so without a dependency the write can land before the read and the earlier draw samples the new
+// texels. The RX 9070 (RDNA4; AMD's driver and RADV alike) does: grass in the G-buffer pass went black for a frame or
+// two while the camera moved (issue 220). The read-after-write barrier alone (feedback_barrier before a draw that
+// samples a written attachment) left this order open, and so did the pass restart.
+static int war_on(void) {
+    static int on = -1;
+    if (on < 0) on = rt_knob("FEEDBACK_WAR", "1");
+    return on;
+}
+
+static void feedback_barrier(VkExec *ex);
+
+// Before a draw or clear that writes the attachments in written: the dependency on the pass's earlier sampled reads.
+// In the feedback layout it is feedback_barrier, recorded here when now is set (a clear) or by the caller after the
+// draw's resources (returns 1); otherwise the pass restarts behind the full barrier.
+static int feedback_war(VkExec *ex, uint32_t written, int now) {
     int mode = vk_ctx()->feedback;
-    if (mode == VK_FEEDBACK_OFF || !fs || !ex->in_pass) return 0;
+    if (mode == VK_FEEDBACK_OFF || !ex->in_pass || !(written & ex->fb_read) || !war_on()) return 0;
+    vk_exec_frame.fb_wars++;
+    if (mode != VK_FEEDBACK_LAYOUT) {
+        vk_exec_pass_end(ex);
+        vk_exec_pass_begin(ex);   // clears fb_read
+        vk_exec_frame.fb_restarts++;
+        return 0;
+    }
+    if (now) feedback_barrier(ex);
+    return !now;
+}
+
+void vk_exec_feedback_war(VkExec *ex, uint32_t written) { feedback_war(ex, written, 1); }
+
+// Before the pipeline lookup of a draw with fragment shader fs: learns and restarts as the mode says. Returns the
+// sampled attachments in the feedback layout (the pipeline's feedback flag and feedback_barrier). *read: every
+// attachment fs samples (fb_read once the draw is recorded); *war: a write-after-read barrier is due (feedback_war).
+static uint32_t feedback_prepare(VkExec *ex, const GfxShader *fs, uint32_t *read, int *war) {
+    int mode = vk_ctx()->feedback;
+    *read = 0, *war = 0;
+    if (mode == VK_FEEDBACK_OFF || !ex->in_pass) return 0;
+    if (ex->fb_read) {   // the state as the draw will have it: target_wmask reads the shader's outputs
+        VkPipeState t = ex->pipe;
+        t.fs = fs;
+        *war = feedback_war(ex, feedback_writes(ex, &t), 0);
+    }
+    if (!fs) return 0;
     uint32_t m = feedback_scan(ex, fs);
+    *read = m;
     uint32_t d = m & ex->fb_dirty;
     if (d) vk_exec_frame.fb_draws++;
     if (d & ~(mode == VK_FEEDBACK_LAYOUT ? ex->fbl_mask : 0)) {
@@ -1121,29 +1209,30 @@ static uint32_t feedback_prepare(VkExec *ex, const GfxShader *fs) {
     return mode == VK_FEEDBACK_LAYOUT ? m & ex->fbl_mask : 0;
 }
 
-// By-region barrier inside the pass: earlier attachment writes become visible to this draw's fragment shader reads.
+// By-region barrier inside the pass: earlier attachment writes become visible to this draw's fragment shader reads,
+// and earlier fragment shader reads finish before the attachment writes of this draw or clear (feedback_war).
 static void feedback_barrier(VkExec *ex) {
+    const VkPipelineStageFlags2 att = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT |
+                                      VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
     VkMemoryBarrier2 mb = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
-                           .srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT |
-                                           VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                           .srcStageMask = att | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                            .srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-                           .dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                           .dstStageMask = att | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                            .dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT};
     VkDependencyInfo di = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT,
                            .memoryBarrierCount = 1, .pMemoryBarriers = &mb};
     vkCmdPipelineBarrier2(ex->cb, &di);
     ex->recorded++;
     ex->fb_dirty = 0;
+    ex->fb_read = 0;
     vk_exec_frame.fb_barriers++;
 }
 
-// Marks the attachments the draw with state s writes: colour targets with a nonzero effective write mask, depth with
-// depth writes or the stencil test on.
-static void feedback_written(VkExec *ex, const VkPipeState *s) {
+// Marks the attachments the draw with state s writes (feedback_writes) and those its fragment shader samples (reads).
+static void feedback_written(VkExec *ex, const VkPipeState *s, uint32_t reads) {
     if (vk_ctx()->feedback == VK_FEEDBACK_OFF) return;
-    if (ex->depth.image && !(ex->fb_dirty & 0x100) && ((s->ds.dt && s->ds.dw) || s->ds.st)) ex->fb_dirty |= 0x100;
-    for (uint32_t i = 0; i < ex->pass_ncolor; i++)
-        if (ex->color[i].image && !(ex->fb_dirty >> i & 1) && vk_pipeline_target_wmask(s, (int)i)) ex->fb_dirty |= 1u << i;
+    ex->fb_dirty |= feedback_writes(ex, s);
+    ex->fb_read |= reads;
 }
 
 static void tex_info_full(VkExec *ex, const GfxShaderRes *r, uint64_t h, int storage, int separate,
@@ -1869,6 +1958,13 @@ static struct { int on, valid; VkPipeState s; const VkPipeInfo *info; } PM = {-1
 #define PMT_N 1024
 static struct { int valid; VkPipeState s; const VkPipeInfo *info; } PMT[PMT_N];
 
+// The memos hold the pipeline found for a state under the layout mode at the time (vk_pipeline.c P.indep), which the
+// state does not record: vk_pipeline_set_indep forgets them when the mode changes.
+void vk_exec_draw_forget_pipelines(void) {
+    PM.valid = 0;
+    for (int i = 0; i < PMT_N; i++) PMT[i].valid = 0;
+}
+
 static uint32_t pmt_idx(const VkPipeState *s) {
     uint64_t ds, bl;
     memcpy(&ds, &s->ds, 8), memcpy(&bl, &s->blend[0], 8);
@@ -1918,6 +2014,12 @@ static uint64_t guest_fnv(const uint8_t *p, uint32_t n) {
 //   whose [7] changes with the hour, and is left as the game's.
 // - Bloom (bloom_copy): the sum of the bloom's three blur levels (into the 640x360 bloom image at 1440p, before the draw
 //   that adds it to the scene).
+// The one rule for whether the Effects rows apply on this game build: only the 2.0.0 update was checked, and a build
+// with any of its world-detail sites is taken for it. The menu grays the rows by it; the draws above also need their
+// programs' hashes, which another build would not match, but the depth of field finds its draws by their targets, so
+// vk_bokeh.c read_setting asks this too.
+int rt_effects_available(void) { return rt_grass_available() || rt_crowd_available() || rt_objlod_available(); }
+
 #define FX_AO_VS 0xabbcb083bd1f3d5full        // the full-screen vertex shader of the occlusion and its blurs
 #define FX_BLOOM_VS 0xa48c2f85eb5c9004ull     // and of the bloom sum
 #define FX_LIGHT_VS 0xb660f8fc9937fa19ull     // and of the lighting volumes, by day
@@ -1982,6 +2084,45 @@ static int rain_droplets_hidden(VkExec *ex) {
     return t && t->width == 32 && t->height == 32 && t->depth == 6;
 }
 
+// XCX_HIDE_UI (test_hooks.c test_hooks_ui_hidden) skips the draws into a presented window image, which are the game's
+// interface, except the one draw that brings the 3D scene into that image. Which draw that is depends on the path the
+// scene takes (2.0.0, measured at 2560x1440, 2026-12-01):
+// - Render scale "game", 50 or 75: the game's FXAA, which also scales the scene up, draws into the window image in a
+//   pass of its own (vk_dlss.c, "where DLSS runs"). With DLSS on, DLSS has already written the image and skips it.
+// - Render scale 100 (the "scenefull" patch, resolution.c scene_scale): FXAA (or DLSS) writes an image of its own, and
+//   a plain full-screen copy then draws it into the window image as the first draw of the interface's pass.
+//   (Measured with a log of the draws hide UI skipped, on a field view.)
+// In both cases it is the frame's first draw into a window image. It is recognized by its program's guest code, as
+// fx_program does, and kept only as that first draw, so an interface draw that shares one of the programs is still
+// skipped. A frame counts from the present (vk_backend.c present_image calls vk_exec_hide_ui_frame), which runs in the
+// order the draws are prepared, with or without the replay thread, as vk_dlss_frame does. A miss (another game version)
+// skips the scene too, as before: the hidden picture is black, except where DLSS writes the window image itself (DLSS on,
+// render scale game, 50 or 75, no supersampling).
+static const struct { uint64_t fs; uint32_t len; uint64_t vs; } HIDE_UI_SCENE[] = {
+    {0xa48df9b30bd5f4e7ull, 1792, 0x8759c749c4ff093bull},   // FXAA and the scaling
+    {0x6e1de8851041584full, 256, FX_BLOOM_VS},              // the copy at render scale 100
+};
+static int hide_ui_seen;   // a draw into a window image since the last present (the thread that prepares the draws)
+
+void vk_exec_hide_ui_frame(void) { hide_ui_seen = 0; }
+
+static int hide_ui_skips(VkExec *ex) {
+    int first = !hide_ui_seen;
+    hide_ui_seen = 1;
+    const uint8_t *ctl, *code, *vc;
+    uint32_t len, vl;
+    if (!first || !find_stage(ex->prog, NVN_STAGE_FS, &ctl, &code, &len)) return 1;
+    uint64_t fh = 0;
+    for (int i = 0; i < (int)(sizeof HIDE_UI_SCENE / sizeof HIDE_UI_SCENE[0]); i++) {
+        if (len != HIDE_UI_SCENE[i].len) continue;
+        if (!fh) fh = guest_fnv(code, len);
+        if (fh == HIDE_UI_SCENE[i].fs && find_stage(ex->prog, NVN_STAGE_VS, &ctl, &vc, &vl) &&
+            guest_fnv(vc, vl) == HIDE_UI_SCENE[i].vs)
+            return 0;
+    }
+    return 1;
+}
+
 // The bound fragment c3 as the draw reads it: the game sends these blocks with inline uniform updates, which op_update_ub
 // copies into the buffer's GPU copy, so guest memory may not hold it. From the latest inline update that covers it, else
 // the copy taken at the submit call (vk_usnap), else guest memory. 0: not readable.
@@ -2032,17 +2173,31 @@ static float bloom_scale(void) {
     return scale;
 }
 
+// The weights are c3[1].xyz of the first 32 bytes, read as they always were. The copy is as big as the game's binding
+// (u->size; 2.0.0 binds 32 bytes, the two vectors its shader reads), so a program that reads more of the block still
+// finds the game's values there: the rest comes from a read of the whole binding. When that read fails, or the binding
+// is over 512 bytes, the copy is the 32 bytes alone (logged once).
 static int bloom_copy(VkExec *ex, float scale, VkDescriptorBufferInfo *out) {
-    enum { N = 2 * 16 };   // the shader reads c3[0..1]
-    float c3[8];
-    if (!fs_c3_read(ex, c3, N)) return 0;
+    enum { MIN = 2 * 16 };
+    float c3[128], whole[128];
+    if (!fs_c3_read(ex, c3, MIN)) return 0;
+    uint32_t n = ex->ubo[NVN_STAGE_FS][0].size;
+    if (n > MIN && (n > sizeof whole || !fs_c3_read(ex, whole, n))) {
+        static int part;
+        if (!part) part = 1, rt_log("bloom: the bloom block's %u bytes are not readable whole: a copy of its first %u", n,
+                                    (unsigned)MIN);
+        n = MIN;
+    }
+    if (n > MIN) memcpy((uint8_t *)c3 + MIN, (const uint8_t *)whole + MIN, n - MIN);
+    if (n < MIN) n = MIN;
     static int told;
-    if (!told) told = 1, rt_log("bloom: the bloom sum found (the game's weights %.3f %.3f %.3f)", c3[4], c3[5], c3[6]);
+    if (!told) told = 1, rt_log("bloom: the bloom sum found (the game's weights %.3f %.3f %.3f, copying %u bytes)", c3[4], c3[5],
+                                  c3[6], n);
     for (int i = 4; i < 7; i++) c3[i] *= scale;
     VkBuffer b;
     VkDeviceSize o;
-    memcpy(scratch(ex, N, &b, &o), c3, N);
-    *out = (VkDescriptorBufferInfo){b, o, N};
+    memcpy(scratch(ex, n, &b, &o), c3, n);
+    *out = (VkDescriptorBufferInfo){b, o, n};
     return 1;
 }
 
@@ -2119,6 +2274,9 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
     }
     if (!vs || (has_fs && !fs)) return 0;
     if (has_fs && rain_droplets_hidden(ex)) return 0;   // the camera rain droplets, when the setting hides them
+    if (TEST_HOOKS_ON() && __atomic_load_n(&g_test_hide_ui, __ATOMIC_RELAXED) && ex->color[0].tex &&
+        test_hooks_ui_hidden(ex->color[0].tex->mem) && hide_ui_skips(ex))
+        return 0;   // XCX_HIDE_UI
     int fx_ovr = 0;   // the Effects rows: a c3 copy bound for this draw (Bloom's, the lighting's floor)
     VkDescriptorBufferInfo fx_info = {0};
     if (has_fs) {
@@ -2139,7 +2297,9 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
         }
     }
     if (vk_dlss_skip_draw(ex)) return 0;   // the game's FXAA scaling, whose target DLSS wrote (vk_dlss.c)
-    uint32_t fbl = feedback_prepare(ex, fs);
+    uint32_t fb_reads;
+    int fb_war;
+    uint32_t fbl = feedback_prepare(ex, fs, &fb_reads, &fb_war);
     VkPipeState s = ex->pipe;
     s.vs = vs, s.fs = fs;
     s.feedback = (uint8_t)((fbl & 0xff ? 1 : 0) | (fbl & 0x100 ? 2 : 0));
@@ -2224,6 +2384,8 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
         B.st = s, B.st_valid = 1;
     }
     vk_bokeh_draw(ex);         // the scene projection, while far bokeh is on (vk_bokeh.c)
+    if (TEST_HOOKS_ON())       // the camera for the test hooks (world_probe.c)
+        world_probe_note_draw(ex->ubo[0][0].addr, ex->ubo[0][0].size, __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED));
     vk_dlss_draw(ex, count);   // the scene camera and the jitter (vk_dlss.c)
     vk_mvsurvey_draw(ex);
     vk_mvprev_draw(ex);
@@ -2236,8 +2398,8 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
     }
     bind_resources(ex, info);
     if (fx_ovr) mo_ovr_on = 0, B.res_valid = 0;   // off again: the entries are unused until the next override sets them
-    if (fbl & ex->fb_dirty) feedback_barrier(ex);
-    feedback_written(ex, &s);
+    if ((fbl & ex->fb_dirty) || fb_war) feedback_barrier(ex);
+    feedback_written(ex, &s, fb_reads);
     bind_vertex_buffers(ex);
     if (vk_dump_armed) vk_dump_draw(ex, &s, p, info);
     if (vk_hdr_track) vk_hdr_draw(ex, info);

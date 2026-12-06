@@ -23,6 +23,7 @@ void opt_reserve_bottom(float h);
 void opt_focus_first(void);
 // The row of key (or button id) takes the cursor, scrolled into view, when it is next drawn.
 void opt_focus_key(const char *key);
+bool opt_focus_pending(void);   // opt_focus_key's row has not been drawn yet
 // The next row is greyed out like one the environment fixes, with note under its label and in its description.
 void opt_disable_next(UiTextId note);
 // The next row is a sub-row of the one above: indented, with a connector from the row above to its left edge.
@@ -54,6 +55,9 @@ bool opt_button(const char *id, UiTextId label, UiTextId desc, const char *value
 bool opt_row_text(const char *id, const char *label, const char *desc, bool on);
 // A row that only tells: value on the right, its own description text (built at run time); the arrows do nothing.
 void opt_info(const char *id, UiTextId label, const char *value, const char *desc);
+// A choice over a list the caller builds, not a setting (a group of cheats): names[cur] shown, names[0] first (Off).
+// id, label and desc as for opt_row_text. Returns the index the player stepped to, or -1 when unchanged.
+int opt_choice_text(const char *id, const char *label, const char *desc, const char *const *names, int n, int cur);
 // A wrapped line of text that is not from the catalog (a path).
 void opt_text_raw(const char *text);
 // lo..hi in steps of step (left and right held for a second go ten times as fast); fmt formats the value ("%.0f %%").
@@ -75,3 +79,8 @@ int opt_bind_row(const char *key, const char *label, UiTextId desc, const char *
 int opt_save_tick(int force);
 // A change made outside a row (Reset, F10): xcx.ini is written as after a row's change.
 void opt_save_soon(void);
+
+// Test hooks (test_hooks.h). XCX_MENU_GEOM=1 logs each row's value column as the page draws it
+// ("menu: row geom <key>: ..."), again whenever it changes and on each new page. opt_row_arrow: where the left (dir < 0)
+// or right arrow of key's row was drawn last frame, in screen pixels; false when it was not drawn.
+bool opt_row_arrow(const char *key, int dir, float *x, float *y);

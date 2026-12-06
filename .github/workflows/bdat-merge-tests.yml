@@ -1,13 +1,20 @@
 # The data table merge's tests on Linux and Windows: the writer's round trip and the merge rules of docs/bdat-merge.md
 # (tests/bdat_merge_test.py, through tests/bdat_merge_check.c built from runtime/bdat_merge.c), and the F1 Mods tab's
 # Mod priority section drawn headless (tests/mods_priority_test.py), romfs_mods.c's "what changed since start-up"
-# (tests/romfs_mods_test.py), then a compile of the merge's game side (runtime/bdat_merge_serve.c and the files
-# below). The tables and mods are made up by the tests; no game files. Windows builds with MSYS2 UCRT64 clang, the
-# mingw target the release's llvm-mingw has; Linux with the runner's clang.
+# (tests/romfs_mods_test.py), the threads' minimum stack (tests/thread_stack_test.py), then a compile of the merge's
+# game side (runtime/bdat_merge_serve.c and the files below). The tables and mods are made up by the tests; no game
+# files. Windows builds with MSYS2 UCRT64 clang, the mingw target the release's llvm-mingw has; Linux with the runner's
+# clang.
 name: Data table merge tests
 
 on:
+  # master after a merge, and ci/* tags (a fork checks a commit there before it goes to a pull request).
+  # Other branch pushes are left to pull_request, so a PR commit runs once.
   push:
+    branches:
+      - master
+    tags:
+      - "ci/**"
   pull_request:
 
 permissions:
@@ -42,6 +49,7 @@ jobs:
         shell: bash
         env:
           XCX_CLANG: ${{ matrix.clang }}
+          XCX_REQUIRE_CLANG: "1"
         run: |
           export PATH="/c/msys64/ucrt64/bin:$PATH"
           # The tests skip themselves without clang; here that would be a pass that tested nothing.
@@ -49,6 +57,8 @@ jobs:
           python tests/bdat_merge_test.py -v
           python tests/mods_priority_test.py -v
           python tests/romfs_mods_test.py -v
+          # plat_thread_new_ex's minimum stack, on the real platform file of each system (tests/thread_stack_check.c)
+          python tests/thread_stack_test.py -v
       # The merge's game side (runtime/bdat_merge_serve.c: its threads, the quick check and the cache check; the
       # archive hook and the mod list in romfs_mods.c; the library's lists in mod_library.c; Restart in main.c) and the
       # platform file it needs file times, file identities and the restart's process start from are built only with

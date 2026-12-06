@@ -9,6 +9,7 @@ With XCX_BDAT_FILES=<a.bdat;b.bdat;...> it also checks that the writer rebuilds 
 copies of bdat/common.bdat, for example) byte for byte. With XCX_BDAT_MERGE_PY=<script> the merge cases run on a
 script with tests/bdat_merge_check.c's command line instead (another implementation of the rules, to compare).
 """
+import json
 import os
 import shutil
 import struct
@@ -82,8 +83,9 @@ def write_table(t):
     return bytes(out)
 
 
-def write_file(tables):
-    parts = [write_table(t) for t in tables]
+def write_file(tables, gap=None):
+    """gap: {table index: bytes} put after that table (a file whose next tables are not 4-aligned)."""
+    parts = [write_table(t) + (gap or {}).get(i, b'') for i, t in enumerate(tables)]
     offs, o = [], 16 + 4 * len(parts)
     for p in parts:
         offs.append(o)
@@ -543,7 +545,8 @@ class BdatMerge(unittest.TestCase):
         args = self.cmd + ['merge', self.put('game.bdat', write_file(base)), str(self.dir / 'out.bdat')]
         for name, tables, jsons in mods:
             if tables is not None:
-                args.append('%s=%s' % (name, self.put(name + '.bdat', write_file(tables))))
+                data = tables if isinstance(tables, bytes) else write_file(tables)
+                args.append('%s=%s' % (name, self.put(name + '.bdat', data)))
             for stem, text in jsons:
                 d = self.dir / name
                 d.mkdir(exist_ok=True)
@@ -608,6 +611,216 @@ class BdatMerge(unittest.TestCase):
                                                 ('a', a, []))
                 self.has(notes, 'left out: p:', 'is not used', reason)
                 self.assertEqual(out[0].rows, a[0].rows)
+
+    # ---- tables of only some rows ("patch": true)
+
+    def test_a_table_of_only_some_rows(self):
+        g = named(game())
+        patch = json.dumps({'patch': True, 'rows': [
+            {'$id': 3, 'Count': 7},                                       # a row by its id (base 1: row 2)
+            {'Id': 'FirstRow', '<33333333>': -9},                         # a row by its key
+            {'Id': 'NewRow', 'Count': 5, '<55555555>': 'hello'},          # a key the table lacks: added
+            {'Id': 'NewRow', 'Count': 6}]})                               # the same key again: edits that row
+        a = mod_of(g)
+        edit(a[0], 5, 1, 55)                                              # another mod's change to the same table
+        out, notes, s = self.merge_json(g, ('p', None, [('T0', patch)]), ('a', a, []))
+        t = out[0]
+        self.assertEqual((t.rows[2][1], t.rows[0][2], t.rows[5][1]), (7, -9, 55))
+        self.assertEqual(len(t.rows), len(g[0].rows) + 1)
+        self.assertEqual(t.rows[-1], (mm3(b'NewRow'), 6, 0, 0.0, b'hello', 0))
+        self.assertEqual([r for i, r in enumerate(t.rows[:-1]) if i not in (0, 2, 5)],
+                         [r for i, r in enumerate(g[0].rows) if i not in (0, 2, 5)])
+        self.assertEqual((s['leftout'], s['caveat']), ('0', '0'))
+        out, notes, s = self.merge_json(g, ('p', None, [(HASH_STEM % g[0].name, patch)]))   # by its hash, alone
+        self.assertEqual(out[0].rows[2][1], 7)
+        self.assertEqual([x.rows for x in out[1:]], [x.rows for x in g[1:]])
+
+    def test_a_table_of_only_some_rows_on_the_mods_own_copy(self):
+        g = named(game())
+        full = mod_of(g)
+        edit(full[0], 4, 1, 44)                                           # its full copy's own change
+        patch = json.dumps({'patch': True, 'rows': [{'$id': 2, 'Count': 12}, {'Id': 'Added', 'Count': 3}]})
+        out, notes, s = self.merge_json(g, ('m', full, [('T0', patch)]))
+        t = out[0]
+        same_key = '{"patch": true, "rows": [{"$id": 1, "Id": "FirstRow", "Count": 21}]}'   # its own key: fine
+        self.assertEqual(self.merge_json(g, ('m', None, [('T0', same_key)]))[0][0].rows[0][1], 21)
+        self.assertEqual((t.rows[1][1], t.rows[4][1], t.rows[-1][:2]), (12, 44, (mm3(b'Added'), 3)))
+
+    def test_a_table_of_only_some_rows_that_repeats_the_game_is_no_change(self):
+        g = named(game())
+        a = mod_of(g)
+        edit(a[0], 1, 1, 9)
+        same = '{"patch": true, "rows": [{"$id": 2, "Count": %d}]}' % g[0].rows[1][1]
+        out, notes, s = self.merge_json(g, ('p', None, [('T0', same)]), ('a', a, []))
+        self.assertEqual((s['changed'], s['merged'], notes), ('1', '0', []))
+
+    def test_tables_of_only_some_rows_that_cant_be_used(self):
+        g = named(game())
+        a = mod_of(g)
+        edit(a[0], 1, 1, 9)
+        cases = {
+            'no column': '{"patch": true, "rows": [{"$id": 2, "Nope": 1}]}',
+            "not one of the table's rows": '{"patch": true, "rows": [{"$id": 99, "Count": 1}]}',
+            'not a value of its type': '{"patch": true, "rows": [{"$id": 2, "Count": 700}]}',
+            'names no table of its own': '{"patch": true, "table": "Other", "rows": [{"$id": 2, "Count": 1}]}',
+            'no rows': '{"patch": true, "rows": []}',
+            'is not true or false': '{"patch": 1, "rows": [{"$id": 2, "Count": 1}]}',
+            'has no schema': '{"patch": true, "schema": [{"name": "Count", "type": 1}], '
+                             '"rows": [{"$id": 2, "Count": 1}]}',
+            'keeps its key': '{"patch": true, "rows": [{"$id": 2, "Id": "Other"}]}',
+            'is not an object': '{"patch": true, "rows": [5]}',
+            'its key is not a hash': '{"patch": true, "rows": [{"Id": true}]}',
+        }
+        for reason, text in cases.items():
+            with self.subTest(reason):
+                out, notes, s = self.merge_json(g, ('p', None, [('T0', text)]), ('a', a, []))
+                self.has(notes, 'left out: p:', 'is not used', reason)
+                self.assertEqual(out[0].rows, a[0].rows)
+        out, notes, s = self.merge_json(g, ('p', None, [('NoSuchTable', '{"patch": true, "rows": [{"Id": "X"}]}')]),
+                                        ('a', a, []))
+        self.has(notes, 'left out: p:', 'NoSuchTable.json is not used', 'has no such table')
+
+    # ---- new tables
+
+    def new_table(self, name, v):
+        return Table(mm3(name), [(mm3(b'Id'), 9), (0x22222222, 1)], [(0x99990002, v), (0x99990003, v + 1)], base=1)
+
+    def test_a_json_table_naming_a_new_table_is_added(self):
+        g = named(game())
+        new = self.new_table(b'ModTable', 4)
+        patch = '{"patch": true, "rows": [{"$id": 2, "Count": 12}]}'
+        out, notes, s = self.merge_json(g, ('m', None, [('rows', to_json(new)[:-1] + ', "table": "ModTable"}'),
+                                                        ('T0', patch)]))
+        self.assertEqual(s['file'], 'copied:m')
+        self.assertEqual(len(out), len(g) + 1)
+        self.assertEqual((out[-1].name, out[-1].rows), (mm3(b'ModTable'), new.rows))
+        self.assertEqual(out[0].rows[1][1], 12)
+        self.assertEqual([x.rows for x in out[1:len(g)]], [x.rows for x in g[1:]])
+        a = mod_of(g)                                                     # with another mod: merged, kept at the end
+        edit(a[1], 2, 1, 77)
+        out, notes, s = self.merge_json(g, ('m', None, [('rows', to_json(new)[:-1] + ', "table": "ModTable"}')]),
+                                        ('a', a, []))
+        self.assertEqual((s['file'], len(out), out[1].rows[2][1]), ('merged', len(g) + 1, 77))
+        self.assertEqual((out[-1].name, out[-1].rows), (mm3(b'ModTable'), new.rows))
+
+    def test_a_json_table_naming_a_game_table_stands_for_it(self):
+        g = named(game())
+        t = g[1].copy()
+        edit(t, 2, 1, 66)
+        out, notes, s = self.merge_json(g, ('m', None, [('any', to_json(t)[:-1] + ', "table": "<A0000002>"}')]))
+        self.assertEqual((len(out), out[1].rows[2][1]), (len(g), 66))
+
+    def test_a_new_table_two_mods_add_is_the_higher_ones(self):
+        g = named(game())
+        js = lambda v: [('n', to_json(self.new_table(b'ModTable', v))[:-1] + ', "table": "ModTable"}')]
+        out, notes, s = self.merge_json(g, ('x', None, js(1)), ('y', None, js(5)))
+        self.assertEqual(len(out), len(g) + 1)
+        self.assertEqual(out[-1].rows[0][1], 1)
+        self.has(notes, 'left out: y: its new table %08X is not used' % mm3(b'ModTable'), "x's is")
+
+    def test_a_mod_alike_but_for_a_new_table_is_partly_alike(self):
+        g = named(game())
+        a = mod_of(g)
+        edit(a[0], 1, 1, 9)
+        b = [t.copy() for t in a] + [self.new_table(b'NewB', 1)]
+        out, notes, s = self.merge_json(g, ('a', a, []), ('b', b, []))
+        self.assertEqual((s['nothing'], s['alike'], out[-1].name), ('0', '1', mm3(b'NewB')))
+        self.has(notes, 'partly alike: b:', '1 of the 2 tables it changes is the same in a')
+
+    def test_a_new_table_two_mods_add_alike_is_no_loss(self):
+        g = named(game())
+        js = [('n', to_json(self.new_table(b'ModTable', 1))[:-1] + ', "table": "ModTable"}')]
+        out, notes, s = self.merge_json(g, ('x', None, js), ('y', None, js))
+        self.assertEqual((len(out), s['leftout'], s['nothing']), (len(g) + 1, '0', '1'))
+        self.has(notes, 'adds nothing: y:', "the same in x")
+
+    def test_a_copy_used_whole_keeps_its_json_new_tables(self):
+        g = named(game())
+        a = mod_of(g)[1:]                                                 # another list: used whole
+        js = [('n', to_json(self.new_table(b'ModTable', 1))[:-1] + ', "table": "ModTable"}')]
+        out, notes, s = self.merge_json(g, ('a', a, js))
+        self.assertEqual((s['file'], [x.name for x in out]), ('whole:a', [x.name for x in a] + [mm3(b'ModTable')]))
+        out, notes, s = self.merge_json(g, ('a', a, js), ('b', mod_of(g), []))
+        self.assertEqual(s['file'], 'whole:a')
+        self.assertEqual([x.name for x in out], [x.name for x in a] + [mm3(b'ModTable')])
+
+    def test_a_copy_with_new_tables_among_the_games_keeps_every_table_aligned(self):
+        g = named(game())
+        a = mod_of(g)
+        edit(a[0], 1, 1, 9)
+        a.insert(1, self.new_table(b'NewA', 1))
+        mod = write_file(a, gap={0: b'\0\0'})                          # its tables after the first: 2 bytes off
+        self.assertEqual([o % 4 for o in struct.unpack_from('<3I', mod, 16)], [0, 2, 2])
+        out, notes, s = self.merge_json(g, ('a', mod, []))              # g1 moves up, before NewA
+        data = (self.dir / 'out.bdat').read_bytes()
+        count = struct.unpack_from('<I', data, 8)[0]
+        offs = struct.unpack_from('<%dI' % count, data, 16)
+        self.assertEqual((s['file'], [o % 4 for o in offs]), ('copied:a', [0] * count))
+        self.assertEqual([x.name for x in out], [x.name for x in g] + [mm3(b'NewA')])
+
+    def test_a_patch_row_added_to_a_keyed_table_gives_its_key(self):
+        g = named(game())
+        out, notes, s = self.merge_json(g, ('p', None, [('T0', '{"patch": true, "rows": [{"Count": 1}]}')]),
+                                        ('a', mod_of(g), []))
+        self.has(notes, 'left out: p:', 'is not used', "an added row gives the table's key")
+
+    def test_two_json_tables_for_one_table_use_the_first(self):
+        g = named(game())
+        one = '{"patch": true, "rows": [{"$id": 2, "Count": 12}]}'
+        two = '{"patch": true, "rows": [{"$id": 3, "Count": 13}]}'
+        whole = to_json(g[0])[:-1] + ', "table": "T0"}'
+        out, notes, s = self.merge_json(g, ('p', None, [(HASH_STEM % g[0].name, one), ('T0', two), ('x', whole)]))
+        self.assertEqual((out[0].rows[1][1], out[0].rows[2][1]), (12, g[0].rows[2][1]))
+        self.has(notes, 'left out: p:', 'T0.json is not used', 'another of its tables is for that table')
+        self.has(notes, 'left out: p:', 'x.json is not used', 'another of its tables is for that table')
+
+    def test_a_table_name_whose_file_name_is_another_table_is_left_out(self):
+        g = named(game())
+        new = to_json(self.new_table(b'ModTable', 1))[:-1] + ', "table": "ModTable"}'
+        out, notes, s = self.merge_json(g, ('m', None, [('T0', new)]), ('a', mod_of(g), []))
+        self.has(notes, 'left out: m:', 'T0.json is not used', "its file name is another table's")
+        self.assertEqual(len(out), len(g))
+        out, notes, s = self.merge_json(g, ('m', None, [('ModTable', new)]))   # its own name as the file name: fine
+        self.assertEqual(out[-1].name, mm3(b'ModTable'))
+
+    def test_a_mods_two_tables_of_one_new_name_keep_the_first(self):
+        g = named(game())
+        js = lambda v: to_json(self.new_table(b'ModTable', v))[:-1] + ', "table": "ModTable"}'
+        out, notes, s = self.merge_json(g, ('x', None, [('a', js(1)), ('b', js(5))]))
+        self.assertEqual((len(out), out[-1].rows[0][1]), (len(g) + 1, 1))
+        self.has(notes, 'left out: x: its table b.json is not used', 'another of its tables has that name')
+
+    def test_a_binary_copy_with_new_tables_keeps_them_and_merges_the_rest(self):
+        g = named(game())
+        a, b = mod_of(g), mod_of(g)
+        edit(a[0], 1, 1, 11)
+        edit(b[0], 2, 1, 22)
+        a.insert(2, self.new_table(b'NewA', 1))                           # among the game's tables, not only after
+        b.append(self.new_table(b'NewB', 2))
+        b.append(self.new_table(b'NewA', 9))                              # a's name: a is higher, a's is kept
+        out, notes, s = self.merge_json(g, ('a', a, []), ('b', b, []))
+        self.assertEqual(s['file'], 'merged')
+        self.assertEqual([x.name for x in out[:len(g)]], [x.name for x in g])
+        self.assertEqual((out[0].rows[1][1], out[0].rows[2][1]), (11, 22))
+        news = {x.name: x.rows for x in out[len(g):]}
+        self.assertEqual(news, {mm3(b'NewA'): self.new_table(b'NewA', 1).rows,
+                                mm3(b'NewB'): self.new_table(b'NewB', 2).rows})
+        self.has(notes, 'left out: b: its new table %08X is not used' % mm3(b'NewA'), "a's is")
+
+    def test_a_copy_without_one_of_the_games_tables_is_still_another_list(self):
+        g = named(game())
+        a = mod_of(g)[1:] + [self.new_table(b'NewA', 1)]                  # a game table missing: not the game's list
+        out, notes, s = self.merge_json(g, ('a', a, []), ('b', mod_of(g), []))
+        self.assertEqual(s['file'], 'whole:a')
+
+    def test_a_table_name_that_cant_be_used(self):
+        g = named(game())
+        new = to_json(self.new_table(b'ModTable', 1))[:-1]
+        for reason, text in {'is not a name': new + ', "table": 5}', 'not a name': new + ', "table": ""}'}.items():
+            with self.subTest(text[-14:]):
+                out, notes, s = self.merge_json(g, ('m', None, [('n', text)]), ('a', mod_of(g), []))
+                self.has(notes, 'left out: m:', 'is not used', reason)
+                self.assertEqual(len(out), len(g))
 
 
 if __name__ == '__main__':

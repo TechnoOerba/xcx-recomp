@@ -2,8 +2,8 @@
 // the overlay is on); the per-frame waits from the perf counters prof_win.c keeps. The machine's numbers are sampled
 // twice a second on a thread of their own (some calls take milliseconds), which runs only while the overlay is full.
 // The OS calls sit behind platform.h (plat_cpu_load, plat_mem_info, plat_gpu_load). Temperature, power and clock come
-// from the GPU vendor's driver library, loaded at run time: NVML on NVIDIA, ADL's PM log on AMD; on a machine without
-// either their numbers stay -1.
+// from the GPU vendor's driver library, loaded at run time: NVML on NVIDIA, ADL's PM log on AMD (on Linux the amdgpu
+// driver's hwmon files instead); on a machine without either their numbers stay -1.
 //
 // Adapted from SavageWindRecomp's runtime/perfmon.c (https://github.com/Revivedx/SavageWindRecomp @
 // 575ad88e02f9a89a9a885d90039d48af33c982f4, MIT, Copyright (c) 2026 Revivedx and the Savage Wind Recomp contributors,
@@ -179,7 +179,7 @@ static void nvml_sample(PerfStats *s) {
 
 // ---- ADL (AMD): loaded once on the sampler thread, kept for the process. ADL2_New_QueryPMLogData_Get reads the PM log
 // the driver keeps for Radeon RX 5000 and later (the numbers Adrenalin's overlay shows); older GPUs answer with an
-// error and their numbers stay -1. Windows only: the Linux driver gives these through sysfs, which this does not read.
+// error and their numbers stay -1. Windows only: on Linux the amdgpu driver's hwmon files stand in for it, below.
 #ifdef _WIN32
 #define ADL_MAX_PATH 256
 #define ADL_PMLOG_MAX_SENSORS 256
@@ -265,9 +265,88 @@ static void adl_sample(PerfStats *s) {
     if (v[ADL_PMLOG_CLK_GFXCLK].supported) s->gpu_clock_mhz = (float)v[ADL_PMLOG_CLK_GFXCLK].value;
 }
 #else
-static struct { int tried; } adl;
-static void adl_open(const char *hint, int bus) { (void)hint, (void)bus, adl.tried = 1; }
-static void adl_sample(PerfStats *s) { (void)s; }
+#include <dirent.h>
+#include <unistd.h>
+
+// Linux: the amdgpu driver's hwmon files stand in for ADL (no vendor library needed): power1_average, or
+// power1_input where the driver offers only that (W; on an APU such as the Steam Deck's it is the whole chip's package
+// power, slowPPT), temp1_input (edge temperature) and freq1_input (the graphics clock, sclk). The card taken is the one
+// on the PCI bus Vulkan renders on when the device gave one (a laptop can have two AMD GPUs), else, for an AMD device, an
+// amdgpu card; other vendors leave -1. Load and VRAM use come from linux.c find_gpu, which takes the card with the most
+// VRAM in use, so with two AMD GPUs those two can be another card's.
+static struct { int tried; char dir[600]; } adl;
+
+static int sysfs_has(const char *dir, const char *name) {
+    char p[sizeof adl.dir + 32];
+    snprintf(p, sizeof p, "%s/%s", dir, name);
+    return access(p, R_OK) == 0;
+}
+
+// The amdgpu hwmon folder of /sys/class/drm/<card>, or nothing. The number in hwmon<n> counts every sensor of the
+// machine (disks, memory, network), so the folder is listed, not guessed.
+static void adl_card(const char *card) {
+    char base[300];
+    snprintf(base, sizeof base, "/sys/class/drm/%s/device/hwmon", card);
+    DIR *d = opendir(base);
+    if (!d) return;
+    for (struct dirent *e; !adl.dir[0] && (e = readdir(d));) {
+        if (strncmp(e->d_name, "hwmon", 5) != 0) continue;
+        char dir[sizeof adl.dir], p[sizeof adl.dir + 8], name[32] = "";
+        if (snprintf(dir, sizeof dir, "%s/%s", base, e->d_name) >= (int)sizeof dir) continue;
+        snprintf(p, sizeof p, "%s/name", dir);
+        FILE *f = fopen(p, "r");
+        if (!f) continue;
+        if (!fgets(name, sizeof name, f)) name[0] = 0;
+        fclose(f);
+        if (strncmp(name, "amdgpu", 6) != 0) continue;
+        if (!sysfs_has(dir, "power1_average") && !sysfs_has(dir, "power1_input") && !sysfs_has(dir, "temp1_input")) continue;
+        snprintf(adl.dir, sizeof adl.dir, "%s", dir);
+    }
+    closedir(d);
+}
+
+static void adl_open(const char *hint, int bus) {
+    adl.tried = 1;
+    int amd = strstr(hint, "AMD") || strstr(hint, "Radeon") || strstr(hint, "RADV");
+    DIR *d = bus >= 0 || amd ? opendir("/sys/class/drm") : NULL;
+    for (struct dirent *e; d && !adl.dir[0] && (e = readdir(d));) {
+        if (strncmp(e->d_name, "card", 4) != 0 || strchr(e->d_name, '-')) continue;   // card0-DP-1 is a connector
+        if (bus >= 0) {   // the device link ends in the PCI address, domain:bus:device.function in hex
+            char p[300], link[256];
+            snprintf(p, sizeof p, "/sys/class/drm/%s/device", e->d_name);
+            ssize_t n = readlink(p, link, sizeof link - 1);
+            if (n <= 0) continue;
+            link[n] = 0;
+            const char *addr = strrchr(link, '/');
+            unsigned dom, b, dev, fn;
+            if (sscanf(addr ? addr + 1 : link, "%x:%x:%x.%x", &dom, &b, &dev, &fn) != 4 || (int)b != bus) continue;
+        }
+        adl_card(e->d_name);
+    }
+    if (d) closedir(d);
+    if (adl.dir[0]) rt_log("perfmon: amdgpu hwmon %s", adl.dir);
+    else rt_log("perfmon: no amdgpu hwmon for the rendering GPU; power, temperature and clock stay empty");
+}
+
+static double sysfs_num(const char *name) {   // one number from the hwmon folder, or -1
+    char p[sizeof adl.dir + 32];
+    snprintf(p, sizeof p, "%s/%s", adl.dir, name);
+    FILE *f = fopen(p, "r");
+    if (!f) return -1;
+    double v = -1;
+    if (fscanf(f, "%lf", &v) != 1) v = -1;
+    fclose(f);
+    return v;
+}
+
+static void adl_sample(PerfStats *s) {
+    if (!adl.dir[0]) return;
+    double w = sysfs_num("power1_average"), t = sysfs_num("temp1_input"), c = sysfs_num("freq1_input");
+    if (w < 0) w = sysfs_num("power1_input");
+    if (w >= 0) s->gpu_power_w = (float)(w / 1e6);       // microwatts
+    if (t >= 0) s->gpu_temp_c = (float)(t / 1000.0);     // millidegrees
+    if (c >= 0) s->gpu_clock_mhz = (float)(c / 1e6);     // hertz
+}
 #endif
 
 // ---- the machine sampler: runs while want is set, twice a second

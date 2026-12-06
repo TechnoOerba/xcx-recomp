@@ -36,21 +36,15 @@
 #include <string.h>
 
 #include "dev_state.h"
+#include "flag_store.h"
 #include "host.h"
 #include "platform/platform.h"
 
-#define STORE_PTR 0x1F94DF8u   // main + this: [[[it] + 8]] is the flag store, 2.0.0 (build EC4ED46BBC4A9EBB)
-#define STORE_SIZE 0x7800u     // the 32-bit array's length is not known; 1024 values are kept to
 #define POLL_MS 20
-#define LOAD_WORDS 64          // words changed in one look: a save loaded, not play
 #define QUIET_LOOKS 2          // looks without a load before the file is applied
 #define TRACE_MAX 32
-#define MAX_SETTINGS 512
-#define GAME_DATA 0x1DC1408u   // main + this: the game data object's pointer
+#define MAX_SETTINGS (0x2000 + ACCEPTED_MAX + 16)   // every 2-bit value and a full accepted list (tools/state_log.py)
 #define DUMP_SIZE 0xB0000u
-#define ACCEPTED 0x95728u        // game data + this: u16 mission ids in the order accepted, the mission log's list
-#define ACCEPTED_MAX 4000u
-#define ACCEPTED_COUNT 0x97668u  // game data + this: u32, the list's length
 #define DUMP_MS 10000
 #define QUEST_MANAGER 0x1DFC440u   // main + this: the quest manager's pointer (main+0xd4020 reads it)
 #define QM_SIZE 0x10000u
@@ -58,8 +52,7 @@
 typedef struct { uint32_t bits, index, value; } Setting;   // bits 0: accept mission <value>
 typedef struct { uint32_t bits, off, count; } Region;
 
-static const Region regions[] = {{1, 0x0, 0x10000}, {2, 0x2000, 0x2000}, {4, 0x2800, 0x2000},
-                                 {8, 0x3800, 0x2000}, {16, 0x5800, 0x800}, {32, 0x6800, 0x400}};
+static const Region regions[] = FLAG_REGIONS;
 enum { REGIONS = sizeof regions / sizeof regions[0] };
 
 static Setting settings[MAX_SETTINGS];

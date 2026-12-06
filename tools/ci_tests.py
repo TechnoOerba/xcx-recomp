@@ -1,0 +1,181 @@
+"""Runs the tests in tests/ that need no game files, for the PR checks workflow (.github/workflows/pr-checks.yml).
+
+Each test runs from the repository root with this Python, unittest scripts with -v so that each skip prints its
+reason. A test fails the run when it exits with an error, and also when it skips something whose reason is not listed
+for it below: on CI a skip for want of a compiler or a package is a pass that tested nothing. The tests that need game
+files, that other workflows already run, or that fail on master today are listed in LEFT_OUT with the reason. At the end a table goes to stdout and, under GitHub Actions, to the job summary.
+
+    python tools/ci_tests.py                 # every test for this OS
+    python tools/ci_tests.py --list          # what would run and what is left out, and why
+    python tools/ci_tests.py tests/x.py ...  # only these (the paths as in TESTS)
+
+The C tests take their compilers from CC / CXX (default clang / clang++; on Windows MSYS2 UCRT64's, which the tests
+find themselves). On Linux that is LLVM 23, as the Linux release builds with: Ubuntu 24.04's clang 18 refuses
+runtime/sha256.c's __builtin_cpu_supports("sha").
+"""
+import argparse
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+WIN = sys.platform == 'win32'
+
+# (command after the Python, the OSes it runs on, skip reasons it may give on CI as regexes, what it covers)
+BOTH = ('linux', 'win32')
+LINUX = ('linux',)
+WINDOWS = ('win32',)
+TESTS = [
+    (['tests/pr_checks_test.py', '-v'], BOTH, [], 'tools/pr_checks.py on a scratch repository'),
+    (['tests/hactool_log_test.py', '-v'], BOTH, [], "tools/extract.py's reading of hactool's merge log"),
+    (['tests/spin_waits_test.py', '-v'], BOTH, [], 'tools/spin_waits.py on hand-assembled loops'),
+    (['tests/installer_test.py', '-v'], BOTH, [], "the installer's bookkeeping with fake steps"),
+    (['tests/installer_extracted_test.py', '-v'], BOTH, [], 'installer/extracted.py on synthetic files'),
+    (['tests/installer_game_test.py', '-v'], BOTH, [], 'sorting game files by content, on synthetic NSPs'),
+    (['tests/installer_nsz_test.py', '-v'], BOTH, [], 'NSZ back to NSP, on synthetic NCAs'),
+    (['tests/installer_play_test.py', '-v'], BOTH, [r'the Linux location'], 'Play from Setup with a fake game'),
+    (['tests/installer_gui_test.py'], BOTH, [r'build/install-test is absent'],
+     'the installer window (its end-to-end cases need a finished install, build/install-test)'),
+    (['tests/worktree_test.py', '-v'], BOTH, [], "tools/worktree.py's links and the repository's .gitignore"),
+    (['tests/cheats_clash_test.py', '-v'], BOTH, [], "tools/cheats.py's pairs of cheats that cannot act together"),
+    (['tests/cheats_groups_test.py', '-v'], BOTH, [], "the Cheats tab's group rows against the built-in cheat list"),
+    # By module name: tests/release has no __init__.py, so unittest discover refuses it as a start directory.
+    (['-m', 'unittest', '-v', 'tests.release.test_mod_packaging'], BOTH, [],
+     'the mod packaging of the release and the installer steps that use it'),
+    (['tests/appendage_glyph_test.py'], LINUX, [], 'runtime/glyph_art.inc against its regenerated glyph tiles'),
+    (['tests/flags_check.py'], BOTH, [], "runtime/cpu.h's flag helpers"),
+    (['tests/diff/atomic.py'], BOTH, [], 'exclusive load/store and atomics against Unicorn'),
+    (['tests/diff/simd.py'], BOTH, [], 'the FP/SIMD encoding space against Unicorn'),
+    (['tools/prepare_lua.py'], BOTH, [], 'deps/lua against its pins, and the patched copy'),
+    (['tests/mods/check.py'], LINUX, [], 'the Lua mod runtime, packages and settings'),
+    (['tests/providers/check.py'], LINUX, [r'native release gate'], 'native mod providers and their loader'),
+    (['tests/actions/check.py'], LINUX, [r'native release gate'], 'the mod service ABI and Lua dispatch'),
+    (['tests/menu/check.py'], BOTH, [], 'Lua menu registration'),
+    (['tests/menu/check_docs.py'], BOTH, [], "the mod author guides' links and example"),
+    (['tests/menu/test_validation.py', '-v'], BOTH, [], 'menu validation rejections'),
+    (['tests/menu/load_menu_check.py'], LINUX, [], "the Load menu hooks on synthetic memory (it maps memory at the "
+     "game's addresses: POSIX only)"),
+]
+
+# (test, the OSes it is left out on, why)
+LEFT_OUT = [
+    ('tests/installer_e2e.py', BOTH, 'installs from the game files named in config.local.toml'),
+    ('tests/jumptables_check.py', BOTH, "runs on the game's extracted modules"),
+    ('tests/diff/lift.py', BOTH, "samples instructions from the game's extracted modules"),
+    ('tests/diff/func.py', BOTH, "lifts whole functions of the game's modules"),
+    ('tests/inline_icon_oracle.py', BOTH, 'needs the generated code (generated/<ver>), which comes from the game'),
+    ('tests/controller_keyboard_check.py', BOTH, 'links against a native build of the game'),
+    ('tests/achievements_fake_launcher.py', BOTH, 'starts xcx.exe'),
+    ('tests/cfg_rows_identity.py', BOTH, 'a check run by hand against a revision given on its command line'),
+    ('tests/bdat_merge_test.py, mods_priority_test.py, romfs_mods_test.py', BOTH, 'run by Data table merge tests'),
+    ('tests/mods_archive_test.py, mods_library_test.py, mods_manager_test.py', BOTH, 'run by Mod manager tests'),
+    ('tests/day_length_test.py, battle_music_test.py, menu_text_test.py, ini_sections_test.py', BOTH, 'run by Content guard'),
+    ('tests/cfg_rows_test.py, changelog_test.py, dev_build_test.py, emit_cache_test.py, release_tools_test.py, '
+     'run_game_test.py, test_hooks_gate_test.py', BOTH, 'run by Content guard'),
+    ('tests/hook_sites_test.py, mod_state_test.py, cheats_state_test.py, cheats_registers_test.py', BOTH,
+     'run by Mod manager tests'),
+    ('tests/shader_census_test.py', BOTH, 'run by Shader census tests (it needs lz4)'),
+    ('tests/appendage_glyph_test.py', WINDOWS, 'its fixtures are POSIX only'),
+    # Fail on the runners with master as it is; each goes back in with its fix.
+    ('tests/excl_mt.py', BOTH, "fails on master: its ABA cases expect stx to fail after another thread wrote X->Y->X; "
+     "runtime/cpu.h's monitor is a compare-and-swap of the loaded value, which by design can't see that"),
+    ('tests/mods/check.py', WINDOWS, "tests/mods/settings_test.c and settings_io.c use POSIX calls (openat, fstatat, "
+     'fsync)'),
+    ('tests/providers/check.py', WINDOWS, 'timing: test_timeout_retains_live_state needs a 100 ms stop deadline to '
+     'expire, which on the hosted runner it does not'),
+    ('tests/actions/check.py', WINDOWS, 'timing: two delayed-intent cases miss their result on the hosted runner'),
+]
+
+# Variables a test's environment goes without. The native mod loader refuses to load providers while LD_LIBRARY_PATH,
+# LD_PRELOAD or LD_AUDIT is set (runtime/mod_provider_platform.c mod_provider_environment), and actions/setup-python
+# sets LD_LIBRARY_PATH on Linux.
+UNSET = {
+    'tests/providers/check.py': ['LD_LIBRARY_PATH'],
+    'tests/actions/check.py': ['LD_LIBRARY_PATH'],
+}
+
+SKIP = re.compile(r"(?:\.\.\. skipped|^skipped) '(.*)'$", re.M)
+
+
+def run(cmd, timeout):
+    env = dict(os.environ, PYTHONUTF8='1', PYTHONDONTWRITEBYTECODE='1')
+    for name in UNSET.get(cmd[0], ()):
+        env.pop(name, None)
+    start = time.monotonic()
+    try:
+        r = subprocess.run([sys.executable, *cmd], cwd=ROOT, env=env, capture_output=True, text=True,
+                           encoding='utf-8', errors='replace', timeout=timeout)
+        code, out = r.returncode, r.stdout + r.stderr
+    except subprocess.TimeoutExpired as e:
+        out = (e.stdout or b'').decode('utf-8', 'replace') if isinstance(e.stdout, bytes) else (e.stdout or '')
+        code, out = None, out + f'\ntimed out after {timeout} s'
+    return code, out, time.monotonic() - start
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument('only', nargs='*', help='run only these tests')
+    ap.add_argument('--list', action='store_true')
+    ap.add_argument('--timeout', type=int, default=1200, help='seconds per test')
+    a = ap.parse_args()
+    plat = 'win32' if WIN else 'linux'
+    todo = [t for t in TESTS if plat in t[1] and (not a.only or t[0][0] in a.only or ' '.join(t[0]) in a.only)]
+    if a.only and not todo:
+        raise SystemExit(f'none of {a.only} runs on {plat}')
+    if a.list:
+        for cmd, oses, _, what in TESTS:
+            print(f'{"run " if plat in oses else "    "} {" ".join(cmd)}: {what}' + ('' if oses == BOTH else
+                                                                                  f' ({"/".join(oses)} only)'))
+        for name, oses, why in LEFT_OUT:
+            print(f'left out: {name}{"" if oses == BOTH else " on " + "/".join(oses)}: {why}')
+        return 0
+    rows, failed = [], 0
+    for cmd, _, allowed, what in todo:
+        name = ' '.join(cmd)
+        print(f'::group::{name}' if os.environ.get('GITHUB_ACTIONS') else f'== {name}', flush=True)
+        code, out, secs = run(cmd, a.timeout)
+        print(out.rstrip())
+        ran = re.findall(r'^Ran (\d+) tests?', out, re.M)
+        skips = SKIP.findall(out)
+        bad = [s for s in skips if not any(re.search(p, s) for p in allowed)]
+        # unittest's totals ("OK (skipped=3)"): a skip whose reason wasn't printed (no -v) counts as unexpected
+        counted = sum(int(n) for n in re.findall(r'^(?:OK|FAILED) \(.*?skipped=(\d+)', out, re.M))
+        if counted > len(skips):
+            bad.append(f'{counted - len(skips)} skip(s) without a reason in the output')
+        status = 'pass'
+        if code is None:
+            status = 'TIMEOUT'
+        elif code != 0:
+            status = 'FAIL'
+        elif bad:
+            status = 'SKIPPED'
+        if os.environ.get('GITHUB_ACTIONS'):
+            print('::endgroup::')
+        if status != 'pass':
+            failed += 1
+            if code is None:
+                why = 'timed out'
+            elif code:
+                why = f'exit {code}'
+            else:
+                why = 'skipped: ' + '; '.join(sorted(set(bad)))
+            print(f'::error title=ci_tests::{name}: {why}' if os.environ.get('GITHUB_ACTIONS') else
+                  f'{status}: {name}: {why}', flush=True)
+        rows.append((name, status, ran[-1] if ran else '', len(skips), f'{secs:.0f}'))
+    table = ['| Test | Result | Ran | Skips | Seconds |', '|---|---|---|---|---|']
+    table += [f'| `{n}` | {s} | {r} | {k} | {t} |' for n, s, r, k, t in rows]
+    print('\n'.join(table))
+    summary = os.environ.get('GITHUB_STEP_SUMMARY')
+    if summary:
+        with open(summary, 'a', encoding='utf-8') as f:
+            f.write(f'### Tests without game files ({plat})\n\n' + '\n'.join(table) + '\n\n')
+            f.write('Left out here: ' + '; '.join(f'`{n}` ({w})' for n, o, w in LEFT_OUT if plat in o) + '.\n')
+    print(f'ci_tests: {len(rows) - failed} of {len(rows)} passed')
+    return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

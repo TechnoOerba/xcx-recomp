@@ -7,7 +7,8 @@
 // spawn and fade checks compare them with the player's distance, so a change applies at once to every group: after
 // every present rt_crowd_update writes the menu's value there and turns the set on (off at 1, the game's own code).
 //
-// The cap is 4: at 8, with that many more people, the game crashed in the physics step of its characters.
+// The cap is 4: at 6 and at 8, with that many more people, the game crashed after a minute or so in the physics step
+// of its characters (docs/world-detail.md).
 #include "cfg.h"
 #include "host.h"
 #include <stdint.h>

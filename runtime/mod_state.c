@@ -539,7 +539,7 @@ uint64_t mod_reward_test(uint64_t index, uint64_t word, uint64_t mask) {
     return r;
 }
 
-uint64_t mod_reward_claim(uint64_t word, uint64_t old) {
+uint64_t mod_reward_claim(uint64_t word, uint64_t at) {
     if (!cur_reward) return word;
     char owner[64], name[96];
     plat_mutex_lock(&lock);
@@ -548,7 +548,8 @@ uint64_t mod_reward_claim(uint64_t word, uint64_t old) {
     plat_mutex_unlock(&lock);
     rt_log("mods: survey reward %s/%s claimed (kept in the mod state)", owner, name);
     cur_reward = 0;
-    return old;   // the game's block stays as it was
+    // the game stores the result back to `at`: read it last, so the store keeps what the word holds right now
+    return LD32(at);
 }
 
 // ---- writing a state file

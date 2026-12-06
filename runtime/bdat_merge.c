@@ -1140,8 +1140,229 @@ static const JNode *jget(const JNode *o, const char *key, size_t klen) {
     return NULL;
 }
 
-// A JSON table as BDAT table bytes in out (the writer's layout), or 0 with the reason in why.
-static int json_table(const uint8_t *data, size_t size, const char *stem, Buf *out, char *why, size_t cap) {
+// A JSON value v as a cell of type ty at d; strings go to st (their offset in st at d). 1 when it fits, 0 when it is
+// not a value of the type, -1 out of memory.
+static int json_cell(const JNode *v, uint8_t ty, uint8_t *d, Buf *st) {
+    int good = 1;
+    if (IS_STR(ty)) {
+        good = v->type == J_STR && !memchr(v->s, 0, v->len);
+        if (good) {
+            if (st->n + v->len + 1 > 0xffffffffu) good = 0;
+            else {
+                wr32(d, (uint32_t)st->n);
+                if (!put(st, v->s, v->len + 1)) return -1;
+            }
+        }
+    } else if (ty == 8) {
+        double x = v->type != J_NUM ? 0 : v->isint == 1 ? (double)v->i : v->d;
+        good = v->type == J_NUM && x >= -3.4028234663852886e38 && x <= 3.4028234663852886e38;
+        float f = (float)x;
+        memcpy(d, &f, 4);
+    } else if (ty == 9 && v->type == J_STR) {
+        wr32(d, hashname(v->s, v->len));
+    } else if (v->type != J_NUM || v->isint != 1) {
+        good = 0;
+    } else {
+        int64_t x = v->i;
+        int64_t lo = ty == 4 ? -128 : ty == 5 ? -32768 : ty == 6 ? INT32_MIN : 0;
+        int64_t hi = ty == 4 ? 127 : ty == 5 ? 32767 : ty == 6 ? INT32_MAX : TSIZE[ty] == 1 ? 255 :
+                     TSIZE[ty] == 2 ? 65535 : 0xffffffffll;
+        good = x >= lo && x <= hi;
+        uint32_t u = (uint32_t)x;
+        memcpy(d, &u, TSIZE[ty]);
+    }
+    return good;
+}
+
+// The table of f a JSON table's file name stands for (the hash its 8 hex digits spell when f has a table of that
+// hash, else its plain name's hash), or NULL.
+static const Tab *table_of(const File *f, const char *stem) {
+    uint32_t name = hashname(stem, strlen(stem)), h = 0;
+    int hex8 = strlen(stem) == 8;
+    for (int i = 0; hex8 && i < 8; i++) {
+        int v = hexval((unsigned char)stem[i]);
+        hex8 = v >= 0;
+        h = h << 4 | (uint32_t)(v & 15);
+    }
+    for (uint32_t i = 0; hex8 && i < f->count; i++)
+        if (f->t[i].name == h) return &f->t[i];
+    for (uint32_t i = 0; i < f->count; i++)
+        if (f->t[i].name == name) return &f->t[i];
+    return NULL;
+}
+
+// A JSON table of only some rows ({"patch": true, "rows": [...]}; docs/bdat-merge.md, "Tables of only some rows") put
+// on table b: a row with "$id" edits that row; a row without one edits the row whose key (the first column, a hash)
+// it names, or else is added at the end. Cells a row doesn't name keep b's value (an added row's: 0, or the empty
+// string). The whole table as BDAT bytes in out, or 0 with the reason in why.
+static int patch_rows(const JNode *root, const Tab *b, Buf *out, char *why, size_t cap) {
+    const JNode *rows = jget(root, "rows", 4), *schema = jget(root, "schema", 6);
+    uint32_t cc = b->cc, rl = b->rl;
+    Buf st = {0}, rb = {0}, raw = {0};
+    Pair *keys = NULL;
+    uint32_t *slot = NULL, *added = NULL, nt = 0, nadd = 0;
+    Src *from = NULL;
+    Tab t = {0};
+    int ok = 0, unique = 0;
+    if (!rows || rows->type != J_ARR || !rows->len) {
+        snprintf(why, cap, "no rows");
+        return 0;
+    }
+    if (rows->len > 0xffffffu) {
+        snprintf(why, cap, "too many rows");
+        return 0;
+    }
+    if (schema) {   // without one, a merge that doesn't know "patch" leaves the file out instead of misreading it
+        snprintf(why, cap, "a table of only some rows has no schema");
+        return 0;
+    }
+    uint32_t n = (uint32_t)rows->len;
+    if (!(slot = malloc((b->rc ? b->rc : 1) * sizeof *slot)) || !(added = malloc(n * sizeof *added))) goto oom;
+    for (uint32_t r = 0; r < b->rc; r++) slot[r] = NONE;
+    int keyed = ctype(b, 0) == 9;
+    if (keyed && !(keys = sorted_keys(b, &unique))) goto oom;
+    keyed = keyed && unique;
+    uint8_t head[9] = {0};
+    wr32(head + 1, b->name);
+    if (!put(&st, head, 9)) goto oom;
+    for (uint32_t c = 0; c < cc; c++) {
+        uint8_t h[4];
+        wr32(h, cname(b, c));
+        if (!put(&st, h, 4)) goto oom;
+    }
+    if (!put(&rb, NULL, (size_t)rl * n)) goto oom;
+    memset(rb.p, 0, (size_t)rl * n);   // an added row's cells: 0, strings at offset 0 (the empty string)
+    for (uint32_t p = 0; p < n; p++) {
+        const JNode *row = rows->items[p], *id = row && row->type == J_OBJ ? jget(row, "$id", 3) : NULL;
+        if (!row || row->type != J_OBJ) {
+            snprintf(why, cap, "row %u is not an object", p);
+            goto done;
+        }
+        uint32_t target = NONE;   // b's row this one edits
+        if (id) {
+            if (id->type != J_NUM || id->isint != 1 || id->i < b->base || id->i >= (int64_t)b->base + b->rc) {
+                snprintf(why, cap, "row %u: $id is not one of the table's rows (an added row has no $id)", p);
+                goto done;
+            }
+            target = (uint32_t)(id->i - b->base);
+        }
+        uint32_t k = 0;
+        const JNode *kv = NULL;
+        for (size_t i = 0; i < row->len; i++)
+            if (hashname(row->keys[i], row->klen[i]) == cname(b, 0)) kv = row->items[i];
+        if (kv && ctype(b, 0) == 9) {
+            uint8_t kd[4];
+            if (json_cell(kv, 9, kd, &st) != 1) {
+                snprintf(why, cap, "row %u: its key is not a hash", p);
+                goto done;
+            }
+            k = rd32(kd);
+            if (target != NONE && k != key(b, target)) {
+                snprintf(why, cap, "row %u: a row with $id keeps its key", p);
+                goto done;
+            }
+            if (target == NONE && keyed) target = find_key(keys, b->rc, k);
+        }
+        if (target == NONE && !kv && ctype(b, 0) == 9) {   // a key of 0 would repeat with every such row
+            snprintf(why, cap, "row %u: an added row gives the table's key (its first column)", p);
+            goto done;
+        }
+        uint32_t at;   // its row in t
+        if (target != NONE) {
+            if (slot[target] == NONE) {   // a row edited for the first time: b's values first
+                slot[target] = nt++;
+                for (uint32_t c = 0; c < cc; c++) {
+                    uint8_t *d = rb.p + (size_t)slot[target] * rl + b->off[c];
+                    if (IS_STR(ctype(b, c))) {
+                        size_t len;
+                        const char *str = cstr(b, target, c, &len);
+                        wr32(d, (uint32_t)st.n);
+                        if (!put(&st, str, len + 1)) goto oom;
+                    } else {
+                        memcpy(d, cell(b, target, c), TSIZE[ctype(b, c)]);
+                    }
+                }
+            }
+            at = slot[target];
+        } else {
+            uint32_t a = 0;   // an added row with the key of a row added before it edits that row
+            while (kv && keyed && a < nadd && rd32(rb.p + (size_t)added[a] * rl + b->off[0]) != k) a++;
+            if (kv && keyed && a < nadd) at = added[a];
+            else added[nadd++] = at = nt++;
+        }
+        for (size_t i = 0; i < row->len; i++) {
+            if (row->klen[i] == 3 && !memcmp(row->keys[i], "$id", 3)) continue;
+            uint32_t h = hashname(row->keys[i], row->klen[i]), c = 0;
+            int nl = (int)(row->klen[i] > 80 ? 80 : row->klen[i]);
+            while (c < cc && cname(b, c) != h) c++;
+            if (c == cc) {
+                snprintf(why, cap, "row %u: the table has no column %.*s", p, nl, row->keys[i]);
+                goto done;
+            }
+            int good = json_cell(row->items[i], ctype(b, c), rb.p + (size_t)at * rl + b->off[c], &st);
+            if (good < 0) goto oom;
+            if (!good) {
+                snprintf(why, cap, "row %u column %.*s: not a value of its type", p, nl, row->keys[i]);
+                goto done;
+            }
+        }
+    }
+    if ((uint64_t)b->rc + nadd > 0xffffffu) {
+        snprintf(why, cap, "too many rows");
+        goto done;
+    }
+    // t: b's columns holding the edited and added rows (json_table's layout); the whole table is then written from b
+    // and t
+    uint32_t co = 48, ro = co + 3 * cc;
+    uint64_t so = (uint64_t)ro + (uint64_t)rl * nt;
+    if (so + st.n > 0xffffffffu) {
+        snprintf(why, cap, "the table would be too big");
+        goto done;
+    }
+    uint8_t h[48];
+    memcpy(h, "BDAT", 4);
+    uint32_t f[11] = {0x3004, cc, nt, 0, 0, co, ro, ro, rl, (uint32_t)so, (uint32_t)st.n};
+    for (int i = 0; i < 11; i++) wr32(h + 4 + 4 * i, f[i]);
+    if (!put(&raw, h, 48)) goto oom;
+    for (uint32_t c = 0; c < cc; c++) {
+        uint8_t col[3] = {ctype(b, c)};
+        wr16(col + 1, (uint16_t)(9 + 4 * c));
+        if (!put(&raw, col, 3)) goto oom;
+    }
+    if (!put(&raw, rb.p, (size_t)rl * nt) || !put(&raw, st.p, st.n)) goto oom;
+    if (!read_table(raw.p, (uint32_t)raw.n, &t)) {
+        snprintf(why, cap, "no table can be made of it");
+        goto done;
+    }
+    uint32_t total = b->rc + nadd;
+    if (!(from = malloc(((size_t)total * cc + 1) * sizeof *from))) goto oom;
+    for (uint32_t r = 0; r < total; r++) {
+        Src s = r < b->rc ? (slot[r] == NONE ? (Src){r, 0} : (Src){slot[r], 1}) : (Src){added[r - b->rc], 1};
+        for (uint32_t c = 0; c < cc; c++) from[(size_t)r * cc + c] = s;
+    }
+    const Tab *src[2] = {b, &t};
+    if (!write_table(out, b, src, from, total, b->extra)) goto oom;
+    ok = 1;
+    goto done;
+oom:
+    snprintf(why, cap, "out of memory");
+done:
+    free(st.p);
+    free(rb.p);
+    free(raw.p);
+    free(keys);
+    free(slot);
+    free(added);
+    free(from);
+    free(t.off);
+    return ok;
+}
+
+// A JSON table as BDAT table bytes in out (the writer's layout), or 0 with the reason in why. A table of only some
+// rows ("patch": true) is put on file's table of its name. A "table" string names the table instead of the file name
+// (*named: a table the file doesn't have is a new table).
+static int json_table(const uint8_t *data, size_t size, const char *stem, const File *file, Buf *out, int *named,
+                      char *why, size_t cap) {
     JNode *root = NULL;
     Arena arena = {0};   // the parsed JSON, given back at the end
     Buf raw = {0};
@@ -1154,6 +1375,16 @@ static int json_table(const uint8_t *data, size_t size, const char *stem, Buf *o
     root = jvalue(&jp);
     jws(&jp);
     if (!root || jp.p != jp.end) goto notjson;
+    *named = 0;
+    const JNode *patch = jget(root, "patch", 5);
+    if (patch && patch->type != J_FALSE) {   // a table of only some rows, put on the file's own table
+        const Tab *b = table_of(file, stem);
+        if (patch->type != J_TRUE) snprintf(why, cap, "its \"patch\" is not true or false");
+        else if (jget(root, "table", 5)) snprintf(why, cap, "a table of only some rows names no table of its own");
+        else if (!b) snprintf(why, cap, "the game's file has no such table");
+        else ok = patch_rows(root, b, out, why, cap);
+        goto done;
+    }
     const JNode *schema = jget(root, "schema", 6), *rows = jget(root, "rows", 4);
     if (!schema || schema->type != J_ARR || !rows || rows->type != J_ARR) {
         snprintf(why, cap, "no schema or rows");
@@ -1198,7 +1429,8 @@ static int json_table(const uint8_t *data, size_t size, const char *stem, Buf *o
         }
         if (!r) first = id->i;
         if (id->i != first + r || id->i < 0 || id->i > 0xffffffffll) {
-            snprintf(why, cap, "its rows are not numbered one after another (a table with only some rows is not read)");
+            snprintf(why, cap, "its rows are not numbered one after another (a table of only some rows says "
+                               "\"patch\": true)");
             goto fail_st;
         }
         uint8_t *d = rb.p + (size_t)r * rl;
@@ -1209,40 +1441,23 @@ static int json_table(const uint8_t *data, size_t size, const char *stem, Buf *o
                 snprintf(why, cap, "row %lld: no value for column %u", (long long)id->i, c);
                 goto fail_st;
             }
-            int good = 1;
-            if (IS_STR(ty)) {
-                good = v->type == J_STR && !memchr(v->s, 0, v->len);
-                if (good) {
-                    if (st.n + v->len + 1 > 0xffffffffu) good = 0;
-                    else {
-                        wr32(d, (uint32_t)st.n);
-                        if (!put(&st, v->s, v->len + 1)) goto oom_st;
-                    }
-                }
-            } else if (ty == 8) {
-                double x = v->type != J_NUM ? 0 : v->isint == 1 ? (double)v->i : v->d;
-                good = v->type == J_NUM && x >= -3.4028234663852886e38 && x <= 3.4028234663852886e38;
-                float f = (float)x;
-                memcpy(d, &f, 4);
-            } else if (ty == 9 && v->type == J_STR) {
-                wr32(d, hashname(v->s, v->len));
-            } else if (v->type != J_NUM || v->isint != 1) {
-                good = 0;
-            } else {
-                int64_t x = v->i;
-                int64_t lo = ty == 4 ? -128 : ty == 5 ? -32768 : ty == 6 ? INT32_MIN : 0;
-                int64_t hi = ty == 4 ? 127 : ty == 5 ? 32767 : ty == 6 ? INT32_MAX : TSIZE[ty] == 1 ? 255 :
-                             TSIZE[ty] == 2 ? 65535 : 0xffffffffll;
-                good = x >= lo && x <= hi;
-                uint32_t u = (uint32_t)x;
-                memcpy(d, &u, TSIZE[ty]);
-            }
+            int good = json_cell(v, ty, d, &st);
+            if (good < 0) goto oom_st;
             if (!good) {
                 snprintf(why, cap, "row %lld column %u: not a value of its type", (long long)id->i, c);
                 goto fail_st;
             }
             d += TSIZE[ty];
         }
+    }
+    const JNode *tn = jget(root, "table", 5);
+    *named = tn != NULL;
+    if (tn) {
+        if (tn->type != J_STR || !tn->len || memchr(tn->s, 0, tn->len)) {
+            snprintf(why, cap, "its \"table\" is not a name");
+            goto fail_st;
+        }
+        wr32(st.p + 1, hashname(tn->s, tn->len));
     }
     uint32_t co = 48, ro = co + 3 * cc;
     uint64_t so = (uint64_t)ro + (uint64_t)rl * rc;
@@ -1295,11 +1510,49 @@ static int by_stem(const void *a, const void *b) {
     return strcmp(((const BdatJson *)a)->stem, ((const BdatJson *)b)->stem);
 }
 
+// A table a mod adds (docs/bdat-merge.md, "New tables"): its bytes, its own (own.p) or in the mod's file, read as t.
+typedef struct { Buf own; Tab t; int mod; } Added;   // mod: the index of the mod that adds it
+typedef struct { Added *v; int n, cap; } Adds;
+
+static void adds_free(Adds *a) {
+    for (int i = 0; i < a->n; i++) {
+        free(a->v[i].own.p);
+        free(a->v[i].t.off);
+    }
+    free(a->v);
+    *a = (Adds){0};
+}
+
+static int adds_find(const Adds *a, uint32_t name) {
+    for (int i = 0; i < a->n; i++)
+        if (a->v[i].t.name == name) return i;
+    return -1;
+}
+
+// Takes x (its Buf, if any, is a's now); 0 when out of memory.
+static int adds_put(Adds *a, Added x) {
+    if (a->n == a->cap) {
+        int cap = a->cap ? a->cap * 2 : 8;
+        Added *v = realloc(a->v, (size_t)cap * sizeof *v);
+        if (!v) return 0;
+        a->v = v;
+        a->cap = cap;
+    }
+    a->v[a->n++] = x;
+    return 1;
+}
+
+static int by_added_name(const void *a, const void *b) {
+    uint32_t x = (*(Added *const *)a)->t.name, y = (*(Added *const *)b)->t.name;
+    return (x > y) - (x < y);
+}
+
 // file (the mod's full copy, or the game's) read into *out with the mod's JSON tables in place of those tables. No new
 // file is written: *tabs_out (one Buf per table, empty but for the JSON ones) holds those tables' bytes for as long as
-// *out is used, and file_bytes makes the file when one is needed whole.
+// *out is used, and file_with makes the file when one is needed whole. A JSON table with a "table" name of its own
+// that the file doesn't have goes to *added (a new table).
 static int apply_json(const uint8_t *file, size_t size, const BdatInput *in, int k, Events *ev, File *out,
-                      Buf **tabs_out, char *why, size_t cap) {
+                      Buf **tabs_out, Adds *added, char *why, size_t cap) {
     File f;
     char r[300];
     if (!read_file(file, size, &f, r, sizeof r)) {
@@ -1314,34 +1567,55 @@ static int apply_json(const uint8_t *file, size_t size, const BdatInput *in, int
     qsort(js, (size_t)in->njson, sizeof *js, by_stem);
     for (int x = 0; x < in->njson; x++) {
         Buf t = {0};
-        if (!json_table(js[x].data, js[x].size, js[x].stem, &t, r, sizeof r)) {
+        int named = 0;
+        if (!json_table(js[x].data, js[x].size, js[x].stem, &f, &t, &named, r, sizeof r)) {
             event(ev, LEFT_OUT, k, "its table %s.json is not used (%s)", js[x].stem, r);
             free(t.p);
             continue;
         }
         uint32_t name = rd32(t.p + rd32(t.p + 40) + 1), j = 0;
-        // bdat-toolset names a table known only by its hash with the 8 hex digits, no brackets ("1A2B3C4D.json"):
-        // such a name is the hash when the game's file has that table (else, as any name, its murmur3)
-        int hex8 = strlen(js[x].stem) == 8;
-        uint32_t h = 0;
-        for (int i = 0; hex8 && i < 8; i++) {
-            int v = hexval((unsigned char)js[x].stem[i]);
-            hex8 = v >= 0;
-            h = h << 4 | (uint32_t)(v & 15);
+        const Tab *stem_tab = table_of(&f, js[x].stem);
+        if (named && stem_tab && stem_tab->name != name) {
+            // a merge that doesn't know "table" would put it in place of that table
+            event(ev, LEFT_OUT, k, "its table %s.json is not used (its file name is another table's)", js[x].stem);
+            free(t.p);
+            continue;
         }
-        for (uint32_t i = 0; hex8 && i < f.count; i++)
-            if (f.t[i].name == h) {
-                name = h;
-                wr32(t.p + rd32(t.p + 40) + 1, h);   // the name is in the string table only
-                break;
+        while (named && j < f.count && f.t[j].name != name) j++;
+        if (named && j == f.count) {
+            Added a = {t, {0}, k};
+            if (adds_find(added, name) >= 0) {
+                event(ev, LEFT_OUT, k, "its table %s.json is not used (another of its tables has that name)",
+                      js[x].stem);
+                free(t.p);
+            } else if (!read_table(a.own.p, (uint32_t)a.own.n, &a.t)) {
+                event(ev, LEFT_OUT, k, "its table %s.json is not used (no table can be made of it)", js[x].stem);
+                free(a.t.off);
+                free(t.p);
+            } else if (!adds_put(added, a)) {
+                free(a.t.off);
+                free(t.p);
+                goto done;
             }
+            continue;
+        }
+        j = 0;
+        if (!named && stem_tab && stem_tab->name != name) {   // its file name's 8 hex digits are that table's hash
+            name = stem_tab->name;
+            wr32(t.p + rd32(t.p + 40) + 1, name);   // the name is in the string table only
+        }
         while (j < f.count && f.t[j].name != name) j++;
         if (j == f.count) {
             event(ev, LEFT_OUT, k, "its table %s.json is not used (the game's file has no such table)", js[x].stem);
             free(t.p);
             continue;
         }
-        free(tabs[j].p);
+        if (tabs[j].p) {   // in order of file name: the first one is used
+            event(ev, LEFT_OUT, k, "its table %s.json is not used (another of its tables is for that table)",
+                  js[x].stem);
+            free(t.p);
+            continue;
+        }
         tabs[j] = t;
     }
     uint64_t total = 16 + 4 * (uint64_t)f.count;   // the file it would be must still fit a BDAT file's 32-bit sizes
@@ -1370,26 +1644,6 @@ done:
     }
     free(js);
     return ok;
-}
-
-// The file of f's tables as they are (a mod's copy with its JSON tables put in, when it is used whole).
-static uint8_t *file_bytes(const File *f, size_t *out_n) {
-    Buf out = {0};
-    size_t head = 16 + 4 * (size_t)f->count;
-    if (!put(&out, NULL, head)) return NULL;
-    memcpy(out.p, "BDAT", 4);
-    wr32(out.p + 4, 0x01001004);
-    wr32(out.p + 8, f->count);
-    for (uint32_t j = 0; j < f->count; j++) {
-        wr32(out.p + 16 + 4 * j, (uint32_t)out.n);
-        if (!put(&out, f->t[j].p, f->t[j].len)) {
-            free(out.p);
-            return NULL;
-        }
-    }
-    wr32(out.p + 12, (uint32_t)out.n);
-    *out_n = out.n;
-    return out.p;
 }
 
 // The hash values a mod's changes put in cells other than keys: what its added and edited rows refer to.
@@ -1451,7 +1705,7 @@ static void pass_on(Events *ev, const Kept *k) {
     ev->s->partly_alike += k->s.partly_alike;
 }
 
-// A mod's file as it is merged: its JSON tables put in, then read. state: what came of it.
+// A mod's file as it is merged: its JSON tables put in, then read; its new tables apart. state: what came of it.
 enum { PREP_SAME_TABLES, PREP_UNREADABLE, PREP_OTHER_TABLES };
 typedef struct {
     const BdatInput *base, *mods;
@@ -1459,10 +1713,66 @@ typedef struct {
     File *mf;
     Buf *tabs[MAX_MODS];     // apply_json: a JSON mod's tables' bytes, which mf[k] points into
     uint32_t ntabs[MAX_MODS];
+    Adds added[MAX_MODS];    // its new tables
     int state[MAX_MODS];
     char why[MAX_MODS][300];
     Kept kept[MAX_MODS];
 } Prep;
+
+// A copy whose list is the game's with new tables among them: the new ones go to the mod's new tables. 1 when split,
+// 0 when the list is another one, -1 out of memory (nothing moved).
+static int split_added(Prep *p, int k) {
+    File *f = &p->mf[k];
+    const File *g = p->bf;
+    uint32_t i = 0;
+    for (uint32_t x = 0; x < f->count; x++) {
+        uint32_t nm = f->t[x].name;
+        if (i < g->count && nm == g->t[i].name) {
+            i++;
+            continue;
+        }
+        for (uint32_t y = 0; y < g->count; y++)
+            if (g->t[y].name == nm) return 0;
+        for (uint32_t y = 0; y < x; y++)
+            if (f->t[y].name == nm) return 0;
+    }
+    if (i != g->count) return 0;
+    Adds *a = &p->added[k];
+    int need = a->n + (int)(f->count - g->count);   // room for every extra table before any is moved
+    if (need > a->cap) {
+        Added *v = realloc(a->v, (size_t)need * sizeof *v);
+        if (!v) return -1;
+        a->v = v;
+        a->cap = need;
+    }
+    Tab *keep = calloc(g->count, sizeof *keep);
+    Buf *own = p->tabs[k] ? calloc(g->count, sizeof *own) : NULL;
+    if (!keep || (p->tabs[k] && !own)) {
+        free(keep);
+        free(own);
+        return -1;
+    }
+    i = 0;
+    for (uint32_t x = 0; x < f->count; x++) {
+        Buf b = p->tabs[k] ? p->tabs[k][x] : (Buf){0};
+        if (i < g->count && f->t[x].name == g->t[i].name) {
+            keep[i] = f->t[x];
+            if (own) own[i] = b;
+            i++;
+            continue;
+        }
+        // a full copy's table names are distinct (above), and its JSON new tables are none of them (apply_json
+        // takes a "table" name the file has as that table)
+        adds_put(a, (Added){b, f->t[x], k});   // can't fail: the room is there
+    }
+    free(f->t);
+    free(p->tabs[k]);
+    f->t = keep;
+    f->count = g->count;
+    p->tabs[k] = own;
+    p->ntabs[k] = own ? g->count : 0;
+    return 1;
+}
 
 static void prepare(void *ctx, int k) {
     Prep *p = ctx;
@@ -1474,7 +1784,7 @@ static void prepare(void *ctx, int k) {
         // the mod's JSON tables in its full copy, or in the game's when it has none
         r[0] = 0;
         if (!apply_json(m->data ? m->data : p->base->data, m->data ? m->size : p->base->size, m, k, &ev, &p->mf[k],
-                        &p->tabs[k], r, sizeof p->why[k]))
+                        &p->tabs[k], &p->added[k], r, sizeof p->why[k]))
             return;
         p->ntabs[k] = p->mf[k].count;
     } else if (!m->data) {
@@ -1485,12 +1795,55 @@ static void prepare(void *ctx, int k) {
     }
     int same = p->mf[k].count == p->bf->count;
     for (uint32_t j = 0; same && j < p->bf->count; j++) same = p->mf[k].t[j].name == p->bf->t[j].name;
+    if (!same) {
+        int s = split_added(p, k);
+        if (s < 0) {
+            p->kept[k].oom = 1;
+            return;
+        }
+        same = s;
+    }
     p->state[k] = same ? PREP_SAME_TABLES : PREP_OTHER_TABLES;
 }
 
-// Mod k's copy as the result, when it is used whole: its own file, or for a mod with JSON tables the file of them put in.
+// The file of f's tables as they are, then the new tables news[0..nn) (a mod's copy used whole).
+static uint8_t *file_with(const File *f, Added *const *news, int nn, size_t *out_n) {
+    Buf out = {0};
+    uint32_t count = f->count + (uint32_t)nn;
+    size_t head = 16 + 4 * (size_t)count;
+    if (!put(&out, NULL, head)) return NULL;
+    memcpy(out.p, "BDAT", 4);
+    wr32(out.p + 4, 0x01001004);
+    wr32(out.p + 8, count);
+    for (uint32_t j = 0; j < count; j++) {
+        const Tab *t = j < f->count ? &f->t[j] : &news[j - f->count]->t;
+        wr32(out.p + 16 + 4 * j, (uint32_t)out.n);
+        if (!put(&out, t->p, t->len) || !put(&out, NULL, (4 - (out.n & 3)) & 3)) {   // tables 4-aligned
+            free(out.p);
+            return NULL;
+        }
+    }
+    if (out.n > 0xffffffffu) {
+        free(out.p);
+        return NULL;
+    }
+    wr32(out.p + 12, (uint32_t)out.n);
+    *out_n = out.n;
+    return out.p;
+}
+
+// Mod k's copy as the result, when it is used whole: its own file, or for a mod with JSON tables the file of them put
+// in, with the new tables its JSON tables name after them (by name).
 static uint8_t *whole_copy(const Prep *p, int k, size_t *out_n) {
-    return p->tabs[k] ? file_bytes(&p->mf[k], out_n) : copy_of(&p->mods[k], out_n);
+    const Adds *a = &p->added[k];
+    if (!a->n) return p->tabs[k] ? file_with(&p->mf[k], NULL, 0, out_n) : copy_of(&p->mods[k], out_n);
+    Added **order = malloc((size_t)a->n * sizeof *order);
+    if (!order) return NULL;
+    for (int i = 0; i < a->n; i++) order[i] = &a->v[i];
+    qsort(order, (size_t)a->n, sizeof *order, by_added_name);
+    uint8_t *out = file_with(&p->mf[k], order, a->n, out_n);
+    free(order);
+    return out;
 }
 
 // A live mod's change to every table, and what its changes refer to.
@@ -1534,6 +1887,8 @@ uint8_t *bdat_merge(const BdatInput *base, const BdatInput *mods, int n, size_t 
     Pair **bkeys = NULL;
     int *bunique = NULL;
     Prep *prep = NULL;
+    Added **news = NULL;
+    int nnews = 0;
     char r[300];
     if (n < 1 || n > MAX_MODS) {
         snprintf(why, why_cap, "%d mods (1 to %d can be merged)", n, MAX_MODS);
@@ -1576,10 +1931,39 @@ uint8_t *bdat_merge(const BdatInput *base, const BdatInput *mods, int n, size_t 
         snprintf(why, why_cap, "no mod's copy can be read");
         goto done;
     }
+    // new tables: each name once, the highest mod's (a mod's own names are distinct: apply_json and split_added
+    // leave a second one out)
+    {
+        int total = 0;
+        for (int x = 0; x < nlive; x++) total += prep->added[live[x]].n;
+        if (!(news = malloc((size_t)(total ? total : 1) * sizeof *news))) goto oom;
+    }
+    for (int x = 0; x < nlive; x++) {
+        Adds *a = &prep->added[live[x]];
+        Added **order = malloc((size_t)(a->n ? a->n : 1) * sizeof *order);
+        if (!order) goto oom;
+        for (int i = 0; i < a->n; i++) order[i] = &a->v[i];
+        qsort(order, (size_t)a->n, sizeof *order, by_added_name);   // by name, so its lines come in a fixed order
+        for (int i = 0; i < a->n; i++) {
+            int w = -1;
+            for (int q = 0; q < nnews && w < 0; q++)
+                if (news[q]->t.name == order[i]->t.name) w = q;
+            if (w >= 0) {   // a higher mod's is used; one alike to it loses nothing (the alike lines below)
+                if (!same_table(&news[w]->t, &order[i]->t))
+                    event(&ev, LEFT_OUT, live[x], "its new table %08X is not used: %s's is", order[i]->t.name,
+                          mods[news[w]->mod].name);
+            } else {
+                news[nnews++] = order[i];
+            }
+        }
+        free(order);
+    }
+    qsort(news, (size_t)nnews, sizeof *news, by_added_name);
     if (nlive == 1) {
         s.file_mode = BDAT_FILE_COPIED;
         s.file_mod = live[0];
-        if (!(result = whole_copy(prep, live[0], out_n))) snprintf(why, why_cap, "out of memory");
+        result = nnews ? file_with(&mf[live[0]], news, nnews, out_n) : whole_copy(prep, live[0], out_n);
+        if (!result) snprintf(why, why_cap, "out of memory");
         goto done;
     }
     // every mod's change to every table, and what its changes refer to
@@ -1598,6 +1982,20 @@ uint8_t *bdat_merge(const BdatInput *base, const BdatInput *mods, int n, size_t 
     // (docs/bdat-merge.md, "The report")
     for (int x = 1; x < nlive; x++) {
         int k = live[x], changed = 0, alike = 0, used[MAX_MODS] = {0};
+        for (int i = 0; i < prep->added[k].n; i++) {   // its new tables: its own used, or alike to a higher mod's
+            const Added *e = &prep->added[k].v[i];
+            int w = 0;
+            while (w < nnews && news[w]->t.name != e->t.name) w++;
+            if (w == nnews) continue;
+            if (news[w] == e) {
+                changed++;
+            } else if (same_table(&news[w]->t, &e->t)) {
+                changed++;
+                alike++;
+                for (int y = 0; y < x; y++)
+                    if (live[y] == news[w]->mod) used[y] = 1;
+            }
+        }
         for (uint32_t j = 0; j < bf.count; j++) {
             if (ch[k][j].kind == SAME) continue;
             changed++;
@@ -1621,7 +2019,8 @@ uint8_t *bdat_merge(const BdatInput *base, const BdatInput *mods, int n, size_t 
                    alike == 1 ? "is" : "are", who);
     }
     s.file_mode = BDAT_FILE_MERGED;
-    if (!(offs = malloc(bf.count * sizeof *offs))) goto oom;
+    uint32_t count = bf.count + (uint32_t)nnews;
+    if (!(offs = malloc(count * sizeof *offs))) goto oom;
     for (uint32_t j = 0; j < bf.count; j++) {
         const Tab *b = &bf.t[j];
         int touch[MAX_MODS], nt = 0;
@@ -1662,16 +2061,20 @@ uint8_t *bdat_merge(const BdatInput *base, const BdatInput *mods, int n, size_t 
         }
         if (!put(&body, copy->p, copy->len) || !put(&body, NULL, (4 - (body.n & 3)) & 3)) goto oom;   // tables 4-aligned
     }
-    size_t head = 16 + 4 * (size_t)bf.count, total = head + body.n;
+    for (int i = 0; i < nnews; i++) {   // the new tables, by name
+        offs[bf.count + (uint32_t)i] = (uint32_t)body.n;
+        if (!put(&body, news[i]->t.p, news[i]->t.len) || !put(&body, NULL, (4 - (body.n & 3)) & 3)) goto oom;
+    }
+    size_t head = 16 + 4 * (size_t)count, total = head + body.n;
     if (total > 0xffffffffu || !(result = malloc(total))) {
         snprintf(why, why_cap, "the merged file is too big");
         goto done;
     }
     memcpy(result, "BDAT", 4);
     wr32(result + 4, 0x01001004);
-    wr32(result + 8, bf.count);
+    wr32(result + 8, count);
     wr32(result + 12, (uint32_t)total);
-    for (uint32_t j = 0; j < bf.count; j++) wr32(result + 16 + 4 * j, (uint32_t)(head + offs[j]));
+    for (uint32_t j = 0; j < count; j++) wr32(result + 16 + 4 * j, (uint32_t)(head + offs[j]));
     memcpy(result + head, body.p, body.n);
     *out_n = total;
     goto done;
@@ -1692,9 +2095,11 @@ done:
             free(prep->kept[k].lines.p);
             for (uint32_t j = 0; prep->tabs[k] && j < prep->ntabs[k]; j++) free(prep->tabs[k][j].p);
             free(prep->tabs[k]);
+            adds_free(&prep->added[k]);
         }
     }
     free(prep);
+    free(news);
     file_free(&bf);
     free(offs);
     free(body.p);

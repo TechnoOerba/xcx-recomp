@@ -119,9 +119,14 @@ against the default on the same save:
 All of them held 144 fps. At the game's 60 fps cap none of them changed the frame rate or the frame time. Depth of
 field's work images (at 1440p about 83 MB, or 44 MB with Sky and Clouds both Soft) and ambient occlusion's (about 11 MB at Light and Medium, 44 MB at Strong) are freed when they are turned off.
 
+On a Steam Deck the same rows cost more of the GPU (Ambient occlusion Strong about +4.4 ms, depth of field about +1 ms)
+but hardly any frames. The recommended values and the measurements are in the Steam Deck guide:
+[step 4](steam-deck.md#recommended-setup) and [Graphics rows](steam-deck.md#graphics-rows).
+
 ## Limits
 
-- **Game version 2.0.0 only.** The shaders are found by their guest code; on another version nothing is found and the
-  game's own picture stays.
+- **Game version 2.0.0 only.** Ambient occlusion, bloom and the rain droplets find the game's shaders by their guest
+  code; on another version nothing is found and the game's own picture stays. Depth of field finds the scene by its
+  targets instead, so on another version it stays off in code too, also when `xcx.ini` or the environment sets it.
 - **Ambient occlusion** shows most on vegetation and in shade; in sunlit streets and open vistas it changes little.
 - **Depth of field** also softens markers the game draws into the scene (not the HUD).

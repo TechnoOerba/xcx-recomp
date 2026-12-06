@@ -732,17 +732,31 @@ static int ui_caller(const Cpu *c) {
 // The game draws the interface as a list of top-level nodes (the loop returning to main+0xa434b4), and each piece of the
 // HUD or a menu hangs off one of them. A node's saved register in the frame below that loop tells them apart. A node that
 // stays on one side of the screen moves to that edge once narrowed; one that spans the centre, as world labels do, stays.
+// A node can also hold a list of elements made at run time (main+0xa3b8a0..0xa3b8cc walks it). Its world labels go on
+// through a depth-sorted draw (main+0xa3cdc0) and have no node. An item whose elements draw as an ordinary subtree
+// (main+0xa3b878) is a node of its own, flagged in ui_list_item: the Skell fuel gauge under the minimap, which stayed at
+// its 16:9 place with no node (#250), but also the pause menu's lower panel, whose character pane goes to the right edge
+// with ui_edge_pane while its Skell box stays in the middle. So ui_shift moves an item only when all of it lies on one
+// side of the centre, and one it leaves there goes to ui_edge_pane as before.
 #define UI_ROOT_LR (MOD_MAIN_BASE + 0xa434b4)
 #define UI_EDGE_SIDE 0.33f
 #define UI_EDGE_EXACT 0.002f   // an element end this close to a canvas edge is placed on the screen edge (ui_fit)
 #define UI_EDGE_WIDE 0.5f      // ... when the element is at least this wide in clip space
 #define UI_LIST_LR (MOD_MAIN_BASE + 0xa3b8cc)   // a node reached through the parent's list: made at run time, world labels
+#define UI_CHILD_LR (MOD_MAIN_BASE + 0xa3b878)  // an element's children, drawn in order
+static _Thread_local int ui_list_item;   // ui_node's last node is an item of a run-time list
 static uint64_t ui_node(const Cpu *c) {
-    uint64_t a = c->x[29], below = 0, lr = 0;
+    uint64_t a = c->x[29], below = 0, item = 0, lr = 0, lr2 = 0;
+    ui_list_item = 0;
     for (int d = 0; d < 16 && a && ui_readable(a, 0x48); d++) {
         const uint64_t *q = (const uint64_t *)(uintptr_t)a;
-        if (q[1] == UI_ROOT_LR) return lr == UI_LIST_LR ? 0 : below;
-        below = q[8], lr = q[1];
+        if (q[1] == UI_ROOT_LR) {
+            if (lr != UI_LIST_LR) return below;
+            // The list item's saved register sits one frame further from the loop than a node's.
+            ui_list_item = lr2 == UI_CHILD_LR && item;
+            return ui_list_item ? item : 0;
+        }
+        lr2 = lr, item = below, below = q[8], lr = q[1];
         a = q[0];
     }
     return 0;
@@ -795,6 +809,10 @@ static int ui_side_for(int side, float mid, float lo, float hi) {
     return want;
 }
 
+// A run-time list item (ui_list_item) goes to a side only if none of its elements in its last whole frame crossed the
+// centre: the pause menu's lower panel has its median right of the side line although its Skell box sits in the middle.
+static int ui_list_side(int want, float lo, float hi) { return (want > 0 && lo >= 0) || (want < 0 && hi <= 0) ? want : 0; }
+
 static float ui_shift(uint64_t node, float lo, float hi, float k) {
     static _Thread_local struct {
         uint64_t node;
@@ -802,6 +820,7 @@ static float ui_shift(uint64_t node, float lo, float hi, float k) {
         float c[UI_NODE_CENTRES], lw, rw, lo, hi;   // lo, hi: the leftmost and rightmost element ends
         int n, have, side, hold;
     } seen[32];
+    int list = ui_list_item;
     static _Thread_local unsigned next;
     if (!node) return 0;
     uint32_t frame = __atomic_load_n(&ui_frames, __ATOMIC_RELAXED);
@@ -819,6 +838,7 @@ static float ui_shift(uint64_t node, float lo, float hi, float k) {
         if (seen[i].have) {
             int want = ui_spans(seen[i].lw, seen[i].rw) ? 0
                      : ui_side_for(seen[i].side, ui_median(seen[i].c, seen[i].n), seen[i].lo, seen[i].hi);
+            if (list) want = ui_list_side(want, seen[i].lo, seen[i].hi);
             if (want == seen[i].side) seen[i].hold = 0;
             else if (seen[i].side || frame - seen[i].centred < UI_NODE_SETTLED || ++seen[i].hold >= UI_SIDE_HOLD)
                 seen[i].side = want, seen[i].hold = 0;
@@ -832,7 +852,7 @@ static float ui_shift(uint64_t node, float lo, float hi, float k) {
     if (centre > UI_EDGE_SIDE && hi - lo > seen[i].rw) seen[i].rw = hi - lo;
     if (lo < seen[i].lo) seen[i].lo = lo;
     if (hi > seen[i].hi) seen[i].hi = hi;
-    if (!seen[i].have)   // the node's first frame: what it has drawn so far
+    if (!seen[i].have && !list)   // the node's first frame: what it has drawn so far
         seen[i].side = ui_spans(seen[i].lw, seen[i].rw) ? 0
                      : ui_side_for(seen[i].side, ui_median(seen[i].c, seen[i].n), seen[i].lo, seen[i].hi);
     return seen[i].side < 0 ? k - 1 : seen[i].side > 0 ? 1 - k : 0;
@@ -953,7 +973,8 @@ static void ui_rect(const Cpu *c, float *x, float *w, float y, float h, int view
     float mid = out[0] / 2.0f, lo = *x / mid - 1, hi = (*x + *w) / mid - 1;
     uint64_t nd = ui_node(c);
     float shift = ui_shift(nd, lo, hi, k);
-    if (!nd) {   // a list's rect inside an edge pane (the pause pane's portrait and level rings) moves with the pane
+    // A list's rect inside an edge pane (the pause pane's portrait and level rings) moves with the pane.
+    if (!nd || (ui_list_item && shift == 0)) {
         cmd_t *o = cmd_of(c);   // the caller records the rect next, at the end of the recording
         ui_late_t late = {viewport ? UI_LATE_VIEWPORT : UI_LATE_SCISSOR, NULL, (size_t)(o->cur - o->seg), (1 - k) * mid};
         int side = ui_edge_pane(c, lo, hi, 1 - 2 * (y + h) / out[1], 1 - 2 * y / out[1], 0, 0, late);
@@ -1030,7 +1051,7 @@ static void ui_fit(const Cpu *c, int st, uint64_t addr, uint64_t size) {
     // (0.27 of the canvas width in clip space), segment outlines, icons and world markers sit on such lists and end on a
     // canvas edge whenever they are scrolled there, and stretching one smeared it over its neighbours (#90, #91).
     int right = fabsf(hi - 1) < UI_EDGE_EXACT && lo >= -UI_EDGE_EXACT, left = fabsf(lo + 1) < UI_EDGE_EXACT && hi <= UI_EDGE_EXACT;
-    if (!nd) {
+    if (!nd || (ui_list_item && shift == 0)) {
         float y0 = f[7], y1 = f[7] + f[5];
         // A pane slides in from its side, its shade past the canvas edge until it settles on it.
         int past = (hi >= 1 - UI_EDGE_EXACT && lo >= -UI_EDGE_EXACT && lo < 1) - (lo <= UI_EDGE_EXACT - 1 && hi <= UI_EDGE_EXACT && hi > -1);

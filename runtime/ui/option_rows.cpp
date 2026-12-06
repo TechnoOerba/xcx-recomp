@@ -14,6 +14,7 @@
 #include "imgui_internal.h"   // SetKeyOwner, SetFocusID, NavCursorVisible
 
 #include "ui/option_rows.h"
+#include "test_hooks.h"
 
 extern "C" {
 #include "cfg.h"
@@ -41,8 +42,9 @@ static int g_rows, g_cursor_row;
 static ImGuiID g_cursor_id, g_cursor_last;
 
 // The description pane: this frame's hovered and selected rows, the page's first row, and the last one shown.
-// 1024 bytes: the longest Russian descriptions are over 500, and a cut value or label is added under them whole
-struct Desc { char text[1024]; };
+// 4096 bytes: a cheat's description names every cheat it is one choice with (each weather cheat's names the other
+// seven, about 1300 bytes in Russian), and a cut value or label is added under it whole
+struct Desc { char text[4096]; };
 static Desc g_hover, g_focus, g_first, g_shown;
 
 // disabled: the note of a row opt_disable_next greyed out, else NULL.
@@ -63,6 +65,8 @@ void opt_focus_first(void) { g_focus_req = true; }
 
 void opt_focus_key(const char *key) { snprintf(g_focus_key, sizeof g_focus_key, "%s", key); }
 
+bool opt_focus_pending(void) { return g_focus_key[0] != 0; }
+
 void opt_reserve_bottom(float h) { g_bottom = h; }
 
 void opt_disable_next(UiTextId note) {
@@ -72,7 +76,10 @@ void opt_disable_next(UiTextId note) {
 
 void opt_indent_next(void) { g_indent_next = true; }
 
+static void geom_page(const char *id);   // test hooks: XCX_MENU_GEOM
+
 void opt_begin(const char *id, float scale) {
+    if (TEST_HOOKS_ON()) geom_page(id);
     g_scale = scale;
     g_take_first = g_focus_req;
     g_focus_req = false;
@@ -147,10 +154,13 @@ static float fit_size(ImFont *font, float fs, float room, const char *t, float m
 // t in [x0, x0 + room] on the line at y (font size fs), centred (a value) or left-aligned (a label): too wide for the
 // room, it is drawn smaller, down to 75 %, and below that cut short with "...". Returns true when it was cut, so the
 // row can show it whole in the description pane.
+static float g_shrink_size, g_shrink_width;   // test hooks: the last shrink_text's size (over fs) and drawn width
+
 static bool shrink_text(ImDrawList *dl, float x0, float room, float y, float fs, ImU32 col, const char *t, bool centred) {
     ImFont *font = ImGui::GetFont();
     float tw, size = fit_size(font, fs, room, t, 0.75f, &tw);
     float ty = y + (fs - size) * 0.6f;   // a smaller size sits on about the same baseline
+    if (TEST_HOOKS_ON()) g_shrink_size = size / fs, g_shrink_width = tw;   // XCX_MENU_GEOM
     if (tw <= room) {
         dl->AddText(font, size, ImVec2(centred ? x0 + (room - tw) * 0.5f : x0, ty), col, t);
         return false;
@@ -169,7 +179,87 @@ static bool shrink_text(ImDrawList *dl, float x0, float room, float y, float fs,
     memcpy(buf, t, n);
     memcpy(buf + n, "...", 4);
     tw = font->CalcTextSizeA(size, FLT_MAX, 0, buf).x;
+    if (TEST_HOOKS_ON()) g_shrink_width = tw;
     dl->AddText(font, size, ImVec2(centred ? x0 + (room - tw) * 0.5f : x0, ty), col, buf);
+    return true;
+}
+
+// ---- test hooks (test_hooks.h): the value column as drawn (XCX_MENU_GEOM log lines, opt_row_arrow for the plan's click)
+struct RowGeom {
+    char key[64];
+    bool arrows;
+    float lx, rx, aw, cy;   // the left arrow's left edge, the right arrow's, the arrow width, their middle line
+    int frame;              // ImGui frame it was drawn in
+    uint32_t logged;        // hash of the last logged line; 0 none on this page yet
+};
+enum { GEOM_MAX = 256 };
+static RowGeom g_geom[GEOM_MAX];
+static int g_ngeom;
+static char g_geom_page[32];
+static char g_geom_line[512];   // geom_note's half of the row's line, finished by geom_label
+static char g_geom_value[256];
+
+static bool geom_on(void) {
+    static int on = -1;
+    if (on < 0) on = test_key_set("XCX_MENU_GEOM");   // set as every test key is (test_hooks.c)
+    return on;
+}
+
+static RowGeom *geom_slot(const char *key, bool add) {
+    for (int i = 0; i < g_ngeom; i++)
+        if (!strcmp(g_geom[i].key, key)) return &g_geom[i];
+    if (!add) return NULL;
+    if (g_ngeom >= GEOM_MAX) {
+        static int told;
+        if (!told++) rt_log("menu: row geom: more than %d rows; the others are not logged", GEOM_MAX);
+        return NULL;
+    }
+    RowGeom *g = &g_geom[g_ngeom++];
+    memset(g, 0, sizeof *g);
+    snprintf(g->key, sizeof g->key, "%s", key);
+    return g;
+}
+
+// A page started (opt_begin): with the log on, every row of the new page logs its line again.
+static void geom_page(const char *id) {
+    if (!geom_on() || !strcmp(id, g_geom_page)) return;
+    snprintf(g_geom_page, sizeof g_geom_page, "%s", id);
+    for (int i = 0; i < g_ngeom; i++) g_geom[i].logged = 0;
+    rt_log("menu: row geom page %s", id[0] == '#' && id[1] == '#' ? id + 2 : id);
+}
+
+static void geom_note(const char *key, bool arrows, float lx, float rx, float aw, float vl, float vr, float cy,
+                      const char *value, float size, float width, bool cut, bool sel, bool desc, bool sub) {
+    RowGeom *g = geom_slot(key, true);
+    if (!g) return;
+    g->arrows = arrows, g->lx = lx, g->rx = rx, g->aw = aw, g->cy = cy, g->frame = ImGui::GetFrameCount();
+    // x only (scrolling moves y), so a line is logged when something a test checks changes
+    snprintf(g_geom_line, sizeof g_geom_line, "arrows %s %.1f %.1f column %.1f %.1f size %.0f width %.1f cut %d sel %d "
+             "desc %d sub %d", arrows ? "yes" : "no", lx, rx + aw, vl, vr, size * 100, width, cut, sel, desc, sub);
+    snprintf(g_geom_value, sizeof g_geom_value, "%s", value);
+}
+
+// The label half: its size, width and room, cut or not, whether the description shows it whole; logs the whole line.
+static void geom_label(const char *key, float size, float width, bool cut, float room, bool desc) {
+    RowGeom *g = geom_slot(key, false);
+    if (!g || !g_geom_line[0]) return;
+    char line[768];
+    snprintf(line, sizeof line, "%s label %.0f %.1f %.1f %d %d value '%s'", g_geom_line, size * 100, width, room, cut, desc,
+             g_geom_value);
+    g_geom_line[0] = 0;
+    uint32_t h = 2166136261u;
+    for (const char *s = line; *s; s++) h = (h ^ (unsigned char)*s) * 16777619u;
+    if (!h) h = 1;
+    if (h == g->logged) return;
+    g->logged = h;
+    rt_log("menu: row geom %s: %s", key, line);
+}
+
+bool opt_row_arrow(const char *key, int dir, float *x, float *y) {
+    const RowGeom *g = geom_slot(key, false);
+    if (!g || !g->arrows || g->frame < ImGui::GetFrameCount() - 1) return false;
+    *x = dir < 0 ? g->lx + g->aw * 0.5f : g->rx + g->aw * 0.5f;
+    *y = g->cy;
     return true;
 }
 
@@ -255,7 +345,8 @@ static int row(const char *key, UiTextId label, UiTextId desc, const RowView &v)
                 else if (mx >= rx - gap && mx <= rx + aw + gap) step = 1;
             }
         }
-        if (shrink_text(dl, vl, col, ty, fs, vc, v.value, true)) {   // cut short: the description pane shows it whole
+        bool vcut = shrink_text(dl, vl, col, ty, fs, vc, v.value, true);
+        if (vcut) {   // cut short: the description pane shows it whole
             Desc *shown[] = {hov ? &g_hover : NULL, foc ? &g_focus : NULL};
             for (Desc *d : shown) {
                 if (!d) continue;
@@ -270,6 +361,13 @@ static int row(const char *key, UiTextId label, UiTextId desc, const RowView &v)
         }
         // a toggle's label may run up to its value's text: no arrows there, and On / Off is short
         value_left = v.arrows ? lx : vl + (col - fminf(col, ImGui::CalcTextSize(v.value).x)) * 0.5f;
+        if (TEST_HOOKS_ON() && geom_on()) {   // XCX_MENU_GEOM (logged by geom_label once the label is drawn)
+            const Desc &d = hov ? g_hover : g_focus;
+            bool desc = (hov || foc) && strstr(d.text, v.value) != NULL;
+            // g_shrink_*: the value's size from the shrink_text call above (nothing in between draws shrunk text)
+            geom_note(key, v.arrows, lx, rx, aw, vl, vr, cy, v.value, g_shrink_size, g_shrink_width, vcut, hov || foc, desc,
+                      indent > 0);
+        }
     } else if (v.value[0]) {   // a button's value, right-aligned
         float vx = right - ImGui::CalcTextSize(v.value).x;
         dl->AddText(ImVec2(vx, ty), vc, v.value);
@@ -278,14 +376,20 @@ static int row(const char *key, UiTextId label, UiTextId desc, const RowView &v)
     // the label, as the value: smaller down to 75 % when it is too long for the room before the value, then cut with
     // "..."; the description pane shows a cut one whole
     const char *ltext = g_own_label ? g_own_label : menu_text(label);
-    if (shrink_text(dl, p.x + pad, value_left - fs * 0.6f - (p.x + pad), ty, fs,
-                    off ? kGrey : IM_COL32(230, 242, 250, 255), ltext, false)) {
+    bool lcut = shrink_text(dl, p.x + pad, value_left - fs * 0.6f - (p.x + pad), ty, fs,
+                            off ? kGrey : IM_COL32(230, 242, 250, 255), ltext, false);
+    if (lcut) {
         Desc *shown[] = {hov ? &g_hover : NULL, foc ? &g_focus : NULL};
         for (Desc *d : shown) {
             if (!d) continue;
             size_t n = strlen(d->text);
             snprintf(d->text + n, sizeof d->text - n, "\n\n%s", ltext);
         }
+    }
+    if (TEST_HOOKS_ON() && geom_on() && v.column && v.value[0]) {   // XCX_MENU_GEOM
+        const Desc &d = hov ? g_hover : g_focus;
+        geom_label(key, g_shrink_size, g_shrink_width, lcut, value_left - fs * 0.6f - (p.x + pad),
+                   (hov || foc) && strstr(d.text, ltext));
     }
     const char *note = disabled        ? disabled
                      : off             ? menu_text(UI_MENU_SET_BY_ENV)
@@ -348,6 +452,20 @@ void opt_info(const char *id, UiTextId label, const char *value, const char *des
     RowView v = {value, false, false, NULL};
     row(id, label, label, v);
     g_own_desc = NULL;
+}
+
+int opt_choice_text(const char *id, const char *label, const char *desc, const char *const *names, int n, int cur) {
+    if (n <= 0) return -1;
+    if (cur < 0 || cur >= n) cur = 0;
+    g_own_label = label;
+    g_own_desc = desc;
+    RowView v = {names[cur], false, true, NULL, true};   // no "default" mark, as the on / off rows of cheats
+    int step = row(id, UI_MENU_ON, UI_MENU_ON, v);
+    g_own_label = g_own_desc = NULL;
+    if (!step) return -1;
+    int nv = step == 2 ? (cur + 1) % n   // A / click: the next value, round to the first
+           : cur + step < 0 ? 0 : cur + step >= n ? n - 1 : cur + step;   // left / right stop at the ends
+    return nv == cur ? -1 : nv;
 }
 
 void opt_text_raw(const char *text) {

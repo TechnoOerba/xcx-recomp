@@ -67,6 +67,7 @@ uint64_t test_now_ns(void) { return fake_ns; }
 #include <sys/mman.h>
 #endif
 
+static uint32_t claim_word;
 static int busy;
 static char committed[1100], working[1100];
 
@@ -183,7 +184,8 @@ int main(int argc, char **argv) {
         } else if (!strcmp(cmd, "reward") && sscanf(line, "%*s %lu %lu", &u1, &u2) == 2) {
             uint64_t w = mod_reward_test(u1, u2, 4);
             printf("reward %llu\n", (unsigned long long)w);
-            printf("claim %llu\n", (unsigned long long)mod_reward_claim(u2 | 4, u2));
+            claim_word = (uint32_t)u2 | 0x100;   // the word at the store's address, apart from the tested word
+            printf("claim %llu\n", (unsigned long long)mod_reward_claim(u2 | 4, (uint64_t)(uintptr_t)&claim_word));
         } else if (!strcmp(cmd, "written") && sscanf(line, "%*s %127s", a) == 1) {
             mod_state_slot_written(a);
         } else if (!strcmp(cmd, "commit")) {

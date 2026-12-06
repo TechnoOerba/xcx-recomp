@@ -189,7 +189,10 @@ Grep-level look on 2026-10-22, statuses updated 2026-10-26; "saw" is what the gr
     ground, and the sage spirit next to Link was not drawn. `vk_exec_draw.c` (feedback loops) now detects such a draw:
     with `VK_EXT_attachment_feedback_loop_layout` and `dynamicRenderingLocalRead` the target moves to the feedback
     layout and a by-region barrier precedes the draw; without them the pass restarts behind a full barrier
-    (`XCX_FEEDBACK`). **Fixed.**
+    (`XCX_FEEDBACK`). **Fixed.** The other order needs a dependency too: a draw or clear that writes a target an
+    earlier draw of the pass sampled. Without it the RX 9070 (AMD's driver and RADV) let the write land before the
+    read, and grass in the G-buffer pass went black for a frame or two while the camera moved (issue 220). The same
+    barrier (or restart) now precedes such a write (`XCX_FEEDBACK_WAR`, default on).
 11. **Border colours.** `vk_texture.c` `make_sampler`: custom colour only with `customBorderColorWithoutFormat`, else transparent
     black; integer formats use the float path. Confirm the RX 9070 reports the feature (grass map needs 0.5).
     **OK if supported.**

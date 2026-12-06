@@ -27,172 +27,57 @@ static unsigned version;
 static PlatMutex set_lock = PLAT_MUTEX_INIT;   // cfg_set, cfg_reset, cfg_save
 static int save_ok = 1;                         // the last cfg_save_to wrote (or had nothing to write)
 
-// Every name the runtime reads (and the patch sets' keys in generated/; not Dawn and dusk's four, whose sets follow its
-// settings alone from dawn_dusk.c rt_dawn_dusk_init on), without the prefix. A file key outside this list is
-// logged as unknown. A new variable goes here too, or its ini key logs a harmless "unknown key" line.
-static const char *const known[] = {
-    // simulated online (runtime/sim_*.c, squad_local.c): its settings, then the keys its tests set
-    "ONLINE_MODE", "ONLINE_OWNERS", "SIM_ACTIVITY", "SIM_BUILTIN_MODS", "SIM_CARDS", "SIM_CHAT_AWAY",
-    "SIM_CHAT_DIVWAS", "SIM_CHAT_FRESH", "SIM_CHAT_GAP", "SIM_CHAT_MINUTES", "SIM_CHAT_SAY", "SIM_CHAT_VARS",
-    "SIM_CHAT_VARS_AT", "SIM_DAYS", "SIM_DIVADD", "SIM_DIVISION", "SIM_DIVPOINTS", "SIM_DIV_CARD_TRACE",
-    "SIM_DIV_DAYS", "SIM_DIV_FEVERICON", "SIM_DIV_NEAR", "SIM_DIV_NUDGE_SECS", "SIM_DIV_SUPPORT_FORCE",
-    "SIM_DIV_TRACE", "SIM_DIV_WEEK", "SIM_DIV_WINNER", "SIM_ECHO", "SIM_FACES", "SIM_FOLLOWBACK", "SIM_FRIENDS",
-    "SIM_HEADGEAR", "SIM_HOUR", "SIM_ITEM_NAMES", "SIM_JOINED", "SIM_LAYOUT_TRY", "SIM_LEAVE_AFTER", "SIM_LOOK",
-    "SIM_MOMENTS", "SIM_NEMESIS_ATTEMPT", "SIM_NEMESIS_BAR", "SIM_NEMESIS_CLOCK", "SIM_NOTICE", "SIM_ONLINE",
-    "SIM_PACKS", "SIM_PORTRAIT_K", "SIM_PORTRAIT_SQUAD", "SIM_RATE", "SIM_RECRUIT", "SIM_RECRUIT_LEAVE",
-    "SIM_ROSTER_DUMP", "SIM_SCOUT_FIRST", "SIM_SCOUT_ORDER", "SIM_SCOUT_OWNER_EVERY", "SIM_SEED", "SIM_SQUAD",
-    "SIM_WORLD", "SQUAD_FAKE_KILLS", "SQUAD_MINUTES", "SQUAD_TASK", "SQUAD_TASKS",
-    "AB", "ACQUIRE_WAIT", "ANISO", "AO", "APP_POOL", "ASSUME_FOCUS", "ASTC", "ASTC_TIME", "ASYNC_PREEMPT", "AUDIO", "AUDIO_OFF",
-    "AUDIO_PREFILL_MS",
-    "BACKGROUND_WINDOW", "BDAT_MERGE_AUTO", "BIND_A", "BIND_B", "BIND_DOWN", "BIND_L", "BIND_LCLICK", "BIND_LEFT", "BIND_LSTICK_DOWN", "BIND_LSTICK_LEFT",
-    "BIND_LSTICK_RIGHT", "BIND_LSTICK_UP", "BIND_MINUS",
-    "BIND_PLUS", "BIND_R", "BIND_RCLICK", "BIND_RIGHT", "BIND_RSTICK_DOWN", "BIND_RSTICK_LEFT", "BIND_RSTICK_RIGHT", "BIND_RSTICK_UP",
-    "BIND_SKIP", "BIND_STATS", "BIND_UP", "BIND_X", "BIND_Y",
-    "BIND_ZL", "BIND_ZR", "BLOCK_VIEWS_3D", "BLOOM", "BOKEH", "BOKEH_CLOUDS", "BOKEH_SKY", "BRIGHTNESS", "BUG_REPORT_TEST", "CHEATS", "CLOTH_REALTIME", "CORE_DIAG", "CRASH_TEST", "CRIT", "CRIT_OUT", "CROWD_DISTANCE", "CROWD_PATCH", "CUTSCENE_30", "DARK_NIGHTS", "DAWN_DUSK", "DAY_LENGTH", "DESC_TEMPLATE", "DEVICE_PROFILE", "DLSS_JITTER", "DLSS_MASK", "DLSS_MASK_PX", "DLSS_MIPBIAS", "DLSS_MV", "DLSS_MVDEBUG", "DLSS_OBJMV", "DLSS_PRESET", "DUMP", "DUMP_BUF", "DUMP_DIR", "DUMP_LOG", "DUMP_ONLY", "DYN_DELTA",
-    "EXEFS", "FAST_CORES", "FEEDBACK", "FIX_C0", "FIX_ZERO", "FLIGHT", "FLIGHT_AT", "FLIGHT_DIR", "FLIGHT_FRAMES", "FLIGHT_SPIKE_MS",
-    "FLIGHT_THUMBS", "FPS60", "FPS_LIMIT", "FREEZE_IDLE", "FREE_CORES", "FULLSCREEN", "GATHER_BIAS", "GPL", "GPL_DRAW_BUILD", "GPU",
-    "GPU_INDEX", "GPU_NAME", "GRASS_DISTANCE", "GRASS_PATCH", "GRASS_POOL", "HDR", "HDR_GAME_NITS", "HDR_HUE", "HDR_PEAK_NITS", "HDR_UI_NITS", "HIGHFPS_FIX", "INPUT", "INPUT_RECORD", "INPUT_SCRIPT", "LANG", "LIB_PREBUILD",
-    "LIB_PREBUILD_KEEP", "LIB_PREBUILD_THREADS", "LOCALE", "LOD_GUARD", "MEMORY", "MENU_LANG", "MENU_TEST",
-    "MENU_TEST_DIR", "MENU_TEST_SET", "MINIMAL_LAYOUT", "MIRROR_COW", "MIRROR_COW_BLOCK", "MIRROR_COW_MIB", "MIRROR_GAP", "MIRROR_SNAPSHOT", "MOD_STATE", "MOTION", "MOUSE_SENS", "MOVIE_HOST", "MOVIE_PACE",
-    "MVOBJ_ALL", "MVOBJ_BANKS", "MVOBJ_CAMCUR", "MVOBJ_EQUAL", "MVOBJ_EXACT", "MVOBJ_EXEC", "MVOBJ_NOC4", "MVOBJ_ONLY", "MVOBJ_PALCUR", "MVOBJ_PALETTE", "MVOBJ_TIMES", "MVPREV_CHECK", "MVPREV_GROW", "MVPREV_SKIP", "MVPREV_TRUST", "MV_CHECK", "MV_SURVEY", "NAN_MINMAX", "OBJECT_LOD_MODE", "OBJECT_LOD_RANGE", "ONE_PER_CORE", "OPERATION_MODE", "OUTPUT_RES", "GLYPH_STYLE", "GLYPH_APPEARANCE", "PAD_LAYOUT", "PATCH_OUTPUT", "PATCH_SCENE", "PAUSE_IN_BACKGROUND", "PERF_OVERLAY", "PERF_SLOW_MS", "PHYS_GRACE_MS", "PICTURE_FIT", "PIPELINE_CACHE", "PIPE_MEMO", "PIPE_PREBUILD", "PIPE_SKIP", "PIPE_SYNC", "PIPE_WAIT", "PRESENT_WAIT",
-    "PREWARM_XLATE", "PROBE_MOVIE", "PROBE_MOVIE_SHOT", "PROFILE", "PROFILE_CHAINS", "PROFILE_DIR", "PROFILE_FRAMES",
-    "PROFILE_MAIN", "PROFILE_RENDER", "PROFILE_REPLAY", "PUSH_SKIP", "PUSH_STAGE", "RAIN_DROPLETS", "RDOC", "RDOC_DIR", "RDOC_DLL", "REALTIME", "REC_END", "REEXEC",
-    "RENDER_SCALE", "REPLAY_ASYNC", "RES_BUFFER",
-    "REPLAY_CHECK", "RESOLVE_CHECK", "ROMFS", "ROMFS_INDEX", "ROMFS_MMAP", "ROMFS_MODS", "ROMFS_PATCHES",
-    "ROMFS_PROOF_DIR", "ROMFS_VERIFY", "RUMBLE", "RUMBLE_CURVE", "RUMBLE_STRENGTH", "RUMBLE_TRIGGERS", "SHADER_CACHE",
-    "SHADER_MEMO", "SHARED_FONTS", "SHARPNESS", "SHOTS", "SHOTS_DIR", "SHOTS_FULL", "SPEED_PROBE", "SPIN", "SPIN_HANDOFF_US", "SPLIT_DRAWS", "STICK_CENTER_L", "STICK_CENTER_R", "STICK_DEADZONE_L", "STICK_DEADZONE_R", "STICK_DEADZONE_SHAPE", "SUBMIT_WAIT", "SWAPCHAIN_IMAGES", "SPLIT_US", "SWKBD_ANSWER",
-    "SWKBD_TEST", "TEST_PREPARE_SHADERS", "TEX_ALIAS", "TEX_MEMO", "TIMER_1MS", "TRACE", "UBO_SNAPSHOT", "UI_FIT", "UPSCALER", "VK_DYN_A2C", "VK_DYN_VERTEX", "VK_NO_FLOAT64",
-    "VK_PRESENT", "VK_RECORDER", "VK_SSBO_ALIGN", "VK_SUBGROUP", "VK_SUBGROUP_PIN", "VK_VALIDATION", "VOICE_LANG", "VOLUME", "VRAM_HEADROOM", "VRAM_LIMIT", "VS_OUTS",
-    "WINDOW_SIZE", "XLATE", "XLATE_ID", "XLATE_KEEP", "XLATE_PROCS", "ZSTD_CHECK", "ZSTD_NATIVE",
-};
-
-// The xcx.ini section for a key cfg_set writes that the file lacks (xcx.ini.example's sections, which follow the F1
-// menu's tabs). Files laid out before that (frame rate rows in [frame rate], graphics rows in [display], languages in
+// The settings table: every name the runtime reads, the xcx.ini section of those the menu or a save may write, and
+// for each setting the menu shows its default, its values and whether it applies at once. The rows live in
+// runtime/cfg_rows/<area>.inc, one file per area or feature (runtime/cfg_rows/README.md), so two changes that add
+// settings touch different files. tools/build_game.py writes cfg_rows_list.h, an #include of every such file in
+// file-name order, beside the build's other generated headers (tools/cfg_rows.py).
+//   CFG_KEY(key)                                   a name the runtime reads; a file key outside the table is logged
+//                                                  as unknown
+//   CFG_INI(key, section)                          also has an xcx.ini section, but no menu row (the bind_ keys)
+//   CFG_ROW(key, section, default, values, live)   a setting the menu shows; section NULL: none
+// Keys are upper-case, without the prefix. tests/cfg_rows_test.py fails when two rows claim one key or a key the
+// runtime reads has no row.
+//
+// The section is where cfg_set writes a key the file lacks (xcx.ini.example's sections, which follow the F1 menu's
+// tabs). Files laid out before that (frame rate rows in [frame rate], graphics rows in [display], languages in
 // [language], cheats in [cheats]) need nothing: sections only group, and cfg_save_to puts a missing key after its
 // commented example line wherever the file has it, so such a file grows in its own layout.
-static const struct { const char *key, *section; } sections[] = {
-    {"REALTIME", "frame rate"}, {"CLOTH_REALTIME", "frame rate"}, {"HIGHFPS_FIX", "frame rate"},
-    {"FULLSCREEN", "display"}, {"WINDOW_SIZE", "display"}, {"PERF_OVERLAY", "display"}, {"VK_PRESENT", "display"},
-    {"GPU_INDEX", "display"}, {"OUTPUT_RES", "display"}, {"FPS_LIMIT", "display"}, {"FPS60", "display"},
-    {"CUTSCENE_30", "display"},
-    {"BRIGHTNESS", "display"}, {"PICTURE_FIT", "display"},
-    {"HDR", "display"}, {"HDR_PEAK_NITS", "display"}, {"HDR_GAME_NITS", "display"}, {"HDR_UI_NITS", "display"},
-    {"HDR_HUE", "display"},
-    {"DEVICE_PROFILE", "display"},
-    {"OPERATION_MODE", "graphics"}, {"RENDER_SCALE", "graphics"}, {"UPSCALER", "graphics"}, {"SHARPNESS", "graphics"},
-    {"ANISO", "graphics"},
-    {"GRASS_DISTANCE", "graphics"}, {"CROWD_DISTANCE", "graphics"}, {"OBJECT_LOD_RANGE", "graphics"},
-    {"OBJECT_LOD_MODE", "graphics"}, {"AO", "graphics"}, {"BLOOM", "graphics"}, {"RAIN_DROPLETS", "graphics"},
-    {"BOKEH", "graphics"}, {"BOKEH_SKY", "graphics"}, {"BOKEH_CLOUDS", "graphics"},
-    {"CHEATS", "game"}, {"LANG", "game"}, {"MENU_LANG", "game"},
-    {"DAY_LENGTH", "game"}, {"DAWN_DUSK", "game"}, {"DARK_NIGHTS", "game"},
-    {"ONLINE_MODE", "game"}, {"SIM_ACTIVITY", "game"}, {"SIM_WORLD", "game"},
-    {"BDAT_MERGE_AUTO", "files"},
-    {"VOLUME", "audio"}, {"VOICE_LANG", "audio"}, {"PAUSE_IN_BACKGROUND", "audio"},
-    {"MOTION", "input"}, {"RUMBLE_STRENGTH", "input"}, {"RUMBLE_CURVE", "input"}, {"RUMBLE_TRIGGERS", "input"},
-    {"GLYPH_STYLE", "input"}, {"GLYPH_APPEARANCE", "input"}, {"PAD_LAYOUT", "input"}, {"MOUSE_SENS", "input"}, {"INPUT_RECORD", "input"},
-    {"STICK_DEADZONE_L", "input"}, {"STICK_DEADZONE_R", "input"}, {"STICK_DEADZONE_SHAPE", "input"}, {"STICK_CENTER_L", "input"}, {"STICK_CENTER_R", "input"},
-    {"BIND_A", "input"}, {"BIND_B", "input"}, {"BIND_X", "input"}, {"BIND_Y", "input"}, {"BIND_LCLICK", "input"},
-    {"BIND_RCLICK", "input"}, {"BIND_L", "input"}, {"BIND_R", "input"}, {"BIND_ZL", "input"}, {"BIND_ZR", "input"},
-    {"BIND_PLUS", "input"}, {"BIND_MINUS", "input"}, {"BIND_LEFT", "input"}, {"BIND_UP", "input"},
-    {"BIND_RIGHT", "input"}, {"BIND_DOWN", "input"}, {"BIND_LSTICK_LEFT", "input"}, {"BIND_LSTICK_UP", "input"},
-    {"BIND_LSTICK_RIGHT", "input"}, {"BIND_LSTICK_DOWN", "input"}, {"BIND_RSTICK_LEFT", "input"},
-    {"BIND_RSTICK_UP", "input"}, {"BIND_RSTICK_RIGHT", "input"}, {"BIND_RSTICK_DOWN", "input"},
-    {"ASYNC_PREEMPT", "performance"}, {"REPLAY_ASYNC", "performance"}, {"MIRROR_COW", "performance"}, {"FREE_CORES", "performance"},
-    {"TIMER_1MS", "performance"}, {"FAST_CORES", "performance"}, {"PIPE_WAIT", "performance"}, {"PIPE_SKIP", "performance"},
-    {"LIB_PREBUILD", "performance"}, {"LIB_PREBUILD_THREADS", "performance"}, {"PIPE_PREBUILD", "performance"},
-    {"PREWARM_XLATE", "performance"}, {"GPL", "performance"}, {"ASTC", "performance"}, {"MEMORY", "performance"},
-    {"TEX_ALIAS", "performance"}, {"ZSTD_NATIVE", "performance"}, {"ZSTD_CHECK", "performance"},
-    {"LOD_GUARD", "performance"}, {"FIX_C0", "performance"}, {"FIX_ZERO", "performance"},
-    {"BIND_SKIP", "performance"}, {"SHADER_MEMO", "performance"}, {"PIPE_MEMO", "performance"}, {"DYN_DELTA", "performance"}, {"TEX_MEMO", "performance"}, {"DESC_TEMPLATE", "performance"},
-    {"PUSH_SKIP", "performance"}, {"SPLIT_DRAWS", "performance"}, {"SPLIT_US", "performance"}, {"VK_VALIDATION", "performance"},
-    {"VK_DYN_VERTEX", "performance"}, {"VK_DYN_A2C", "performance"}, {"VK_SUBGROUP_PIN", "performance"},
-    {"TRACE", "diagnostics"}, {"FLIGHT", "diagnostics"}, {"FLIGHT_SPIKE_MS", "diagnostics"},
-};
-
-// The settings the menu shows: the value in effect when the key is unset, and what the key accepts. The only place a
-// default lives: consumers read cfg_value / cfg_int / cfg_double / cfg_bool. A row with an empty default has no fixed
-// value (it depends on the machine); its consumer reads cfg_get and keeps an "unset" branch.
+//
+// The default is the only place one lives: consumers read cfg_value / cfg_int / cfg_double / cfg_bool. A row with an
+// empty default has no fixed value (it depends on the machine); its consumer reads cfg_get and keeps an "unset" branch.
 #define LIVE 1
 #define RESTART 0
-static const CfgMeta metas[] = {
-    // display and graphics
-    {"FULLSCREEN", "0", "0|borderless|1", LIVE}, {"WINDOW_SIZE", "1920x1080", NULL, LIVE},
-    {"VK_PRESENT", "mailbox", "mailbox|fifo|immediate", LIVE}, {"GPU_INDEX", "", NULL, RESTART},
-    {"PERF_OVERLAY", "off", "off|fps|full", LIVE},
-    {"OUTPUT_RES", "1920x1080", NULL, RESTART}, {"RENDER_SCALE", "game", "game|50|67|75|100", RESTART},
-    {"ANISO", "0", "0|2|4|8|16", LIVE},
-    {"UPSCALER", "fsr", "fsr|bilinear|dlss", LIVE}, {"SHARPNESS", "80", "0..100", LIVE},
-    {"BRIGHTNESS", "100", "40..120", LIVE},
-    {"PICTURE_FIT", "keep", "keep|stretch", LIVE},
-    {"GRASS_DISTANCE", "1", "1|1.5|2|3", LIVE},
-    {"OBJECT_LOD_RANGE", "0", "0|10|20|30|50|75|100|150|200|300|500|750|1000", LIVE},
-    {"OBJECT_LOD_MODE", "auto", "auto|fixed", LIVE},
-    {"CROWD_DISTANCE", "1", "1|1.5|2|3|4", LIVE}, {"RAIN_DROPLETS", "1", "0|1", LIVE},
-    {"AO", "original", "original|light|medium|strong", LIVE},   // vk_ao.c: ambient occlusion
-    {"BLOOM", "original", "off|soft|original|strong|intense", LIVE},   // vk_exec_draw.c bloom_scale; by amount
-    {"BOKEH", "off", "off|horizon|vista|portrait", LIVE},   // vk_bokeh.c: far depth of field
-    {"BOKEH_SKY", "0", "0|1", LIVE},                    // vk_bokeh.c: 1 = the sky blurs too (default: it stays sharp)
-    {"BOKEH_CLOUDS", "0", "0|1", LIVE},                 // vk_bokeh.c: 1 = the clouds blur too (default: they stay sharp)
-    // HDR output (vk_hdr.c): on at start (the tonemap shader is swapped as shaders load); the nits apply at once
-    {"HDR", "0", "0|1", RESTART}, {"HDR_PEAK_NITS", "1000", "400..10000", LIVE}, {"HDR_GAME_NITS", "203", "80..500", LIVE},
-    {"HDR_UI_NITS", "203", "80..500", LIVE}, {"HDR_HUE", "50", "0..100", LIVE},
-    {"DEVICE_PROFILE", "auto", "auto|desktop|deck", RESTART},
-    // frame rate, languages, console mode, the clock
-    {"FPS_LIMIT", "60", "30|40|45|60|90|120|144|display", LIVE}, {"FPS60", "1", "0|1", LIVE},
-    {"CUTSCENE_30", "1", "1|mixed|0", RESTART},
-    {"REALTIME", "1", "0|1", RESTART}, {"CLOTH_REALTIME", "1", "0|1", RESTART},
-    {"HIGHFPS_FIX", "1", "0|1", RESTART},
-    {"LANG", "", "ja|en-US|fr|de|it|es|zh-CN|ko|nl|pt|ru|zh-TW|en-GB|fr-CA|es-419|zh-Hans|zh-Hant|pt-BR", RESTART},
-    {"VOICE_LANG", "", "ja|en", LIVE},
-    {"OPERATION_MODE", "docked", "docked|handheld", RESTART},
-    {"DAY_LENGTH", "24", "0..1440", LIVE},   // real minutes a game day lasts (day_length.c)
-    {"DAWN_DUSK", "original", "original|smoothed|extended", LIVE},   // dawn_dusk.c
-    {"DARK_NIGHTS", "original", "original|darker|darkest", LIVE},    // dawn_dusk.c: Night darkness
-    {"ONLINE_MODE", "simulated", "off|simulated|coop|hybrid", RESTART},   // sim_online.c online_mode: the Online row
-    {"SIM_ONLINE", "1", "0|1", RESTART},   // sim_online.c: the patch set; an older ini's Simulated online switch (with its text: sim_text.c)
-    {"SIM_ACTIVITY", "steady", "quiet|steady|lively", LIVE},   // sim_roster.c: how many squad mates are online
-    {"SIM_WORLD", "living", "classic|living", RESTART},   // sim_online.c sim_living: Online world
-    // sound, controls, the menu's language
-    {"VOLUME", "100", "0..100", LIVE}, {"PAUSE_IN_BACKGROUND", "0", "0|1", RESTART},
-    {"MOTION", "1", "0|1", LIVE}, {"RUMBLE_STRENGTH", "130", "0..300", LIVE}, {"RUMBLE_CURVE", "0.6", "0.2..1.5", LIVE},
-    {"RUMBLE_TRIGGERS", "0", "0|1", LIVE}, {"PAD_LAYOUT", "auto", "auto|nintendo|xbox", LIVE},
-    {"GLYPH_APPEARANCE", "colored", "standard|colored", LIVE},
-    {"GLYPH_STYLE", "auto", "original|auto|playstation|xbox|steam|keyboard", LIVE},
-    {"MOUSE_SENS", "1", "0..10", LIVE},
-    // gamepad sticks (input.c tune_refresh): deadzone in percent (7.63: 2500 of 32767, the runtime's original), its
-    // shape (axis: per axis, the original; round), resting offset "x,y" in raw units (unset: none)
-    {"STICK_DEADZONE_L", "7.63", "0..40", LIVE}, {"STICK_DEADZONE_R", "7.63", "0..40", LIVE},
-    {"STICK_DEADZONE_SHAPE", "axis", "axis|round", LIVE},
-    {"STICK_CENTER_L", "", NULL, LIVE}, {"STICK_CENTER_R", "", NULL, LIVE},
-    {"CHEATS", "0", "0|1", LIVE},
-    {"BDAT_MERGE_AUTO", "0", "0|1", LIVE},   // the Mods tab's "merge automatically" (romfs_mods.c)
-    {"MENU_LANG", "", "en|ru", LIVE},
-    // Advanced: scheduling
-    {"ASYNC_PREEMPT", "1", "0|1|2", RESTART}, {"REPLAY_ASYNC", "0", "0|1", RESTART},
-    {"MIRROR_COW", "0", "0|1", RESTART},   // with REPLAY_ASYNC only (vk_memory.c copy-on-write snapshot)
-    {"FREE_CORES", "0", "0|1", RESTART}, {"TIMER_1MS", "1", "0|1", RESTART}, {"FAST_CORES", "1", "0|1", RESTART},
-    // shaders and pipelines
-    {"PIPE_WAIT", "default", "default|draw", RESTART}, {"PIPE_SKIP", "fullscreen", "strict|any|fullscreen", RESTART},
-    {"LIB_PREBUILD", "1", "0|1", RESTART}, {"LIB_PREBUILD_THREADS", "", "1..64", RESTART},
-    {"PIPE_PREBUILD", "1", "0|1", RESTART}, {"PREWARM_XLATE", "", "1..64", RESTART}, {"GPL", "", "0|1", RESTART},
-    // textures and memory
-    {"ASTC", "auto", "auto|gpu|native|cpu", RESTART}, {"MEMORY", "auto", "auto|import|mirror|verify", RESTART},
-    {"TEX_ALIAS", "1", "0|1", RESTART}, {"ZSTD_NATIVE", "1", "0|1", RESTART}, {"ZSTD_CHECK", "0", "0|1", RESTART},
-    // render fixes
-    {"LOD_GUARD", "1", "0|1", RESTART}, {"SUBMIT_WAIT", "0", "0|1", RESTART}, {"SWAPCHAIN_IMAGES", "0", "0..8", RESTART}, {"FIX_C0", "1", "0|1", RESTART}, {"FIX_ZERO", "1", "0|1", RESTART},
-    {"BIND_SKIP", "1", "0|1", RESTART}, {"SHADER_MEMO", "1", "0|1", RESTART}, {"PIPE_MEMO", "1", "0|1", RESTART}, {"DYN_DELTA", "1", "0|1", RESTART}, {"TEX_MEMO", "1", "0|1", RESTART},
-    {"DESC_TEMPLATE", "1", "0|1", RESTART},
-    {"PUSH_SKIP", "1", "0|1", RESTART}, {"SPLIT_DRAWS", "64", "0..1000", RESTART},
-    {"SPLIT_US", "1000", "0..20000", RESTART},
-    // Vulkan
-    {"VK_VALIDATION", "0", "0|1", RESTART}, {"VK_DYN_VERTEX", "", "0|1", RESTART},
-    {"VK_DYN_A2C", "", "0|1", RESTART},
-    {"VK_SUBGROUP_PIN", "1", "0|1", RESTART},
-    // diagnostics
-    {"TRACE", "", NULL, RESTART}, {"FLIGHT", "0", "0|1", RESTART}, {"FLIGHT_SPIKE_MS", "100", "0..60000", RESTART},
-    {"INPUT_RECORD", "", NULL, RESTART},
+
+#define CFG_KEY(k) k,
+#define CFG_INI(k, s) k,
+#define CFG_ROW(k, s, d, v, l) k,
+static const char *const known[] = {
+#include "cfg_rows_list.h"
 };
+#undef CFG_KEY
+#undef CFG_INI
+#undef CFG_ROW
+
+#define CFG_KEY(k)
+#define CFG_INI(k, s) {k, s},
+#define CFG_ROW(k, s, d, v, l) {k, s},
+static const struct { const char *key, *section; } sections[] = {
+#include "cfg_rows_list.h"
+};
+#undef CFG_KEY
+#undef CFG_INI
+#undef CFG_ROW
+
+#define CFG_KEY(k)
+#define CFG_INI(k, s)
+#define CFG_ROW(k, s, d, v, l) {k, d, v, l},
+static const CfgMeta metas[] = {
+#include "cfg_rows_list.h"
+};
+#undef CFG_KEY
+#undef CFG_INI
+#undef CFG_ROW
 
 static int is_known(const char *key) {
     for (size_t i = 0; i < sizeof known / sizeof *known; i++)
@@ -342,7 +227,9 @@ int cfg_load(const char *path) {
 // The Steam Deck (LCD Jupiter, OLED Galileo; 1280x800, 16:10, 4 Zen 2 cores, RDNA 2 with 8 CUs sharing 16 GB): the game
 // at 1280x720 with its own 5/6 scene, letterboxed in the 16:10 screen (XCX_PICTURE_FIT) until the game draws 16:10
 // itself; fullscreen and vsync, as gamescope composes Game Mode; 40 fps, which divides 40 Hz (and 120 Hz on the OLED).
-// Starting points to replace with measured ones (docs/tester-guide.md, Steam Deck).
+// Measured on an OLED (docs/steam-deck.md): with these values alone the game thread's CPU work holds the Deck to
+// about 37 fps in the open and 33 in New Los Angeles, under the 40 limit; with REPLAY_ASYNC on it holds 40 in both,
+// which the doc recommends.
 static const struct { const char *key, *value; } DECK[] = {
     {"FULLSCREEN", "1"}, {"WINDOW_SIZE", "1280x800"}, {"OUTPUT_RES", "1280x720"}, {"RENDER_SCALE", "game"},
     {"VK_PRESENT", "fifo"}, {"FPS_LIMIT", "40"},
@@ -740,6 +627,15 @@ static char ini_path[1024];
 
 static int find_ini(void) {
     if (ini_path[0]) return 1;
+    // Test hook (test_hooks.h): XCX_INI=<file> reads and writes that file instead, so an unattended test that changes
+    // settings leaves the player's xcx.ini alone. From the environment, as every test key is.
+#ifndef XCX_NO_TEST_HOOKS
+    const char *over = getenv("XCX_INI");
+    if (over && *over && strcmp(over, "0")) {   // set as every test key is (test_hooks.c test_key_set)
+        snprintf(ini_path, sizeof ini_path, "%s", over);
+        return 1;
+    }
+#endif
     char path[1024];
     if (!plat_exe_path(path, sizeof path)) return 0;
     char *cut = plat_last_sep(path);
@@ -750,7 +646,18 @@ static int find_ini(void) {
     return 1;
 }
 
+static int saves_held;
+
+void cfg_hold_saves(void) { __atomic_store_n(&saves_held, 1, __ATOMIC_RELEASE); }
+int cfg_saves_held(void) { return __atomic_load_n(&saves_held, __ATOMIC_ACQUIRE); }
+
 int cfg_save(void) {
+    if (cfg_saves_held()) {
+        static int logged;
+        if (!__atomic_exchange_n(&logged, 1, __ATOMIC_RELAXED))
+            rt_log("cfg: test hooks on without XCX_INI: settings changes hold for this run, xcx.ini is not written");
+        return 1;
+    }
     if (find_ini()) return cfg_save_to(ini_path);
     __atomic_store_n(&save_ok, 0, __ATOMIC_RELEASE);
     return 0;

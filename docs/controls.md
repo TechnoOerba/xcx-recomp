@@ -37,7 +37,7 @@ Esc is unbound in the game; it opens the settings menu and releases the mouse cu
 | F1 or Esc | Minus and Plus together | open or close the settings menu; the game gets no input while it is open |
 | F2 or F10 | L3 + R3 (both stick clicks) | performance overlay: off, frame rate, full panel |
 | F11 | | between the window and the last full mode (Borderless at first), saved to `xcx.ini` |
-| | L + R + ZL + ZR held for a second | Quit Game prompt: No has the cursor first, B or Esc also answer No; Yes closes the game as the window's close button does, without saving |
+| | L + R + ZL + ZR held for a second | Quit Game prompt: No has the cursor first, B or Esc also answer No; Yes closes the game as the window's close button does, without saving. Not while a switched-on cheat uses the four buttons (Custom Augments) |
 
 The display mode is the *Display mode* row of the Display tab (`fullscreen` in `xcx.ini`): Window (`0`), Borderless (`borderless`, a frameless window over the monitor that the desktop keeps composing, so the taskbar, Alt+Tab and notifications come up over it) or Fullscreen (`1`, the same window, and the Vulkan driver may take the monitor for the game at the desktop's resolution). The modes never change the display's resolution. On Windows the difference between the two full modes is the swapchain's `VK_EXT_full_screen_exclusive` request (disallowed or allowed); with SDL, Fullscreen is SDL's exclusive mode at the desktop's display mode.
 
@@ -95,7 +95,14 @@ The Controls tab has a row for each deadzone, *Deadzone shape* (both sticks), *C
 <frame> LSTICK|RSTICK <x> <y> [hold_frames]   # -32767..32767, up is +y
 @<ms> <button> [hold_ms]                  # timed on the world clock
 @<ms> LSTICK|RSTICK <x> <y> [hold_ms]
+<frame> <button> [hold_frames] every <ticks> [until world]   # the press again every <ticks>
 ```
+
+A button line may end in `every <ticks>`: the press repeats every `<ticks>` from `<frame>` on, for the whole run, or
+with `until world` until the game starts loading a save (`tools/input/load_save_fast.txt` gets into the first save
+that way). `every` takes untimed lines only, and a period no longer than the hold is a single press. With the test
+hooks' virtual gamepad (`XCX_FAKE_PAD`, [testing.md](testing.md)) the stick lines move its raw sticks instead of being
+ORed in after the shaping, so they pass through the deadzone and calibration like a controller's.
 
 `<frame>` counts 60 Hz ticks of game time since the first frame (presented frames at 60 fps), so the title menus get the presses at the same game time at any frame limit. `@<ms>` counts milliseconds of the world clock: game time stepped since the end of the first save load (the player leaves the title screen's origin), so a timed event lands at the same game time at any frame rate and load length. A later load, such as fast travel, still shifts what follows. In a script with timed lines the untimed ones stop when the world clock starts, as the load ends at another tick in each run. Each event logs once (`input: script frame N tick T: A`). `tools/input/load_save.txt` loads the first save from the title screen.
 

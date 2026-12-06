@@ -113,6 +113,9 @@ against the instruction it expects when the code is generated:
   (main+0x561f78): for a mod row the mark comes from the mod state and the claim leaves the game's 320-bit block as
   it was.
 
+An instruction patch (a code cheat's, for example) at the mark test or the claim would drop the hook there, so the
+generator refuses it. It refuses one at the claim's store (main+0x561f7c) too, as the claim's hook works for that store.
+
 The runtime side is `runtime/mod_state.c`. `runtime/fs_host.c` tells it which slot files the game wrote and which one
 it read to the end (a load), and calls it right before each Commit. `runtime/romfs_mods.c` lists the enabled mods and
 tells from the files the game loads whether it is at the title screen or in the world (the game data stays in place
@@ -131,6 +134,9 @@ frame.
 
 ## Limits
 
+- Setting a mod flag sends no change notification. The game's flag set notifies only for a few ranges of low ids
+  (the highest is 4097), so it would notify nothing for a mod flag's id either; a mod's script that needs a flag reads
+  it with the flag test.
 - Only the 2.0.0 update's build gets the hooks (as with the game-file mod loader); on other builds mod flags reach the
   game's storage.
 - Changing a mod's tables needs a restart, as for any data the game reads at start-up; `mod.json` is read again when

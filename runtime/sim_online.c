@@ -1029,7 +1029,7 @@ void sim_online_poll(void) {
     if (!rt_patch_enabled(sim_set)) return;
     int loaded = rt_world_loaded();
     if ((joined || connected_seen) && !loaded) leave("back at the title");
-    if (!joined && loaded && join_on_load) join_on_load = 0, join("XCX_SIM_JOINED");
+    if (!joined && loaded && join_on_load) join_on_load = 0, join("test knob XCX_SIM_JOINED");
     if (joined && leave_after_s > 0 && now_s() >= joined_at + (uint64_t)leave_after_s)
-        leave_after_s = 0, leave("XCX_SIM_LEAVE_AFTER");
+        leave_after_s = 0, leave("test knob XCX_SIM_LEAVE_AFTER");
 }

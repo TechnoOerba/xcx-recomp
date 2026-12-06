@@ -17,6 +17,7 @@
 #include "nvn_api.h"
 #include "nvn_hmap.h"
 #include "nvn_tex.h"
+#include "test_hooks.h"
 #include "platform/platform.h"
 
 // ---------- Descriptor pools
@@ -618,6 +619,7 @@ NVN_API(nvnWindowInitialize) {
         return;
     }
     memcpy(o->tex, s->tex, sizeof o->tex);
+    if (TEST_HOOKS_ON()) test_hooks_window_reset();   // XCX_HIDE_UI: a new window, new presented images
     const tex_t *t0 = (const tex_t *)o->tex[0];
     NVN_LOG("WindowInitialize %d textures, interval %d, first %ux%u format %#x", o->ntex, o->interval,
             t0 ? t0->d.width : 0, t0 ? t0->d.height : 0, t0 ? t0->d.format : 0);
@@ -752,6 +754,7 @@ NVN_API(nvnQueuePresentTexture) {
     o->presents++;
     nvn_ui_frame();
     const tex_t *t = (const tex_t *)o->tex[idx];
+    if (TEST_HOOKS_ON()) test_hooks_note_present(t->mem);   // XCX_HIDE_UI knows the presented images
     uint64_t period = present_period(o), now = kern_now_ns();
     uint64_t slot = now + pace(&o->pace, now, period);
     gfx_backend()->present(t, o->crop, slot);

@@ -37,10 +37,16 @@ void rt_mod_menu_install(uint64_t controller);
 void rt_mod_menu_invalidate(void);
 uint64_t rt_mod_menu_label(uint64_t view,uint64_t level,uint64_t visible,uint64_t message);
 uint64_t rt_mod_menu_message(uint64_t view,uint64_t level,uint64_t span,uint64_t offset,uint64_t original);
+void rt_battle_music_pick(Cpu *c);             // battle_music.c: before the game picks the music layer to play
+void rt_battle_music_lock(Cpu *c, int start);  // battle_music.c: before a battle lock starts or ends
 void rt_load_menu_update(uint64_t menu);   // load_menu.c: the main menu's Data row (Save and Load)
 int rt_load_menu_handler(Cpu *c);
 int rt_load_menu_label(Cpu *c);
-void rt_dev_warp_frame(Cpu *c);         // dev_warp.c: runs a warp XCX_DEV_WARP asked for, on the game thread
+void rt_dev_warp_frame(Cpu *c);         // dev_warp.c: makes XCX_DEV_WARP's and requested warps, on the game thread
+int rt_render_job(Cpu *c);                 // render_lists.c: the render job and its command lists against the slot flip
+void rt_render_list_open(Cpu *c);
+void rt_render_list_close(Cpu *c);
+int rt_render_list_flip(Cpu *c);
 void rt_dispatch(Cpu *c);                 // call function at c->pc
 void rt_spin_gate(Cpu *c, uint64_t head);  // a pass of a spin wait loop (kernel.c, recomp/patches.py `spin`)
 void rt_svc(Cpu *c, uint32_t imm, uint64_t pc);

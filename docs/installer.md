@@ -49,7 +49,9 @@ the paths live outside it:
   which writes nothing outside the install folder by default, the unpacked tarball keeps it in its own folder
   (`XCX-Setup/setup.json`), the AppImage keeps none (its folder is a read-only mount), and a repository checkout uses
   `$XDG_CONFIG_HOME/xcx-recomp/setup.json` (default `~/.config`). `XCX_SETUP_RECENT=<file>` names the file instead, on
-  any system: set it to make the AppImage remember.
+  any system: set it to make the AppImage remember. Under RecompLauncher (`RECOMPLAUNCHER=1` with
+  `RECOMPLAUNCHER_DATA` set) it is `setup.json` in the launcher's data folder for the game, on every system, so the
+  launcher keeps it with the game.
 - The install folder's `xcx-install.json` records `"paths"`, the files the last run named (`--game` as given, not what
   it resolved to; a run given only `--dest` keeps them). The CLI writes them, so a run from RecompLauncher or a script
   counts too, and picking another install folder in the window fills the empty fields from that folder.
@@ -145,7 +147,8 @@ Saves are never touched. The game uses a game-file mod's copy the next time it l
 start-up (the bdat tables) needs a restart.
 
 Game-file mods keep their own flags and survey reward marks in a file next to each save slot, never in the game's
-save: [mod-state.md](mod-state.md).
+save: [mod-state.md](mod-state.md). A game-file mod can also add map regions of its own, with hexagons, a survey rate,
+rewards and rows in the survey panels: [regions.md](regions.md).
 
 The game's F1 menu has the same manager on its **Mods** tab (`runtime/mod_library.c`: WinHTTP downloads on Windows,
 curl on Linux, `runtime/mod_zip.c` unpacks), with the same checks and folder layout. Both write
@@ -159,16 +162,48 @@ Setup's look (`installer/theme.py`) takes the colours of the F1 menu (`runtime/u
 
 1. **Check** before writing anything: the files open with the keys, the update is 1.2.1 or 1.4.3 (by hash, as
    `tools/extract.py`), the keys are new enough for the update, enough space is free on the target disk (about 36 GiB at the peak of a
-   first install, 20 GiB after it), the CPU has
-   AVX2 (`-march=x86-64-v3`), a Vulkan 1.3 GPU exists. Each failure is one clear message.
+   first install, 20 GiB after it), the CPU has at least x86-64-v2 (SSE4.2, POPCNT), a Vulkan 1.3 GPU exists. Each
+   failure is one clear message. Without AVX2 (x86-64-v3) there is a warning instead: the game is then built for
+   x86-64-v2 and runs slower. When any step below is going to change the install folder and that folder's game runs,
+   the run stops first with "close the game" (`steps.py`, `Check.game_closed`), on Linux too, where nothing locks a
+   running exe; a run with nothing to change goes on.
 2. **Extract** ExeFS and RomFS into the install folder and verify the hashes.
 3. **Lift** the ExeFS to C (`recomp/gen.py`, `recomp/patches-v121.txt` or `patches-v143.txt`) into a temp folder next
    to the installer.
 4. **Compile** the generated C, `modules.c`, `romfs.c`, `patches.c` and `ov_zstd.c` (they bake the per-install layout, RomFS
    hashes and the game version's patch page) and link
    them with the prebuilt runtime library into `xcx.exe` (`build_game.py --runtime-lib`; about 3 min on 24 cores).
-5. **Prepare** the RomFS patches and the shaders (`tools/make_romfs_patches.py`, `tools/prepare_shaders.py`,
-   `xcx.exe --prepare-shaders`) in the install folder.
+5. **Prepare** the shaders in the install folder. The translator goes next to `xcx.exe`; then one of the window's
+   three choices (`--prepare-shaders now|background|off`):
+   - **now** (the default, in the window and on the command line, launchers included): `tools/prepare_shaders.py`
+     writes the seed (every shader of the game's data archive and of the add-on content, about 15 s) and
+     `xcx.exe --prepare-shaders` translates it and builds it into the GPU driver's cache (about a minute on a recent
+     desktop, a few minutes on an older laptop; the window shows the time left). A rerun with the list already there
+     only refills the driver's cache (`xcx.exe --warm-shaders`, seconds);
+   - **background**: only the seed; the game prepares it at its next start while it runs and shows its progress in a corner (`shader_prepare` in `xcx.ini`, default 1; the threads it
+     uses are `shader_prepare_threads`, 1 to 16, default an eighth of the CPU threads, 1 to 4; both apply at the next
+     start);
+   - **off**: no seed (an earlier one is removed); the game translates each shader when it first meets it.
+
+   A new seed or another translator deletes `shader-prepared.bin` and `shader-prepared.id`, and the game also
+   prepares again when the id names another translator or graphics card; a failure only warns. A translator rebuilt
+   from the same sources (every release) is the same translator: the setup compares the identity in `xcx_xlate.id`,
+   not the exe's bytes, so an update keeps the cache. Variants that fail to translate are left out of the list and
+   translated in play when met. In the game, Advanced
+   → Shaders and pipelines has **Prepare shaders now** (the background pass at once) and **Clear shader cache**
+   (deletes the caches at the next start, or at the setup's next run with "now", which then prepares into them; the
+   seed stays, and from a folder `XCX_SHADER_CACHE` names only the cache's own files go). The window keeps the choice
+   a folder was set up with when that folder is chosen again. A prepared list whose translations are no longer in the
+   shader cache's `in/` folder is removed so the shaders are prepared again: by the setup when half or more are gone,
+   and by the game at its start when half or more of up to 64 records sampled across the list are gone. The box
+   "Rebuild" beside the choice (`--prepare-again`; greyed out until the install folder has shaders, and with off)
+   deletes the shader cache and the list on purpose first: the whole default `shader-cache` folder, or only the
+   cache's own files from a folder `xcx.ini` names (never the install folder or one above it). The seed and the
+   prepared list live beside `xcx.exe`; the setup finds the cache folder as the game does, from `shader_cache` in
+   `xcx.ini` or `XCX_SHADER_CACHE` in the environment (which wins, as in the game), or `shader-cache` beside
+   `xcx.exe`. A relative folder is taken from the folder of `xcx.exe`, in the game too, so a game started from another
+   folder uses the same cache. Rebuild while the game runs
+   stops at Check with "close the game" (1.); a read-only folder says so instead.
 6. **DLSS** (the window's tick box, on by default, or `--dlss`; Windows with an NVIDIA RTX GPU): download
    `nvngx_dlss.dll` from NVIDIA's own DLSS SDK repository (github.com/NVIDIA/DLSS, a pinned tag, NVIDIA RTX SDK
    license) into the install folder and check its size and SHA-256 (`steps.py`, `Dlss`). The release does not ship
@@ -244,9 +279,10 @@ installer/            the installer: steps, CLI, window, en/ru text catalog
 python/               Python 3.14.9 embeddable + numpy, lz4, cryptography, cffi, pycparser (+ tkinter for the window)
 recomp/, tools/       the lifter and the build, extraction and shader scripts the steps run (copied from the repo)
 llvm/                 llvm-mingw, x86_64-only subset (Apache-2.0 with LLVM exception; mingw-w64 parts permissive)
-runtime/              libxcxrt.a and the headers the generated code and modules.c/romfs.c/patches.c include
+runtime/              libxcxrt.a, libxcxrt-v2.a (CPUs without AVX2) and the headers the generated code and
+                      modules.c/romfs.c/patches.c include
 bin/                  xcx_xlate.exe, hactool.exe, SDL3.dll, libopus-0.dll, ninja.exe, xcx-unpack.exe (RAR mods)
-data/                 shader_list.tsv (MacNativeGames, MIT)
+data/                 expected hashes; no shader list (XCX's seed is the census, tools/shader_census.py)
 THIRD_PARTY_NOTICES.md
 xcx.ini.example, VERSION  the default ini; the release string (the repository's VERSION plus the commit)
 ```
@@ -280,8 +316,8 @@ python/               python-build-standalone 3.14 (with tkinter) + the installe
                       tools/ and recomp/ on sys.path
 llvm/                 LLVM 23 (clang, lld, llvm-ar) and llvm/sysroot: the files of the Steam Runtime 3 "sniper" SDK the
                       game's compile and link read (about 130 files)
-runtime/              libxcxrt.a, headers, the install-side sources, xcx.png; deps/ with the Vulkan headers, VMA and a
-                      static zstd
+runtime/              libxcxrt.a, libxcxrt-v2.a, headers, the install-side sources, xcx.png; deps/ with
+                      the Vulkan headers, VMA and a static zstd
 bin/                  xcx_xlate, hactool, ninja, libSDL3.so.0, xcx-unpack (RAR mods)
 ```
 
@@ -303,6 +339,11 @@ bin/                  xcx_xlate, hactool, ninja, libSDL3.so.0, xcx-unpack (RAR m
 - The window follows `LANG` for English or Russian, cancels through SIGTERM to the CLI's process group (the CLI handles
   it as Ctrl+Break on Windows) and opens the finished folder with `xdg-open`.
 - Requirements beyond Windows': Linux 6.7 or later (the write watch, `docs/building.md`) and glibc 2.34.
+- On Linux, a Steam Deck included, play this build, not the Windows release through Proton. On a Steam Deck OLED
+  (2026-11-27, commit 2fafc91, the Deck's device profile, no mods) the Windows build never reached the game world:
+  4 of 4 boots with Proton 10.0 ended in a Vulkan device fault, and 4 of 4 with Proton 11.0 in a crash in the game
+  code, all within 40 s. The Linux build of the same commit reached the world in 47 of 47 boots.
+- On a Steam Deck, [steam-deck.md](steam-deck.md) has the recommended settings and what they were measured with.
 
 ## Making a release
 
@@ -321,13 +362,16 @@ For a test build, push a tag `test-<name>` on the commit to try (`git tag test-i
 test-issue123`), or start the Release workflow on a branch from the Actions tab (`gh workflow run release.yml --ref
 <branch>`). Either only builds and checks: no draft release is made. The packages are the run's artifacts, named
 `XCX-Setup-test-<name>-windows.zip`, `XCX-Setup-test-<name>-linux.AppImage` and `-linux.tar.gz` for a tag (the `VERSION` for a run
-started by hand); link the run in the issue for the reporter.
+started by hand); link the run in the issue for the reporter. `python tools/gather_changelog.py --since <previous
+test tag>` prints what the build adds since that tag, for its "New since" notes; it changes no files.
 
 For a release:
 
-1. On the release branch, bump `VERSION` and push.
+1. On the release branch, bump `VERSION`, run `python tools/gather_changelog.py --release <VERSION>`, commit and push.
+   The script prints the release notes from the `changelog/<PR>.md` files (grouped by area, in the release notes'
+   order), adds them to the top of `CHANGELOG.md` and deletes the gathered files ([changelog/README.md](../changelog/README.md)).
 2. Tag that commit `v<VERSION>` and push the tag. A tag that differs from `VERSION` stops the run. A passing run
-   creates a draft release with the three packages and generated notes.
+   creates a draft release with the three packages and generated notes; put the printed notes above them and edit.
 3. Prove the packages locally. `--prove` reads `generated/upd`, `build/extracted/upd` and `build/upd/shaders`, which are
    game-derived, so it never runs on a runner. Its shader probes need a census: make one once, from the shaders a local
    2.0.0 build met in play (`build/upd/shader-programs.bin`). Download both packages from the draft, then:

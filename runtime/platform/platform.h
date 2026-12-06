@@ -18,9 +18,14 @@ typedef void (*PlatThreadFn)(void *arg);
 
 // Starts fn(arg) on a new thread named name (shown in debuggers and profilers; may be NULL). NULL on failure.
 PlatThread *plat_thread_new(PlatThreadFn fn, void *arg, const char *name);
-// The same with the stack size given: stack bytes reserved for the thread (0: PLAT_STACK_DEFAULT). The default is the
-// same on every OS, so a thread that fits on Windows fits elsewhere.
+// The same with the stack size given: stack bytes reserved for the thread (0: PLAT_STACK_DEFAULT; less than
+// PLAT_STACK_MIN: PLAT_STACK_MIN). The default is the same on every OS, so a thread that fits on Windows fits elsewhere.
+// The minimum is there because glibc takes the program's thread-locals out of every thread's stack, and ours are about
+// 117 KB on Linux (the largest: mod_library.c file_sha, 64 KB; vk_memory.c rhit, 36 KB). A 64 KB thread doesn't start at
+// all there and a 128 KB one keeps 7 KB or less. Keep the minimum well above the thread-locals' size (readelf -lW, TLS).
+// Windows doesn't put them on the stack. Reserving more costs no memory: pages are mapped when a thread touches them.
 #define PLAT_STACK_DEFAULT (16u << 20)
+#define PLAT_STACK_MIN (1u << 20)
 PlatThread *plat_thread_new_ex(PlatThreadFn fn, void *arg, const char *name, size_t stack);
 // Starts a thread nobody joins (plat_thread_new_ex + plat_thread_detach). 1 on success.
 int plat_thread_spawn(PlatThreadFn fn, void *arg, const char *name, size_t stack);
@@ -447,5 +452,7 @@ typedef struct PlatChild PlatChild;
 // Children start one at a time so none inherits another pipe ends.
 PlatChild *plat_child_start(const char *exe, const char *arg, uint32_t *err);
 void plat_child_stop(PlatChild *c);                       // kills the child and frees c
+void plat_child_lower(PlatChild *c);                      // Linux: nice 4 for good (background work); Windows: nothing
+int plat_child_lowers(void);                              // 1 when plat_child_lower changes anything (Linux), else 0
 int plat_child_write(PlatChild *c, const void *data, size_t n);   // 1 when all n bytes were written
 long plat_child_read(PlatChild *c, void *buf, size_t cap);        // bytes read (at least 1); 0 or negative: pipe broke

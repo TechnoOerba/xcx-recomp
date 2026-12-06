@@ -1,0 +1,232 @@
+# Checks of every pull request, with no game files: the release packages built and checked as release.yml builds
+# them (nothing is published: no tag, no release; the packages stay with the run for 3 days), the tests in tests/ that
+# need no game files (tools/ci_tests.py, which lists the ones left out and why) on Linux and Windows, and
+# tools/pr_checks.py on what the pull request changes. A ci/* tag or a run started by hand runs it without a pull
+# request, for example on a fork before opening one. Actions are pinned to a commit, with their version beside it.
+name: PR checks
+
+on:
+  pull_request:
+  push:
+    tags:
+      - "ci/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run of its previous one.
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # tools/pr_checks.py: patch sites and page slots, setting rows, and patterns earlier reviews caught in the added lines.
+  # A pull request's checkout is its merge commit, whose first parent is the base branch as it is now. Without a pull
+  # request the base is master: the parent repository's when this is a fork (a fork's own master may be behind).
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14.9"
+      - name: pr_checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python --version
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            base=HEAD^1
+          else
+            parent=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.parent.full_name // empty')
+            git fetch --no-tags "https://github.com/${parent:-$GITHUB_REPOSITORY}.git" master:refs/remotes/base/master
+            base=base/master
+          fi
+          python tools/pr_checks.py --base "$base"
+
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+          - runner: windows-2025
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14.9"
+      # The installer's packages (as the release bundles them) and the ones the CPU, spin-wait and glyph tests use, at
+      # the versions tools/requirements.txt pins.
+      - run: python -m pip install -r tools/requirements-installer.txt capstone==5.0.9 unicorn==2.1.4 pillow==12.3.0
+      # A core update (pacman, bash, msys2-runtime) makes the first -Syu close MSYS2 before it installs anything, so
+      # update twice, then install.
+      - if: runner.os == 'Windows'
+        run: |
+          C:\msys64\usr\bin\bash.exe -lc "pacman -Syu --noconfirm"
+          C:\msys64\usr\bin\bash.exe -lc "pacman -Syu --noconfirm"
+          C:\msys64\usr\bin\bash.exe -lc "pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-clang"
+      # Linux: LLVM 23 from the Linux release's pinned download (tools/make_release_linux.py), with the sanitizer
+      # runtimes the Load menu test links. Unpacking those members reads the whole 2 GB .tar.xz (about 2.5 min), so
+      # the unpacked folder is cached on its own, keyed exactly on the files that pin the version and the member list
+      # (no restore-keys: a near match would be another LLVM). tar_extract() finds its .unpacked stamp and returns.
+      - if: runner.os == 'Linux'
+        id: llvm-tests
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: toolchain/release-work/llvm-tests
+          key: llvm-tests-${{ runner.os }}-${{ hashFiles('tools/make_release.py', 'tools/make_release_linux.py') }}
+      # On a miss, the archive itself. Restore only: the build job below saves that cache with all its downloads,
+      # and a save from here would leave it holding the LLVM archive alone.
+      - if: runner.os == 'Linux' && steps.llvm-tests.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: toolchain/release-dl
+          key: release-dl-${{ runner.os }}-${{ hashFiles('tools/make_release.py', 'tools/make_release_linux.py') }}
+          restore-keys: release-dl-${{ runner.os }}-
+      # xvfb and xauth, with the action's retries and DNS fallback for Ubuntu's package hosts.
+      - if: runner.os == 'Linux'
+        uses: ./.github/actions/software-vulkan
+      - if: runner.os == 'Linux'
+        shell: bash   # with pipefail: an unpack that fails stops here
+        run: |
+          python -c "import sys; sys.path.insert(0, 'tools'); import make_release_linux as m; top = f'LLVM-{m.LLVM_VERSION}-Linux-X64'; print(m.tar_extract('llvm-linux', m.WORK / 'llvm-tests', [f'{top}/{x}' for x in m.LLVM_MEMBERS + [f'lib/clang/{m.LLVM_MAJOR}/lib/x86_64-unknown-linux-gnu']], strip=1) / 'bin')" | tail -1 >> "$GITHUB_PATH"
+      - name: Tests without game files
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            # The runner's TEMP is a short (8.3) path, which a test comparing resolved paths reads as another folder.
+            export PATH="/c/msys64/ucrt64/bin:$PATH" TEMP="$RUNNER_TEMP" TMP="$RUNNER_TEMP"
+          fi
+          export CC=clang CXX=clang++
+          # A missing compiler would turn into skips; print what the tests get.
+          python --version
+          "$CC" --version
+          "$CXX" --version
+          if [ "$RUNNER_OS" = Windows ]; then
+            python tools/ci_tests.py
+          else
+            xvfb-run -a python tools/ci_tests.py
+          fi
+
+  # The steps of release.yml's windows and linux jobs; keep them in step with it.
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    env:
+      PACKAGE: XCX-Setup-pr-windows.zip
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14.9"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+      - run: python -m pip install uv==0.12.5
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: toolchain/release-dl
+          key: release-dl-${{ runner.os }}-${{ hashFiles('tools/make_release.py', 'tools/make_release_linux.py') }}
+          restore-keys: release-dl-${{ runner.os }}-
+      - uses: ./.github/actions/software-vulkan
+      # A core update (pacman, bash, msys2-runtime) makes the first -Syu close MSYS2 before it installs anything, so
+      # update twice, then install. A bare -Sy before -S is a partial upgrade.
+      - name: MSYS2 gcc and make for hactool
+        run: |
+          C:\msys64\usr\bin\bash.exe -lc "pacman -Syu --noconfirm"
+          C:\msys64\usr\bin\bash.exe -lc "pacman -Syu --noconfirm"
+          C:\msys64\usr\bin\bash.exe -lc "pacman -S --noconfirm --needed make mingw-w64-ucrt-x86_64-gcc"
+      - run: python tools/build_hactool.py
+      - run: python tools/build_xlate.py
+      - run: python tools/make_release.py --out build/release/XCX-Setup --zip build/release/${{ env.PACKAGE }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.PACKAGE }}
+          path: build/release/${{ env.PACKAGE }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      PACKAGE: XCX-Setup-pr-linux.AppImage
+      TARBALL: XCX-Setup-pr-linux.tar.gz
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14.9"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+      - run: python -m pip install pillow==12.3.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: toolchain/release-dl
+          key: release-dl-${{ runner.os }}-${{ hashFiles('tools/make_release.py', 'tools/make_release_linux.py') }}
+          restore-keys: release-dl-${{ runner.os }}-
+      # The LLVM members make_release_linux.py unpacks (about 2.5 min from the .tar.xz), cached on their own as in
+      # the tests job, keyed exactly on the files that pin them.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: toolchain/release-work/llvm-linux
+          key: llvm-linux-${{ runner.os }}-${{ hashFiles('tools/make_release.py', 'tools/make_release_linux.py') }}
+      - uses: ./.github/actions/software-vulkan
+      - run: sudo apt-get install -y make pkg-config
+      - run: >-
+          xvfb-run -a python tools/make_release_linux.py --out build/release/XCX-Setup-linux
+          --appimage build/release/${{ env.PACKAGE }} --tarball build/release/${{ env.TARBALL }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.PACKAGE }}
+          path: build/release/${{ env.PACKAGE }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.TARBALL }}
+          path: build/release/${{ env.TARBALL }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  # As release.yml's verify: a fresh runner with none of the build's toolchain unpacks each package and passes the
+  # check-only installer pass.
+  verify:
+    needs: [windows, linux]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            package: XCX-Setup-pr-windows.zip
+            wrapper: ""
+          - runner: ubuntu-24.04
+            package: XCX-Setup-pr-linux.AppImage
+            wrapper: xvfb-run -a
+          - runner: ubuntu-24.04
+            package: XCX-Setup-pr-linux.tar.gz
+            wrapper: xvfb-run -a
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14.9"
+      - uses: ./.github/actions/software-vulkan
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ matrix.package }}
+          path: dist
+      - run: ${{ matrix.wrapper }} python tools/check_release.py dist/${{ matrix.package }}

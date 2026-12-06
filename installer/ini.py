@@ -3,7 +3,7 @@
 A new file starts from xcx.ini.example, whose lines are all commented defaults. The language goes into `lang`
 (a Switch language code, runtime/ov_system.c): an active `lang = ...` line is rewritten in place, else the commented
 `# lang = ...` line of the example is activated (every version of the example has one), else the line is added to
-[game], created at the end if missing: the section runtime/cfg.c's sections table gives `lang`, so the Setup and the
+[game], created at the end if missing: the section `lang`'s row gives (runtime/cfg_rows/game.inc), so the Setup and the
 game's own save put it in the same place. Other lines, comments and line order stay as they are.
 """
 import os

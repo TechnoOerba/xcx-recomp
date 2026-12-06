@@ -2,7 +2,7 @@
 """Generate C for the ExeFS modules: function discovery, then parallel emission into chunked C files.
 
 Usage: gen.py --exefs build/extracted/v121/exefs --out generated/v121 [--modules main,subsdk0,sdk] [--jobs N]
-              [--limit N] [--chunk-fns N] [--chunk-bytes B] [--big-fn B] [--patches FILE]
+              [--limit N] [--chunk-fns N] [--chunk-bytes B] [--big-fn B] [--patches FILE] [--emit-cache]
 
 Output, under --out:
   layout.h, layout.json        module bases (recomp/layout.py)
@@ -10,6 +10,7 @@ Output, under --out:
   <mod>/<mod>_table.c          sorted <mod>_fn_addrs[] / <mod>_fn_ptrs[] / <mod>_fn_count for rt_dispatch
   <mod>/manifest.json          chunk list, function count, statistics and timings
   patches.h                    code patch sets for the runtime (recomp/patches.py; no sets without --patches)
+  <mod>/.emit-cache.json       with --emit-cache: a key and the statistics per chunk, to skip unchanged chunks
 
 Function discovery runs in this process, vectorised over the module's .text words. Function starts are the module
 seeds (.eh_frame_hdr, exported FUNC symbols, RELATIVE relocation targets), every BL target, and code addresses
@@ -33,9 +34,9 @@ import os
 # (#197). Spawned workers inherit the setting.
 os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')
 
-import mod_menu  # noqa: E402
 import argparse  # noqa: E402
 import ctypes  # noqa: E402
+import hashlib  # noqa: E402
 import json  # noqa: E402
 import multiprocessing as mp  # noqa: E402
 import re  # noqa: E402
@@ -51,12 +52,16 @@ sys.path.insert(0, str(ROOT / 'tools'))
 sys.path.insert(0, str(ROOT / 'recomp'))
 
 import flags  # noqa: E402
+import mod_menu  # noqa: E402
 import appendage  # noqa: E402
+import battle_music  # noqa: E402
 import dev_warp  # noqa: E402
+import render_lists  # noqa: E402
 import load_menu  # noqa: E402
 import romfs_mods  # noqa: E402
 import mod_state  # noqa: E402
 import sim_hooks  # noqa: E402
+import regions  # noqa: E402
 import jumptables  # noqa: E402
 import patches  # noqa: E402
 import regs  # noqa: E402
@@ -237,14 +242,19 @@ class Emitter:
     """C for the functions of one module. starts is the set of every function start of the module."""
 
     def __init__(self, mod, starts, patched=None, reg_locals=regs.LOCALS, callee_saved=True, spins=None, mod_menu_hook=False):
+        # Everything the emitted text depends on is also in the --emit-cache keys (generator_key, module_key,
+        # chunk_key): a new argument goes into opts in main(), or into chunk_key.
         self.mod_menu_hook = mod_menu_hook and mod.name == "main"
         self.mod = mod
+        self.battle_music = battle_music.verified(mod)
         self.appendage = appendage.verified(mod)
         self.load_menu = load_menu.verified(mod)
         self.dev_warp = dev_warp.verified(mod)
+        self.render_lists = render_lists.verified(mod)
         self.romfs_mods = romfs_mods.verified(mod)
         self.mod_state = mod_state.verified(mod)
         self.sim_hooks = sim_hooks.verified(mod)
+        self.regions = regions.verified(mod)
         self.starts = starts
         self.patched = patched or {}   # {address: (set index, [replacement words])} (recomp/patches.py)
         self.spins = spins or {}       # {spin wait back-edge: its head} (recomp/patches.py `spin`)
@@ -461,10 +471,18 @@ class Emitter:
             # An unresolved computed br re-enters the function through fb_<entry>, which switches on c->pc to any
             # instruction. A goto to a shared dispatch block inside the body instead turns every instruction into
             # a loop header, and clang's loop passes then take tens of seconds on one function.
+            if self.battle_music and battle_music.entry(mod, entry):
+                raise ValueError(f'Battle music: hook site {entry:#x} is in a function with an unresolved jump')
             if self.load_menu and load_menu.entry(mod, entry):
                 raise ValueError(f'Load menu: hook site {entry:#x} is in a function with an unresolved jump')
             if self.dev_warp and dev_warp.entry(mod, entry):
                 raise ValueError(f'Dev warp: hook site {entry:#x} is in a function with an unresolved jump')
+            if self.mod_state and mod_state.entry(mod, entry):
+                raise ValueError(f'Mod state: hook site {entry:#x} is in a function with an unresolved jump')
+            if self.render_lists and render_lists.entry(mod, entry):
+                raise ValueError(f'Render lists: hook site {entry:#x} is in a function with an unresolved jump')
+            if self.regions and regions.entry(mod, entry):
+                raise ValueError(f'Regions: hook site {entry:#x} is in a function with an unresolved jump')
             fb = f'fb_{entry:x}'
             cases = ' '.join(f'case {hx(t)}: goto L_{t:x};' for t in range(entry, end, 4))
             redispatch = f'{MUSTTAIL} {fb}(c);'
@@ -476,15 +494,21 @@ class Emitter:
         else:
             redispatch = f'{MUSTTAIL} rt_dispatch(c);'
             out = [f'void {fname(entry)}(Cpu *c) {{', f'    FN_ENTER({hx(entry)});']
+            if self.battle_music and (hook := battle_music.entry(mod, entry)):
+                out.append('    ' + hook)
             if self.appendage and (hook := appendage.entry(mod, entry)):
                 out.append('    ' + hook)
             if self.load_menu and (hook := load_menu.entry(mod, entry)):
                 out.append('    ' + hook)
             if self.dev_warp and (hook := dev_warp.entry(mod, entry)):
                 out.append('    ' + hook)
+            if self.render_lists and (hook := render_lists.entry(mod, entry)):
+                out.append('    ' + hook)
             if self.mod_state and (hook := mod_state.entry(mod, entry)):
                 out.append('    ' + hook)
             if self.sim_hooks and (hook := sim_hooks.entry(mod, entry)):
+                out.append('    ' + hook)
+            if self.regions and (hook := regions.entry(mod, entry)):
                 out.append('    ' + hook)
             if fp.used:
                 out.append('    ' + fp.decl())
@@ -498,6 +522,8 @@ class Emitter:
             if t in starts:
                 refs.add(t)
                 invoke = appendage.call(mod, a, t) if self.appendage else f'{fname(t)}(c);'
+                if self.regions and (hook := regions.call(mod, a, t)):
+                    invoke = hook
                 return f'c->x[30] = {hx(a + 4)}; {spill}{invoke}{reload_call}'
             self.stats['external_calls'] += 1
             return f'c->x[30] = {hx(a + 4)}; {spill}c->pc = {hx(t)}; rt_dispatch(c);{reload_call}'
@@ -603,6 +629,8 @@ class Emitter:
                     emit(i, '    ' + hook)   # read and written through the register planner, like the op
                 if self.mod_state and (hook := mod_state.after(mod, a)):
                     emit(i, '    ' + hook)
+                if self.regions and (hook := regions.after(mod, a)):
+                    emit(i, '    ' + hook)
             elif k == 'trap':
                 emit(i, f'    {spill}{fx(i, ins.code)}')
             elif k in ('b', 'bcond'):
@@ -677,6 +705,8 @@ def chunk_text(name, number, emitter, fns):
         hook_header += 'void sim_div_card_screen(uint64_t screen);\n'
     if any('sim_div_card_dialog(' in s for s in body):
         hook_header += 'void sim_div_card_dialog(void);\n'
+    if any(re.search(r'\bregion_\w+\(', s) for s in body):
+        hook_header += '#include "regions.h"\n'
     return (header(f'{name} chunk {number:04d}') + '#include "cpu.h"\n#include "simd.h"\n' + hook_header + '\n' + protos + '\n'
             + '\n\n'.join(body) + '\n')
 
@@ -748,14 +778,15 @@ def _emit_chunk(task):
     except MemoryError as ex:
         # A plain MemoryError: numpy's subclass does not survive the pickling back to the parent.
         raise MemoryError(f'{name} chunk {number}: {ex}') from None
-    error = None
+    error, stamp = None, None
     try:
         written = write_if_changed(Path(path), text)
+        stamp = file_stamp(path)   # for --emit-cache: the file as this worker left it
     except OSError as ex:
         written, error = False, f'{path}: {ex}'
     return {'module': name, 'number': number, 'file': Path(path).name, 'functions': len(fns), 'bytes': len(text),
             'written': written, 'error': error, 'seconds': time.perf_counter() - t0, 'stats': dict(e.stats),
-            'unsupported': dict(e.unsupported)}
+            'unsupported': dict(e.unsupported), 'stamp': stamp}
 
 
 # ------------------------------------------------------------------------------------------------ driver
@@ -847,6 +878,75 @@ def remove_stale(moddir, name, nchunks, errors):
     return removed
 
 
+# ------------------------------------------------------------------------------------------------ emit cache
+#
+# With --emit-cache, <out>/<mod>/.emit-cache.json remembers, per chunk, a key over everything its text depends on and
+# the statistics its emission returned. A chunk whose key and file are unchanged is not emitted again. The key covers:
+#   - the generator itself: every file of recomp/*.py and every module of recomp/ and tools/ the run has loaded, the
+#     Python and numpy versions, the emitter options and GENERATED_MARKER
+#   - the module: its file bytes, base and the full sorted list of function starts (a call or branch lifts differently
+#     depending on whether its target is a known start, and jump tables may read anywhere in the module)
+#   - the chunk: its number and its (entry, end) list
+#   - the patch sites and spin-wait back-edges inside the chunk's address range, with their set indices and resolved
+#     words (Emitter.function reads self.patched and self.spins only for addresses within the function it emits)
+#   - the file: its size and modification time as the worker left it, so a chunk edited, replaced or deleted since is
+#     emitted again
+# A patch edit therefore re-emits only the chunks holding the edited sites, unless it changes discovery (a new bl
+# target in a replacement adds a function start) or the set numbering of sites elsewhere, which rekeys those too.
+# Every input of Emitter (see _emitter) must be in these keys: a new one goes into opts, or into chunk_key.
+# One run at a time per --out: two runs writing the same chunks could record each other's files.
+
+EMIT_CACHE = '.emit-cache.json'
+EMIT_CACHE_FORMAT = 1
+
+
+def generator_key(opts):
+    """sha256 over the generator's own code, its options and the content marker."""
+    h = hashlib.sha256(f'{sorted(opts.items())!r}\0{GENERATED_MARKER}\0{sys.version}\0{np.__version__}'.encode())
+    files = {p.resolve() for p in (ROOT / 'recomp').glob('*.py')}
+    for m in list(sys.modules.values()):
+        f = getattr(m, '__file__', None)
+        if f and any(Path(f).resolve().is_relative_to(ROOT / d) for d in ('recomp', 'tools')):
+            files.add(Path(f).resolve())
+    for f in sorted(files):
+        h.update(f.relative_to(ROOT).as_posix().encode() + b'\0' + f.read_bytes() + b'\0')
+    return h.hexdigest()
+
+
+def module_key(path, base, abs_starts):
+    h = hashlib.sha256(Path(path).read_bytes())
+    h.update(f'\0{base:#x}\0'.encode())
+    h.update(np.asarray(abs_starts, dtype=np.uint64).tobytes())
+    return h.hexdigest()
+
+
+def chunk_key(gkey, mkey, name, number, fns, sites, spins):
+    lo, hi = fns[0][0], fns[-1][1]
+    h = hashlib.sha256(f'{gkey}\0{mkey}\0{name}\0{number}\0'.encode())
+    h.update(np.asarray(fns, dtype=np.uint64).tobytes())
+    h.update(repr(sorted((a, v) for a, v in sites.items() if lo <= a < hi)).encode())
+    h.update(repr(sorted((a, v) for a, v in spins.items() if lo <= a < hi)).encode())
+    return h.hexdigest()
+
+
+def load_emit_cache(moddir):
+    """{chunk file: {'key', 'stamp', 'result'}} of the last run; empty when missing, unreadable or of another format."""
+    try:
+        data = json.loads((moddir / EMIT_CACHE).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict) or data.get('format') != EMIT_CACHE_FORMAT or not isinstance(data.get('chunks'), dict):
+        return {}
+    return data['chunks']
+
+
+def file_stamp(path):
+    """Size and modification time. An edit of the same size within one timestamp tick of the write goes unseen; on
+    NTFS and ext4 a tick is 100 ns or less (FAT and some network shares: 1-2 s)."""
+    st = Path(path).stat()
+    return [st.st_size, st.st_mtime_ns]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--exefs', type=Path, required=True)
@@ -866,6 +966,9 @@ def main():
                     help='reload X19-X29 and SP after every call too, instead of trusting AAPCS64 (slower; for '
                          'telling a broken callee from a generator bug)')
     ap.add_argument("--mod-menu-hook", action="store_true", help="validated XCX 2.0.0 registered Online-child insertion")
+    ap.add_argument('--emit-cache', action='store_true',
+                    help=f'skip chunks whose inputs are unchanged since the last run into --out (<mod>/{EMIT_CACHE}); '
+                         'for development builds that keep --out between runs')
     args = ap.parse_args()
     opts = {'reg_locals': args.reg_locals, 'callee_saved': not args.no_callee_saved_trust, 'mod_menu_hook': args.mod_menu_hook}
 
@@ -882,6 +985,10 @@ def main():
     table = patches.load(args.patches, mods) if args.patches else patches.Table()
     load_menu.validate_patches(table)
     dev_warp.validate_patches(table)
+    mod_state.validate_patches(table)
+    romfs_mods.validate_patches(table)
+    render_lists.validate_patches(table)
+    regions.validate_patches(table)
     if args.mod_menu_hook:
         mod_menu.validate_patches(table)
     write_if_changed(args.out / 'patches.h', patches.header_text(table, GENERATED_MARKER))
@@ -891,6 +998,8 @@ def main():
         raise SystemExit(f'not in {args.exefs}: {", ".join(sorted(unknown))}')
 
     paths, starts_abs, info, tasks = {}, {}, {}, []
+    gkey = generator_key(opts) if args.emit_cache else None
+    keys, caches = {}, {}   # (module, chunk number): cache key; module: its loaded .emit-cache.json
     for name, base, _ in mods:
         if name not in want:
             continue
@@ -906,8 +1015,14 @@ def main():
         chunks = partition(est[:n], args.chunk_fns, args.chunk_bytes, args.big_fn)
         moddir = args.out / name
         moddir.mkdir(parents=True, exist_ok=True)
+        if args.emit_cache:
+            mkey = module_key(path, base, abs_starts)
+            sites, spins = table.for_module(name, base), table.spins_for(name, base)
+            caches[name] = load_emit_cache(moddir)
         for number, (i0, i1) in enumerate(chunks):
             fns = list(zip(abs_starts[i0:i1].tolist(), ends[i0:i1].tolist()))
+            if args.emit_cache and fns:
+                keys[name, number] = chunk_key(gkey, mkey, name, number, fns, sites, spins)
             tasks.append((int(est[i0:i1].sum()), (name, number, str(moddir / f'{name}_{number:04d}.c'), fns)))
         paths[name] = (str(path), base)
         starts_abs[name] = abs_starts
@@ -923,8 +1038,25 @@ def main():
     results = {name: [] for name in info}
     done_at, errors = {}, []
     t_emit = time.perf_counter()
-    jobs = max(1, args.jobs or worker_budget())
-    print(f'{jobs} worker{"s" * (jobs > 1)}', file=sys.stderr, flush=True)
+    if args.emit_cache:   # a chunk whose key matches and whose file is the one the cache recorded keeps its results
+        todo = []
+        for size, t in tasks:
+            name, number, path, _ = t
+            hit = caches[name].get(Path(path).name)
+            try:
+                same = hit['key'] == keys.get((name, number)) and hit['stamp'] == file_stamp(path)
+            except (OSError, KeyError, TypeError):   # no entry, a malformed one, no file
+                same = False
+            if same:
+                results[name].append(dict(hit['result'], written=False, error=None, seconds=0.0, stamp=hit['stamp']))
+            else:
+                todo.append((size, t))
+        print(f'emit cache: {len(tasks) - len(todo)}/{len(tasks)} chunks unchanged, emitting {len(todo)}',
+              file=sys.stderr, flush=True)
+        tasks = todo
+    jobs = max(1, min(args.jobs or worker_budget(), len(tasks)))
+    if tasks:
+        print(f'{jobs} worker{"s" * (jobs > 1)}', file=sys.stderr, flush=True)
     count = [0]
 
     def on_result(r):
@@ -937,8 +1069,28 @@ def main():
             print(f'emitted {count[0]}/{len(tasks)} chunks, {time.perf_counter() - t_emit:.0f}s', file=sys.stderr,
                   flush=True)
 
-    if emit([t for _, t in tasks], jobs, (paths, starts_abs, table, opts), on_result) is None:
+    if tasks and emit([t for _, t in tasks], jobs, (paths, starts_abs, table, opts), on_result) is None:
         return EXIT_MEMORY
+    if args.emit_cache:
+        for name, rs in results.items():
+            moddir = info[name]['moddir']
+            entries = {}
+            for r in rs:
+                key = keys.get((name, r['number']))
+                try:   # a file changed since its worker wrote it (another run into --out) is not recorded
+                    same = r['stamp'] is not None and file_stamp(moddir / r['file']) == r['stamp']
+                except OSError:
+                    same = False
+                if key is None or r['error'] or not same:
+                    continue
+                result = {k: v for k, v in r.items() if k not in ('written', 'error', 'seconds', 'stamp')}
+                entries[r['file']] = {'key': key, 'stamp': r['stamp'], 'result': result}
+            # Chunks in name order; the results keep their own key order, which the manifest's census depends on.
+            text = json.dumps({'format': EMIT_CACHE_FORMAT, 'chunks': dict(sorted(entries.items()))}) + '\n'
+            try:
+                write_if_changed(moddir / EMIT_CACHE, text)
+            except OSError as ex:
+                errors.append(f'{moddir / EMIT_CACHE}: {ex}')
 
     for name, d in info.items():
         rs = sorted(results[name], key=lambda r: r['number'])

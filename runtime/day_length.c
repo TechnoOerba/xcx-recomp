@@ -26,12 +26,12 @@
 
 extern const char rt_game_name[];
 
-#define GAMEDATA_PTR 0x1DC1408ull   // the game data object's pointer, set once a save has loaded
-#define CLOCK 0x1FEFC38ull
-#define C_STAMP 0x18
-#define C_FLAGS 0x08   // bit 0: the update's own hold (it stores the time now as the stamp and adds nothing)
-#define C_TIME 0x2C
-#define C_FLOAT 0x30
+#define GAMEDATA_PTR DL_GAMEDATA_PTR
+#define CLOCK DL_CLOCK
+#define C_STAMP DL_C_STAMP
+#define C_FLAGS DL_C_FLAGS
+#define C_TIME DL_C_TIME
+#define C_FLOAT DL_C_FLOAT
 
 static double speed = 1.0;
 static unsigned cfg_seen = ~0u;

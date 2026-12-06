@@ -17,16 +17,18 @@
 
 // Called by the generated C at the entry of the game's flag test (main+0xc96d0: w0 = flag type, w1 = id) and flag
 // set (main+0xc94a0: w0 type, w1 id, w2 value, w3 notify): for a mod flag they answer from the mod state and return 1
-// (the game's function doesn't run; the game's notifications only cover ids far below mod flags), else 0.
+// (the game's function doesn't run), else 0. Nothing is lost by skipping the set's notify: with w3 set the game
+// notifies only for type 1 ids 1-4097 (a 0 -> 1 change), type 2 ids 1-100, 304-603 and 2105-2904, and type 16 id 1
+// (main+0xc95c0 on), all far below MOD_FLAG_FIRST, so for a mod flag's id the game itself would notify nothing.
 int mod_flag_get(Cpu *c);
 int mod_flag_set(Cpu *c);
 // The survey reward grant (main+0x561b90), at its claimed-mark test (word = the game's word for the row's mark, mask =
-// the row's bit in it, index = the row's flag_index) and at its claim (word = the word with the bit set, old = the
-// word in the game's block before): for a mod row the answer comes from and goes to the mod state, and the game's
-// block is left as it was.
+// the row's bit in it, index = the row's flag_index) and at its claim (word = the word with the bit set, at = the
+// address the game stores it to; a mod row gets back the word read from there as the claim's last step): for a mod
+// row the answer comes from and goes to the mod state, and the game's block is left as it was.
 void mod_reward_begin(void);   // the grant's entry: no mod row tested yet in this call
 uint64_t mod_reward_test(uint64_t index, uint64_t word, uint64_t mask);
-uint64_t mod_reward_claim(uint64_t word, uint64_t old);
+uint64_t mod_reward_claim(uint64_t word, uint64_t at);
 
 // 1 when name is a save slot's data file: "gamedata" and more, no '.' (not its .tmb picture) and no separator,
 // at most MOD_STATE_SLOT_MAX - 1 bytes (the game's are gamedata01 .. gamedata03 and gamedataa).

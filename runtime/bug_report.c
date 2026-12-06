@@ -12,6 +12,7 @@
 #include "platform/platform.h"
 #include "pii_mask.h"
 #include "romfs_mods.h"
+#include "state_log.h"
 #include "sysinfo.h"
 
 extern const char rt_game_name[];
@@ -209,6 +210,7 @@ const char *bug_report_write(int with_save, const char *sysinfo, char *out, size
     const char *why = NULL;
     char exe_dir[PLAT_PATH_MAX], path[PLAT_PATH_MAX * 2], dir[PLAT_PATH_MAX * 2], line[256];
     if (cap) out[0] = 0;
+    state_log_sync("bug report", 2000);   // a fresh game state line in the log the zip takes (state_log.c)
     if (!plat_exe_path(exe_dir, sizeof exe_dir) || !plat_last_sep(exe_dir)) {
         rt_log("bug report: the folder of xcx.exe is unknown");
         return "the folder of xcx.exe is unknown";

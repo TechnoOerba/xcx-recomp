@@ -28,6 +28,7 @@
 #include "platform/platform.h"
 #include "romfs_mods.h"
 #include "romfs_path.h"
+#include "state_log.h"
 
 #define XCX_APPLICATION_ID 0x0100453019aa8000ull   // XCX DE (the name stays to keep the diff against XCX Recomp small)
 #define FILE_BASE 0x200000000ull
@@ -569,6 +570,7 @@ static uint32_t save_commit_locked(int nfiles, int linked, uint64_t bytes, uint6
     rotate_backup();
     rt_log("fs commit save: %d files, %d changed (%.1f MiB written), %d unchanged linked, in %.0f ms", nfiles,
            nfiles - linked, bytes / 1048576.0, linked, (plat_now_ns() - t0) / 1e6);
+    state_log_note("save");   // the game state as saved, in the log (state_log.c)
     return 0;
 }
 

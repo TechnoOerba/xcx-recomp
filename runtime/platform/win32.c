@@ -46,7 +46,7 @@ PlatThread *plat_thread_new_ex(PlatThreadFn fn, void *arg, const char *name, siz
     if (!t) return NULL;
     t->fn = fn;
     t->arg = arg;
-    t->h = CreateThread(NULL, stack ? stack : PLAT_STACK_DEFAULT, thread_main, t,
+    t->h = CreateThread(NULL, !stack ? PLAT_STACK_DEFAULT : stack < PLAT_STACK_MIN ? PLAT_STACK_MIN : stack, thread_main, t,
                         CREATE_SUSPENDED | STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
     if (!t->h) { free(t); return NULL; }
     if (name) {
@@ -1850,6 +1850,12 @@ void plat_child_stop(PlatChild *c) {
     CloseHandle(c->proc);
     free(c);
 }
+
+// Nothing on Windows: its priority classes are strict, so a below-normal translator gets almost no CPU while the game
+// and anything else keep the cores busy (the background pass ran about ten times slower on a loaded PC), and a game
+// draw that needs the shader it holds would wait with it. The pass's own threads already run below the game's.
+void plat_child_lower(PlatChild *c) { (void)c; }
+int plat_child_lowers(void) { return 0; }
 
 int plat_child_write(PlatChild *c, const void *data, size_t n) {
     DWORD put = 0;

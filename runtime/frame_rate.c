@@ -42,6 +42,7 @@
 #include "host.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "romfs_mods.h"
 
 #define STEP_SAMPLES 5
 #define STEP_MAX_S (1.0 / 15.0)    // longest step; a longer frame slows the game down
@@ -74,7 +75,9 @@ static void frame_limit_live(void);
 // measured frame time (the 5-frame average of display intervals, at most 1/15 s, frame_step_present), so the game
 // keeps real time when frames miss the limit; in cutscenes it is 1/60 s with 2 vsyncs a frame, as on the console.
 // +0x48 is the game limiter's wait, the frame time of the limit; the pacer shows frames at the limit. +0x78 is 1 / the
-// frame rate shown (1/30 s in a cutscene), the step of the UI root. The guest reads each word whole.
+// frame rate shown (1/30 s in a cutscene), the step of the UI root. +0x7c is the title screen's material step: +0x4c at
+// the title, 1.0 in the world, where the materials measured already advance in real time. The guest reads each word
+// whole.
 static int xcx_rate = -2;
 static _Atomic uint32_t *xcx_words;
 static int xcx_cut;   // a cutscene runs at 30 fps: the step stays 1/30 s
@@ -97,6 +100,12 @@ static void xcx_rate_store(double hz, double fps) {   // hz: the game's vsync ra
     uint32_t f;
     memcpy(&f, &frame, 4);
     atomic_store_explicit(&xcx_words[14], f, memory_order_release);   // +0x78: the time one frame shows
+}
+
+static void xcx_title_step_store(void) {   // each present: the title and the rate change on their own
+    uint32_t one = 0x3f800000;   // 1.0f
+    uint32_t v = romfs_game_in_world() ? one : atomic_load_explicit(&xcx_words[3], memory_order_relaxed);
+    atomic_store_explicit(&xcx_words[15], v, memory_order_release);   // +0x7c
 }
 
 static void xcx_wait_store(double seconds) {
@@ -145,6 +154,7 @@ void frame_step_init(void) {
     if (rt_patch_enabled(xcx_rate)) {
         xcx_words = (_Atomic uint32_t *)((uint8_t *)rt_patch_page() + 0x40);
         xcx_rate_store(60, 60);
+        xcx_title_step_store();
         xcx_wait_store(1.0 / 60);
         frame_limit_live();
         rt_log("frame rate: one vsync per frame, the game steps the measured frame time (5-frame average of display "
@@ -353,6 +363,7 @@ void frame_step_present(uint64_t display_ns, int interval) {
             else if (!xcx_cut) xcx_rate_store(1.0 / step, 1.0 / step);
         }
     }
+    if (xcx_words) xcx_title_step_store();
     last_ns = display_ns;
     // The game clock of untimed script lines: what the game stepped this frame, the patch page's step with the
     // real-time step (kept through a reset), whole vsyncs without it.

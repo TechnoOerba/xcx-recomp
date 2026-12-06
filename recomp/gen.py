@@ -591,7 +591,7 @@ class Emitter:
                         text += f' {local}{len(words)}:;'
                 else:
                     text = ' '.join(one(i, r, a, None, out) for r in words)
-                if on_f and words[-1].kind not in ('b', 'ret'):
+                if on_f and words[-1].kind not in ('b', 'br', 'ret'):
                     text += f' {out}'
                 line += f' if (rt_patch_on[{k}]) {{ {text} }} else'
             self.uses_patches = True

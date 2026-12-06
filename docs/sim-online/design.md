@@ -45,7 +45,8 @@ each Online option (connect, quick join, friends, create, passcode, members, soc
 the game, to simulated online, or to an external add-on such as a co-op mod. Every host function starts with
 `sim_owns(option)`; an option that isn't ours gets the game's offline answer (a failed request, a "no"), so an add-on
 hooking the screens above can take it. Simulated: every option is ours. Hybrid: the options a co-op add-on registers
-(`online_addon_register`, [coop.md](coop.md)) are its, the rest ours. Co-op: the registered ones are the add-on's,
+(`online_addon_register`, [coop.md](coop.md)) are its, except Connect and Join Your Division, which stay ours
+like the rest. Co-op: the registered ones are the add-on's,
 the rest the game's. Without an add-on, Co-op and Hybrid fall back to Simulated with a log line. `online_session()` is the one answer to "is the player in a squad, and whose".
 
 Ids are namespaced so real players can join a simulated world later: simulated BLADEs use one id range, real players

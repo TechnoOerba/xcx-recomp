@@ -53,7 +53,9 @@ in `runtime/online_route.c`, called at start by `sim_online.c`'s `online_owners_
 `runtime/sim_online.c`; options `OPT_*` in `runtime/host.h`).
 
 `ext` in the Co-op and Hybrid columns below means: when the add-on registered that option. An option it didn't
-register goes to `game` in Co-op (#142's offline toast covers a card co-op hasn't built) and to `sim` in Hybrid.
+register goes to `game` in Co-op (#142's offline toast covers a card co-op hasn't built) and to `sim` in Hybrid. In
+Hybrid, Connect and Join Your Division stay simulated even when the add-on registers them; the other options it
+registers are its.
 
 | Option | What it covers | Off | Simulated | Co-op | Hybrid |
 |---|---|---|---|---|---|
@@ -207,8 +209,8 @@ What it does:
    lacks as zero (NULL handlers), one built with a longer struct (a later version) is read up to the fields this build
    knows. `size` must cover `options`, or the call is refused. `name` is kept as a pointer, so it must outlive the run.
    Option bits this build doesn't have are left out, with a log line. One add-on at a time: a second call returns 0.
-3. **Then.** `online_coop_available()` says yes, so Co-op and Hybrid apply. The table routes to `ext` only the options
-   the add-on registered: the rest go to `sim` in Hybrid and to `game` in Co-op. In Simulated and Off the add-on serves
+3. **Then.** `online_coop_available()` says yes, so Co-op and Hybrid apply. The table routes to `ext` the options the
+   add-on registered (in Hybrid, all but Connect and Join Your Division): the rest go to `sim` in Hybrid and to `game` in Co-op. In Simulated and Off the add-on serves
    nothing. The log line at start shows the routes, and `online: add-on <name> registered, serving friends create
    passcode` shows what it registered.
 4. **The handlers.** #142's card hooks read `online_addon()` and call `create`, `join`, `friends` or `leave` for a card

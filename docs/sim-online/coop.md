@@ -250,7 +250,7 @@ So the two never step on each other:
 |---|---|---|
 | Simulated online | `runtime/sim_*.c` and `.h`, `runtime/squad_local.c`, `runtime/vk_portrait.c`, `shaders/portrait.comp`, `tools/data/sim-online/`, `docs/sim-online/` | simulated online |
 | Its patch sets | `recomp/patches-upd.txt`, sets `sim_online`, `squad_local`, `sim_nemesis`, `nettime` | simulated online |
-| The routing table | `runtime/online_route.c` (the table, `online_addon_register`, `online_addon`, `online_coop_available`), `runtime/sim_online.c` (`online_owners_init`, `online_session`, `online_ext_session`, `online_ext_on`), the `OnlineAddon` struct and the `OPT_*` / `OWN_*` / `SESSION_*` enums in `runtime/host.h`, `runtime/cfg.c` row `ONLINE_MODE` | shared: changed together |
+| The routing table | `runtime/online_route.c` (the table, `online_addon_register`, `online_addon`, `online_coop_available`), `runtime/sim_online.c` (`online_owners_init`, `online_session`, `online_ext_session`, `online_ext_on`), the `OnlineAddon` struct and the `OPT_*` / `OWN_*` / `SESSION_*` enums in `runtime/host.h`, `runtime/cfg_rows/sim_online.inc` row `ONLINE_MODE` | shared: changed together |
 | The overlap check | `tests/sim_online_hooks_test.py` | simulated online; reads co-op's catalogue |
 | Native screen hooks (#142) | `recomp/native_ui.py`, `runtime/mod_native_ui.c` and `.h`, `runtime/native_ui_adapter.c`, `docs/mods/05-native-ui-hooks.md` and their tests | co-op |
 | Co-op's add-on | its own folder, its native provider and Lua mod | co-op |

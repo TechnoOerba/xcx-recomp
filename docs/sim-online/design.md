@@ -142,6 +142,6 @@ the game's own tables, so a table mod can tune it through the table merge.
 | `runtime/mod_state.c` | per-save values for runtime features ([mod-state.md](../mod-state.md)) |
 
 Test knobs that drive the feature (a day offset, a forced division week, points) live in files of their own where
-they can (`runtime/sim_div_test.c`); the others are `XCX_SIM_*` keys read next to the code they drive, listed in
-`runtime/cfg.c`. The probes used while building it (`runtime/sim_lab.c` and others) stay in our development builds
-and are not part of the pull requests.
+they can (`runtime/sim_div_test.c`); the others are `XCX_SIM_*` keys read next to the code they drive, each declared
+as a settings key of its own. The probes used while building it (`runtime/sim_lab.c` and others) stay in our
+development builds and are not part of the pull requests.

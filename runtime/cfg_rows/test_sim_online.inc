@@ -1,0 +1,5 @@
+// Test hooks: simulated online (runtime/online_route.c, runtime/sim_online.c). Environment only, never xcx.ini; any of
+// these keys set turns the test hooks on. Rows: runtime/cfg_rows/README.md.
+CFG_KEY("ONLINE_OWNERS")     // option:owner pairs that override the Online mode's routes ("friends:game,create:ext")
+CFG_KEY("SIM_JOINED")        // 1: in a squad as soon as the world loads
+CFG_KEY("SIM_LEAVE_AFTER")   // N: leave the squad N seconds after joining

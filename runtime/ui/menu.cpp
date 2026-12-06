@@ -79,7 +79,8 @@ int rt_crowd_available(void);
 int rt_squad_available(void);
 int sim_online_available(void);   // sim_online.c
 int sim_online_active(void);      // sim_online.c: the set is on this run
-int online_coop_available(void);  // sim_online.c: a co-op add-on is present (Co-op and Hybrid)
+int online_coop_available(void);  // online_route.c: a co-op add-on registered (Co-op and Hybrid)
+int online_mode_setting(void);  // online_route.c: the Online mode as set (ONLINE_* = the row's order)
 int rt_effects_available(void);   // vk_exec_draw.c: the Effects rows apply on this build
 }
 
@@ -943,29 +944,22 @@ static void tab_game(float scale) {
     opt_group(UI_MENU_DAY_NIGHT_GROUP);   // the in-game clock and its light: Day length, Dawn and dusk, Night darkness
     row_day_length();
     row_dawn_dusk();
-    if (sim_online_available()) {   // sim_online.c: the 2.0.0 update's online play with no server
+    {   // sim_online.c: the 2.0.0 update's online play with no server; greyed with its note on other game builds
         opt_group(UI_MENU_SIM_ONLINE_GROUP);
         // Online mode: Off / Simulated / Co-op / Hybrid, all four always listed. Without a
-        // co-op add-on, Co-op and Hybrid say "Coming soon" under the value and run as Simulated (sim_online.c
-        // online_owners_init). An ini from before the row has only sim_online: the row shows what it means.
+        // co-op add-on, Co-op and Hybrid say "Coming soon" under the value and run as Simulated (online_route.c
+        // online_route_apply).
         static const char *const mode_values[] = {"off", "simulated", "coop", "hybrid"};
         const char *mode_names[] = {menu_text(UI_MENU_ONLINE_OFF), menu_text(UI_MENU_ONLINE_SIMULATED),
                                     menu_text(UI_MENU_ONLINE_COOP), menu_text(UI_MENU_ONLINE_HYBRID)};
-        int mode_cur = -1;
-        const char *mode_set = cfg_get("XCX_ONLINE_MODE");
-        if (!mode_set || !*mode_set) mode_cur = cfg_bool("XCX_SIM_ONLINE") ? 1 : 0;
-        for (int i = 0; mode_cur < 0 && i < 4; i++)
-            if (!strcmp(mode_set, mode_values[i])) mode_cur = i;
-        if (mode_cur < 0) mode_cur = 1;   // an unknown value runs as Simulated
+        int mode_cur = online_mode_setting();   // as a start would read it
         const char *soon = mode_cur >= 2 && !online_coop_available() ? menu_text(UI_MENU_ONLINE_SOON) : nullptr;
+        if (!sim_online_available()) opt_disable_next(UI_MENU_NEEDS_GAME_200);
         opt_choice_list("XCX_ONLINE_MODE", UI_MENU_SIM_ONLINE, mode_values, mode_names, 4, UI_MENU_SIM_ONLINE_DESC,
                         mode_cur, soon);
         // The simulated online rows below follow the mode chosen in the row above (grayed, not hidden): Off has no
         // online play and Co-op has real players only, so neither uses them. Read again after the row's change this frame.
-        mode_set = cfg_get("XCX_ONLINE_MODE");
-        if (mode_set && *mode_set)
-            for (int i = 0; i < 4; i++)
-                if (!strcmp(mode_set, mode_values[i])) mode_cur = i;
+        mode_cur = online_mode_setting();
         UiTextId sim_unused = mode_cur == 0 ? UI_MENU_SIM_ACTIVITY_OFF : UI_MENU_SIM_COOP_NOTE;
         bool sim_rows_off = mode_cur == 0 || mode_cur == 2;
         static const char *const act_values[] = {"quiet", "steady", "lively"};

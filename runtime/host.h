@@ -353,7 +353,9 @@ typedef struct {
 } OnlineAddon;
 int online_addon_register(const OnlineAddon *addon);        // 1 = accepted; reads only the fields that fit in size
 const OnlineAddon *online_addon(void);                      // the registered add-on (fields it lacked are zero), or NULL
-int online_route_apply(int sim_default);                    // online_route.c, once at start: fill the table; 1 = an option is ours
+int online_mode_setting(void);                              // online_route.c: the Online mode as set (ONLINE_*), for the menu row
+void online_route_close(void);                              // online_route.c: no patch set on this game build: Off
+int online_route_apply(void);                               // online_route.c, once at start: fill the table; 1 = an option is ours
 enum { SESSION_NONE, SESSION_SIM, SESSION_EXT };
 int online_session(void);                                   // who holds the squad session now (SESSION_*)
 void online_ext_session(int on);                            // an external owner's session began (1) or ended (0)
@@ -447,7 +449,7 @@ int sim_looks_ready(void);
 void sim_look_put(uint8_t *avatar, uint64_t key, int sex_hint);   // sim_looks.c: a BLADE's look into its avatar block
 int sim_roster_contribute(double dt, uint64_t task, const unsigned left[5], const int kind[5], const unsigned tough[5],
                           unsigned add[5]);
-int sim_text_wanted(const char *key);                       // sim_text.c: key is the text file our lines go in
+int sim_text_wanted(const char *key);                       // sim_text.c: key is the text file our lines go in (NULL: any)
 int sim_text_serve(const char *key, const char *mount, const char *base, char *out, size_t cap);
 int rt_squad_available(void);                              // the squad_local patch set exists (squad_local.c)
 // Divisions (sim_div.c): the points ledger, ranks, perks, the weekly ranking.

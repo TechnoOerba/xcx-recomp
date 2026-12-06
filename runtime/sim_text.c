@@ -168,9 +168,10 @@ static uint8_t *apply(const uint8_t *in, size_t n, size_t *outn, int *done) {
     if (!out) return NULL;
     memcpy(out, in, 16 + 4ull * count);
     size_t o = 16 + 4ull * count;
+    unsigned char placed[NLINES] = {0};   // each line goes in once, so a file that repeats a table can't outgrow extra
     for (uint32_t i = 0; i < count; i++) {
         uint32_t start = rd32(in + 16 + 4 * i), end = i + 1 < count ? rd32(in + 20 + 4 * i) : (uint32_t)n;
-        if (start > end || end > n) goto bad;
+        if (start < 16 + 4ull * count || start > end || end > n) goto bad;   // tables after the header, in order
         const uint8_t *t = in + start;
         size_t len = end - start;
         wr32(out + 16 + 4 * i, (uint32_t)o);
@@ -194,23 +195,24 @@ static uint8_t *apply(const uint8_t *in, size_t n, size_t *outn, int *done) {
         uint32_t cc = rd32(t + 8), rc = rd32(t + 12), co = rd32(t + 24), ro = rd32(t + 32), rl = rd32(t + 36);
         uint32_t name = rd32(t + so + 1), coff = 0, off = 0;
         int scol = -1;
-        for (uint32_t c = 0; c < cc && co + 3 * c + 3 <= len; c++) {
+        for (uint32_t c = 0; c < cc && (size_t)co + 3ull * c + 3 <= len; c++) {
             uint8_t ty = t[co + 3 * c];
             if (scol < 0 && (ty == 7 || ty == 11)) scol = (int)c, coff = off;
             int sz = type_size(ty);
             if (sz < 0) goto bad;
             off += (uint32_t)sz;
         }
-        int keyed = cc && t[co] == 9;   // the first column is the row's id
+        int keyed = cc && (size_t)co + 3 <= len && t[co] == 9;   // the first column is the row's id
         uint32_t nsl = sl;
-        for (int k = 0; scol >= 0 && keyed && k < NLINES; k++) {
-            if (!for_world(k) || lines[k].table != name) continue;
-            for (uint32_t r = 0; r < rc && (size_t)ro + (r + 1ull) * rl <= len; r++) {
+        for (int k = 0; scol >= 0 && keyed && coff + 4 <= rl && k < NLINES; k++) {   // the string cell inside a row
+            if (placed[k] || !for_world(k) || lines[k].table != name) continue;
+            for (uint32_t r = 0; r < rc && (size_t)ro + (r + 1ull) * rl <= so; r++) {   // rows lie before the strings
                 if (rd32(t + ro + (size_t)r * rl) != lines[k].row) continue;
                 size_t tl = strlen(lines[k].text) + 1;
                 memcpy(nt + so + nsl, lines[k].text, tl);
                 wr32(nt + ro + (size_t)r * rl + coff, nsl);
                 nsl += (uint32_t)tl;
+                placed[k] = 1;
                 ++*done;
                 break;
             }
@@ -228,8 +230,9 @@ bad:
     return NULL;
 }
 
+// key NULL: whether our text file is wanted at all this run.
 int sim_text_wanted(const char *key) {
-    return !strcmp(key, TEXT_KEY) && sim_online_active();   // the switch as the run started
+    return (!key || !strcmp(key, TEXT_KEY)) && sim_online_active();   // the switch as the run started
 }
 
 // The file with our lines, made from base (a host path: a text mod's copy or merge) or, without one, the game's own
@@ -242,6 +245,7 @@ int sim_text_serve(const char *key, const char *mount, const char *base, char *o
     if (mount) snprintf(seen_mount, sizeof seen_mount, "%s", mount);   // for sim_build.c's reads of the game's files
     const RtConfig *cfg = rt_config();
     if (!cfg || !cfg->profile) return 0;
+    uint64_t t0 = plat_now_ms();
     char why[200] = "";
     size_t n = 0;
     uint8_t *data;
@@ -266,7 +270,12 @@ int sim_text_serve(const char *key, const char *mount, const char *base, char *o
         return 0;
     }
     char dir[1200], file[1300];
-    snprintf(dir, sizeof dir, "%s/sim-online", cfg->profile);
+    int dw = snprintf(dir, sizeof dir, "%s/sim-online", cfg->profile);
+    if (dw < 0 || (size_t)dw >= sizeof dir) {   // a profile path this long: serve what would have been served
+        rt_log("sim online: text: the profile path is too long; the game's text stays");
+        free(patched);
+        return 0;
+    }
     plat_file_mkdir_p(dir);
     int w = snprintf(file, sizeof file, "%s/common_ms.bdat", dir);
     int ok = w > 0 && (size_t)w < sizeof file && (size_t)w < cap && plat_file_write_atomic(file, patched, outn);
@@ -278,7 +287,8 @@ int sim_text_serve(const char *key, const char *mount, const char *base, char *o
     strcpy(out, file);
     int want = 0, away = 0;
     for (int k = 0; k < NLINES; k++) want += for_world(k), away += in_world(k) && !routed_here(k);
-    rt_log("sim online: text: %d of %d lines ours in %s (from %s); %d left as the game has them (cards another owner serves)",
-           done, want, key, base ? "the mods' copy" : "the game's copy", away);
+    rt_log("sim online: text: %d of %d lines ours in %s (from %s, %llu ms); %d left as the game has them (cards another "
+           "owner serves)", done, want, key, base ? "the mods' copy" : "the game's copy",
+           (unsigned long long)(plat_now_ms() - t0), away);
     return 1;
 }

@@ -1,18 +1,19 @@
-// Who serves each Online option (docs/sim-online/coop.md): the routing table simulated online and a co-op add-on
-// share. The Online row (xcx.ini online_mode) picks a mode at start: Off (the game's online as shipped), Simulated
-// (every option simulated online's), Co-op (the add-on serves what it registered) or Hybrid (the add-on serves what it
-// registered, simulated online the rest). The mode fills a table of owners once, at start; simulated online's host
-// functions ask it first (sim_online.c sim_owns), and an option that isn't theirs gets the game's offline answer, so
-// the add-on's own hooks of those screens can take it.
+// Who serves each Online option (docs/sim-online/coop.md): the routing table simulated online and a co-op add-on share.
+// The Online row (xcx.ini online_mode) picks a mode at start: Off (the game's online as shipped), Simulated (the
+// options simulated online answers), Co-op (the add-on serves what it registered) or Hybrid (the add-on serves what it
+// registered except Connect to Server and Join Your Division, which stay simulated, as does the rest). The mode fills a
+// table of owners once, at start; simulated online's host functions ask it first (sim_online.c sim_owns), and an option
+// that isn't theirs gets the game's offline answer, so the add-on's own hooks of those screens can take it.
 //
-// A co-op add-on says it is present with online_addon_register, before the table is filled: from its mod's load
-// (main.c starts the mods, rt_mods_start, and waits for them before rt_boot) or from native code before rt_boot.
+// A co-op add-on says it is present with online_addon_register, before the table is filled: from its mod's load (main.c
+// starts the mods, rt_mods_start, and waits for them before rt_boot) or from native code before rt_boot.
 // sim_online_init (rt_boot) fills the table; a registration after that is logged and ignored. Without an add-on, Co-op
-// and Hybrid run as Simulated, with a log line. Older ini files have only sim_online (0/1): an unset online_mode
-// follows it. The test knob XCX_ONLINE_OWNERS (option:owner pairs, "friends:game,create:ext") overrides single
-// options, for tests.
+// and Hybrid run as Simulated, with a log line. The test key XCX_ONLINE_OWNERS (option:owner pairs,
+// "friends:game,create:ext") overrides single options, for tests.
 #include "cfg.h"
 #include "host.h"
+#include "platform/platform.h"
+#include "test_hooks.h"
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -35,6 +36,9 @@ static const unsigned char answered[OPT_COUNT] = {
 // The co-op add-on, as registered: a copy, with the fields the add-on's struct didn't have left zero.
 static OnlineAddon addon;
 static int addon_on;
+// Registration (from a mod's thread) against the mode applying (rt_boot): one decides first, so an add-on that is
+// accepted is always one the table saw, and one too late is always refused.
+static PlatMutex route_lock = PLAT_MUTEX_INIT;
 
 int online_addon_register(const OnlineAddon *a) {
     if (!a || a->size < offsetof(OnlineAddon, options) + sizeof a->options) {
@@ -42,11 +46,14 @@ int online_addon_register(const OnlineAddon *a) {
         return 0;
     }
     const char *nm = a->size >= offsetof(OnlineAddon, name) + sizeof a->name && a->name ? a->name : "an add-on";
+    plat_mutex_lock(&route_lock);
     if (mode_now >= 0) {
+        plat_mutex_unlock(&route_lock);
         rt_log("online: %s registered after the Online mode applied: ignored (register before the game starts)", nm);
         return 0;
     }
     if (addon_on) {
+        plat_mutex_unlock(&route_lock);
         rt_log("online: %s registered while %s is: ignored (one add-on at a time)", nm, addon.name ? addon.name : "an add-on");
         return 0;
     }
@@ -57,6 +64,7 @@ int online_addon_register(const OnlineAddon *a) {
     if (addon.options & ~all) rt_log("online: %s named options this build doesn't have (%#x): left out", nm, addon.options & ~all);
     addon.options &= all;
     addon_on = 1;
+    plat_mutex_unlock(&route_lock);
     char line[200];
     size_t n = (size_t)snprintf(line, sizeof line, "online: add-on %s registered, serving", nm);
     for (int o = 0; o < OPT_COUNT && n < sizeof line; o++)
@@ -65,27 +73,57 @@ int online_addon_register(const OnlineAddon *a) {
     return 1;
 }
 
+// A game build without simulated online's patch set (sim_online_init): the mode is Off and stays so; an add-on that
+// registered is let go and a later one refused, so online_addon() never hands out handlers the table didn't route.
+void online_route_close(void) {
+    plat_mutex_lock(&route_lock);
+    const char *let_go = addon_on ? (addon.name ? addon.name : "the add-on") : NULL;
+    addon_on = 0;
+    memset(owners, OWN_GAME, sizeof owners);
+    mode_now = ONLINE_OFF;
+    plat_mutex_unlock(&route_lock);
+    if (let_go) rt_log("online: %s let go: this game build has no online play to route", let_go);
+}
+
 const OnlineAddon *online_addon(void) { return addon_on ? &addon : NULL; }
 int online_coop_available(void) { return addon_on; }
 
-int online_route_apply(int sim_default) {
+// The Online mode setting as written (ONLINE_*), before the add-on check: online_mode, Simulated when it is unset or
+// not one of the four values. The F1 menu's row reads it here too, so it shows what a start would run.
+int online_mode_setting(void) {
     const char *m = cfg_get("XCX_ONLINE_MODE");
-    int mode = -1;
     for (int i = 0; m && *m && i < 4; i++)
-        if (!strcmp(m, mode_names[i])) mode = i;
-    if (mode < 0) mode = sim_default ? ONLINE_SIMULATED : ONLINE_OFF;   // an older ini's sim_online
-    if ((mode == ONLINE_COOP || mode == ONLINE_HYBRID) && !online_coop_available()) {
+        if (!strcmp(m, mode_names[i])) return i;
+    return ONLINE_SIMULATED;
+}
+
+int online_route_apply(void) {
+    int mode = online_mode_setting();
+    const char *set = cfg_get("XCX_ONLINE_MODE");
+    if (set && *set && strcmp(set, mode_names[mode]))
+        rt_log("sim online: online mode %s is not off, simulated, coop or hybrid: simulated", set);
+    plat_mutex_lock(&route_lock);   // after this, addon and addon_on don't change (a later registration is refused)
+    if ((mode == ONLINE_COOP || mode == ONLINE_HYBRID) && !addon_on) {
         rt_log("sim online: online mode %s needs the co-op add-on, which is not present: simulated", mode_names[mode]);
         mode = ONLINE_SIMULATED;
     }
     mode_now = mode;
+    plat_mutex_unlock(&route_lock);
     // Co-op: the add-on's options are its own, the rest the game's (the add-on's hooks show the offline note on a card
     // it hasn't built). Hybrid: the add-on's options are its own, the rest simulated online's.
     for (int o = 0; o < OPT_COUNT; o++) {
-        int ext = (mode == ONLINE_COOP || mode == ONLINE_HYBRID) && addon_on && (addon.options & 1u << o);
+        // Hybrid keeps the division squad simulated: Connect to Server and Join Your Division stay ours.
+        unsigned theirs = mode == ONLINE_COOP     ? addon.options
+                          : mode == ONLINE_HYBRID ? addon.options & ~(1u << OPT_CONNECT | 1u << OPT_QUICK)
+                                                  : 0;
+        int ext = addon_on && (theirs & 1u << o);
         owners[o] = ext ? OWN_EXT : mode == ONLINE_SIMULATED || mode == ONLINE_HYBRID ? OWN_SIM : OWN_GAME;
     }
-    const char *k = cfg_get("XCX_ONLINE_OWNERS");   // test knob: "friends:game,create:ext"
+#ifndef XCX_NO_TEST_HOOKS
+    const char *k = test_key("XCX_ONLINE_OWNERS");   // test key (environment only): "friends:game,create:ext"
+#else
+    const char *k = NULL;
+#endif
     if (k && *k) {
         char buf[256];
         snprintf(buf, sizeof buf, "%s", k);

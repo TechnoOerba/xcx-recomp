@@ -1,6 +1,6 @@
 // Game tab, group Online: simulated online (sim_online.c, online_route.c, sim_text.c). Rows: runtime/cfg_rows/README.md.
 CFG_ROW("ONLINE_MODE", "game", "simulated", "off|simulated|coop|hybrid", RESTART)   // sim_online.c online_mode: the Online row
-CFG_ROW("SIM_ONLINE", NULL, "1", "0|1", RESTART)   // sim_online.c: the patch set; an older ini's Simulated online switch (with its text: sim_text.c)
+CFG_ROW("SIM_ONLINE", NULL, "1", "0|1", RESTART)   // the patch set's key; online_mode decides (online_owners_init)
 CFG_ROW("SIM_ACTIVITY", "game", "steady", "quiet|steady|lively", LIVE)   // sim_roster.c: how many squad mates are online
 CFG_ROW("SIM_WORLD", "game", "living", "classic|living", RESTART)   // sim_online.c sim_living: Online world
 CFG_KEY("SIM_BUILTIN_MODS")   // sim_mods.c: 0 = don't install the built-in Simulated Online mods
@@ -8,8 +8,6 @@ CFG_KEY("SIM_PACKS")          // sim_cast.c: content packs folder
 // squad tasks (squad_local.c): the patch set (tests: on without connecting)
 CFG_KEY("SQUAD_TASKS")
 // Test knobs, read with cfg_get (each file's header says what a knob does).
-// online_route.c
-CFG_KEY("ONLINE_OWNERS")
 // sim_build.c
 CFG_KEY("SIM_ITEM_NAMES")
 // sim_cards.c
@@ -49,8 +47,6 @@ CFG_KEY("SIM_NEMESIS_CLOCK")
 // sim_online.c
 CFG_KEY("SIM_FRIENDS")
 CFG_KEY("SIM_HEADGEAR")
-CFG_KEY("SIM_JOINED")
-CFG_KEY("SIM_LEAVE_AFTER")
 CFG_KEY("SIM_LOOK")
 CFG_KEY("SIM_NOTICE")
 CFG_KEY("SIM_PORTRAIT_SQUAD")

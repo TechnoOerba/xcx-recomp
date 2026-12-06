@@ -133,8 +133,7 @@
 # Online mode (the Game tab, group Online): simulated (default) lets Connect to Server join a squad that lives on this
 # computer, with no server; nothing connects to the internet. off leaves online play as the game has it. coop and
 # hybrid hand all or part of online play to a co-op add-on (docs/sim-online/coop.md); without one they run as
-# simulated. Takes effect when the game next starts. Game version 2.0.0 only. An ini without this key follows the
-# older sim_online = 0|1 (0 = off, 1 = simulated).
+# simulated. Takes effect when the game next starts. Game version 2.0.0 only.
 # online_mode = simulated
 # Squad activity (the Game tab, under Online mode): how many squad mates are online, following this computer's
 # clock (quietest overnight, busiest in the evening and at weekends). quiet: a few at night, up to about 14 on weekend

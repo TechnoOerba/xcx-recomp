@@ -11,17 +11,23 @@
 static const char *mode_setting, *owners_setting;
 const char *cfg_get(const char *key) {
     if (!strcmp(key, "XCX_ONLINE_MODE")) return mode_setting;
-    if (!strcmp(key, "XCX_ONLINE_OWNERS")) return owners_setting;
     return NULL;
 }
+void plat_mutex_lock(PlatMutex *m) { (void)m; }
+void plat_mutex_unlock(PlatMutex *m) { (void)m; }
+const char *test_key(const char *key) { return !strcmp(key, "XCX_ONLINE_OWNERS") ? owners_setting : NULL; }
 static char last_log[512];
+static int unknown_logged;   // the line for an online_mode that isn't one of the four
 void rt_log(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(last_log, sizeof last_log, fmt, ap);
     va_end(ap);
+    unknown_logged |= strstr(last_log, "is not off, simulated, coop or hybrid") != NULL;
 }
 
+// What simulated online answers in this build: every option (online_route.c answered[]).
+#define SIMV(o) ((void)(o), OWN_SIM)
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s (log: %s)\n", __FILE__, __LINE__, #c, last_log); fails++; } } while (0)
 
@@ -47,7 +53,7 @@ int main(void) {
     // No add-on: Co-op and Hybrid run as Simulated; nothing to hand out.
     reset("coop");
     CHECK(!online_coop_available() && !online_addon());
-    CHECK(online_route_apply(1) == 1);
+    CHECK(online_route_apply() == 1);
     CHECK(online_mode() == ONLINE_SIMULATED);
     for (int o = 0; o < OPT_COUNT; o++) CHECK(online_owner(o) == OWN_SIM);
 
@@ -69,13 +75,13 @@ int main(void) {
     CHECK(online_addon_register(&b) == 0 && !strcmp(online_addon()->name, "test add-on"));
 
     // Co-op: what it registered is its own, the rest the game's; nothing of ours runs.
-    CHECK(online_route_apply(1) == 0);
+    CHECK(online_route_apply() == 0);
     CHECK(online_mode() == ONLINE_COOP);
     for (int o = 0; o < OPT_COUNT; o++) CHECK(online_owner(o) == (PRIVATE & 1u << o ? OWN_EXT : OWN_GAME));
 
     // Late: once the table is filled, a registration is logged and ignored.
     reset("coop");
-    CHECK(online_route_apply(1) == 1 && online_mode() == ONLINE_SIMULATED);   // no add-on yet: Simulated
+    CHECK(online_route_apply() == 1 && online_mode() == ONLINE_SIMULATED);   // no add-on yet: Simulated
     a = fake();
     CHECK(online_addon_register(&a) == 0 && !online_coop_available() && strstr(last_log, "after the Online mode"));
     CHECK(online_mode() == ONLINE_SIMULATED);
@@ -85,17 +91,32 @@ int main(void) {
     a = fake();
     a.options = 1u << OPT_FRIENDS;
     CHECK(online_addon_register(&a) == 1);
-    CHECK(online_route_apply(1) == 1 && online_mode() == ONLINE_HYBRID);
-    for (int o = 0; o < OPT_COUNT; o++) CHECK(online_owner(o) == (o == OPT_FRIENDS ? OWN_EXT : OWN_SIM));
+    CHECK(online_route_apply() == 1 && online_mode() == ONLINE_HYBRID);
+    for (int o = 0; o < OPT_COUNT; o++) CHECK(online_owner(o) == (o == OPT_FRIENDS ? OWN_EXT : SIMV(o)));
+
+    // Hybrid keeps the division squad simulated: an add-on that registers Connect to Server and Join Your Division
+    // too gets only the rest.
+    reset("hybrid");
+    a = fake();
+    a.options = PRIVATE | 1u << OPT_CONNECT | 1u << OPT_QUICK;
+    CHECK(online_addon_register(&a) == 1);
+    CHECK(online_route_apply() == 1);
+    for (int o = 0; o < OPT_COUNT; o++) CHECK(online_owner(o) == (PRIVATE & 1u << o ? OWN_EXT : SIMV(o)));
+    // ... while Co-op hands them over.
+    reset("coop");
+    a = fake();
+    a.options = PRIVATE | 1u << OPT_CONNECT | 1u << OPT_QUICK;
+    CHECK(online_addon_register(&a) == 1);
+    CHECK(online_route_apply() == 0 && online_owner(OPT_CONNECT) == OWN_EXT && online_owner(OPT_QUICK) == OWN_EXT);
 
     // Simulated and Off: a registered add-on serves nothing.
     reset("simulated");
     a = fake();
-    CHECK(online_addon_register(&a) == 1 && online_route_apply(1) == 1);
-    for (int o = 0; o < OPT_COUNT; o++) CHECK(online_owner(o) == OWN_SIM);
+    CHECK(online_addon_register(&a) == 1 && online_route_apply() == 1);
+    for (int o = 0; o < OPT_COUNT; o++) CHECK(online_owner(o) == SIMV(o));
     reset("off");
     a = fake();
-    CHECK(online_addon_register(&a) == 1 && online_route_apply(1) == 0);
+    CHECK(online_addon_register(&a) == 1 && online_route_apply() == 0);
     for (int o = 0; o < OPT_COUNT; o++) CHECK(online_owner(o) == OWN_GAME);
 
     // Size: an add-on built with a shorter struct (up to options) is read that far; its handlers read as NULL.
@@ -126,19 +147,36 @@ int main(void) {
     a.options = PRIVATE | 1u << 30;
     CHECK(online_addon_register(&a) == 1 && online_addon()->options == PRIVATE);
 
-    // The test knob still overrides single options after the add-on's routing.
+    // The test key still overrides single options after the add-on's routing.
     reset("hybrid");
     a = fake();
     CHECK(online_addon_register(&a) == 1);
     owners_setting = "create:game";
-    online_route_apply(1);
+    online_route_apply();
     CHECK(online_owner(OPT_CREATE) == OWN_GAME && online_owner(OPT_FRIENDS) == OWN_EXT && online_owner(OPT_QUICK) == OWN_SIM);
 
-    // An older ini (no online_mode) follows sim_online.
+    // A game build without the patch set: Off, the add-on let go, a later one refused.
+    reset("coop");
+    a = fake();
+    CHECK(online_addon_register(&a) == 1);
+    online_route_close();
+    CHECK(online_mode() == ONLINE_OFF && !online_addon() && !online_coop_available());
+    a = fake();
+    CHECK(online_addon_register(&a) == 0 && !online_addon());
+    for (int o = 0; o < OPT_COUNT; o++) CHECK(online_owner(o) == OWN_GAME);
+
+    // No online_mode, or one that isn't one of the four: Simulated, the row's default (logged when it was set to
+    // something else); the menu row (online_mode_setting) shows what a start runs.
     reset(NULL);
-    CHECK(online_route_apply(0) == 0 && online_mode() == ONLINE_OFF);
-    reset(NULL);
-    CHECK(online_route_apply(1) == 1 && online_mode() == ONLINE_SIMULATED);
+    unknown_logged = 0;
+    CHECK(online_mode_setting() == ONLINE_SIMULATED);
+    CHECK(online_route_apply() == 1 && online_mode() == ONLINE_SIMULATED && !unknown_logged);
+    reset("bogus");
+    CHECK(online_mode_setting() == ONLINE_SIMULATED);
+    unknown_logged = 0;
+    CHECK(online_route_apply() == 1 && online_mode() == ONLINE_SIMULATED && unknown_logged);
+    reset("hybrid");
+    CHECK(online_mode_setting() == ONLINE_HYBRID);   // as set: the add-on check is online_route_apply's
 
     if (fails) return 1;
     printf("ok: online_route.c registration and routing\n");

@@ -552,7 +552,7 @@ site squad_local main 17db70 36000188 1400000c   # enemy: tbz w8, #0, 17dba0 -> 
 site squad_local main 17de2c b4001e76 52800038   # item: cbz x22, 17e1f8 -> mov w24, #1 (session counts as valid)
 site squad_local main 17c5f0 370007e8 d503201f   # counter: tbnz w8, #0, 17c6ec -> nop
 
-# Simulated online (runtime/sim_online.c; the Game tab's Simulated online switch, default on):
+# Simulated online (runtime/sim_online.c; switched at start by the Game tab's Online mode row, default Simulated):
 # the game's online manager answers from host stand-ins, so Connect to Server and the squad screens work with no
 # server. The online page (main+0x7162dc, every frame) starts its state machine only when main+0xc8860 (the online
 # manager is up) says yes, and otherwise parks in state 0x1b.
@@ -561,10 +561,10 @@ set sim_online XCX_SIM_ONLINE 1
 # without a task) keeps the last enemy in the patch page: its id (w1) at +0x7f0 and a running count at +0x7f4, which
 # simulated online reads for the chat's {yourlast} (sim_vars_world.c). x16 and x17 are scratch at a call.
 site sim_online main 17dad0 79403808 @page:x16 b907f201 b947f611 11000631 b907f611 79403808
-# The site is the second instruction (str x19, [sp, #0x10]), after the frame push, so the first stays the game's: a
-# checked entry hook there (jmars125/xcx-recomp#142 hooks this function) runs first, and a code patch on a hooked
-# entry stops its generator. The push only stored x29 and x30: popping it is add sp, sp, #0x20.
-site sim_online main c8864 f9000bf3 52800020 910083ff d65f03c0   # online available: mov w0, #1; pop; ret
+# main+0xc8860 answers (manager != 0) & main+0x4e3fa0(manager). The site is that call (bl main+0x4e3fa0), so the null
+# check stays the game's and its entry stays clear for a checked entry hook there (jmars125/xcx-recomp#142 hooks this
+# function): the manager, when there is one, says it is up.
+site sim_online main c8880 94106dc8 52800020   # online available: mov w0, #1
 # Tried and taken out: holding Nintendo's client library's
 # connection state at "connected" crashes inside it (main+0xba8e10); answering yes at the game's own manager queries
 # main+0x4dd310 (connected) and main+0x4dd3b8 (logged in) crashes at main+0x165b20, a feature that then uses the

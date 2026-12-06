@@ -624,15 +624,17 @@ static int lookup_mods(const char *key, char *out, size_t cap, const char *mount
 // copy the game would otherwise read (a mod's or the mods' merge, else the game's own) and served in its place.
 static int lookup(const char *key, char *out, size_t cap, const char *mount) {
     if (!sim_text_wanted(key)) return lookup_mods(key, out, cap, mount);
-    if (!mount || !out) return 1;   // asked only whether a file stands in for the game's: ours does
     static PlatMutex sim_lock = PLAT_MUTEX_INIT;
     static char served[ROMFS_MOD_PATH_CAP];
     static int state;   // 0 not made yet, 1 made, -1 failed (the usual copy is served)
+    // Asked only whether a file stands in for the game's: ours does, unless making it failed.
+    if (!mount || !out) return __atomic_load_n(&state, __ATOMIC_RELAXED) >= 0 || lookup_mods(key, out, cap, mount);
     plat_mutex_lock(&sim_lock);
     if (!state) {
         char base[ROMFS_MOD_PATH_CAP];
         int has = lookup_mods(key, base, sizeof base, mount);
-        state = sim_text_serve(key, mount, has ? base : NULL, served, sizeof served) ? 1 : -1;
+        __atomic_store_n(&state, sim_text_serve(key, mount, has ? base : NULL, served, sizeof served) ? 1 : -1,
+                         __ATOMIC_RELAXED);
     }
     int ok = state > 0 && strlen(served) < cap;
     if (ok) strcpy(out, served);
@@ -710,13 +712,13 @@ uint64_t romfs_mod_declines(uint64_t list, uint64_t path) {
         return list;
     }
     one[strlen(one) + 1] = 0;
-    if (__atomic_fetch_add(&claim_logs, 1, __ATOMIC_RELAXED) < 64) rt_log("romfs mods: %s from a mod", one);
+    if (__atomic_fetch_add(&claim_logs, 1, __ATOMIC_RELAXED) < 64) rt_log("romfs mods: %s from %s", one, sim_text_wanted(one) ? "simulated online" : "a mod");
     return (uint64_t)(uintptr_t)one;
 }
 
 int romfs_mod_file(const char *path, char *out, size_t cap) {
     maybe_reload();
-    if (!path) return 0;
+    if (!path || (!__atomic_load_n(&nfiles, __ATOMIC_RELAXED) && !sim_text_wanted(NULL))) return 0;
     char key[1024], mount[64] = "";
     const char *colon = strchr(path, ':');
     if (colon && (size_t)(colon - path) < sizeof mount) {

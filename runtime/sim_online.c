@@ -19,6 +19,7 @@
 #include "platform/platform.h"
 #include "sim_cards.h"
 #include "ui_text.h"
+#include "test_hooks.h"
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,9 +31,14 @@ int rt_world_loaded(void);   // romfs_mods.c
 enum { SIM_SLOTS = 0x400, SIM_NSLOTS = 32 };   // patch page +0x400..+0x4ff: host function addresses
 _Static_assert(SIM_SLOTS + 8 * SIM_NSLOTS <= 0x1000, "the simulated online slots must fit on the patch page");
 
-static int joined, sim_set = -1, join_on_load, leave_after_s, connected_seen;
-static unsigned long calls[SIM_NSLOTS];
+static int sim_set = -1, join_on_load, leave_after_s;
+// The squad state: written by the game's online manager calls and the controller poll, read by them and by a co-op
+// add-on's thread (online_session), so read and written whole with relaxed atomics.
+static int joined, connected_seen, ext_session;
 static uint64_t joined_at;
+#define GET(v) __atomic_load_n(&(v), __ATOMIC_RELAXED)
+#define SET(v, x) __atomic_store_n(&(v), (x), __ATOMIC_RELAXED)
+static unsigned long calls[SIM_NSLOTS];
 
 static uint64_t now_s(void) {
     struct timespec ts;
@@ -41,8 +47,9 @@ static uint64_t now_s(void) {
 }
 
 static void join(const char *how) {
-    if (!joined) rt_log("sim online: joined a squad (%s)", how);
-    joined = 1, joined_at = now_s();
+    if (!GET(joined)) rt_log("sim online: joined a squad (%s)", how);
+    SET(joined_at, now_s());
+    __atomic_store_n(&joined, 1, __ATOMIC_RELEASE);   // a poll that sees joined (acquire) sees this join's time
     // In a division's squad (yours, or one you visit) the feed tells you its passcode, the way back to it after a
     // visit. A passcode join shows it on the game's Private Squad Details screen already, and so do
     // private and friends' squads. Living Mira only: in Classic there are no division squads.
@@ -58,8 +65,8 @@ static void join(const char *how) {
 }
 
 static void leave(const char *why) {
-    if (joined) rt_log("sim online: left the squad (%s)", why);
-    joined = 0, connected_seen = 0;
+    if (GET(joined)) rt_log("sim online: left the squad (%s)", why);
+    SET(joined, 0), SET(connected_seen, 0);
     sim_roster_set_mode(0, -1);
 }
 
@@ -87,7 +94,7 @@ static void sim_logged_in(Cpu *c) {
     c->sp += 0x20;
     int ours = sim_owns(OPT_CONNECT);
     log_call(0, ours ? "logged in? yes" : "logged in? no (Connect to Server is not ours)", c);
-    if (ours) connected_seen = 1;   // Connect to Server got this far: the online screens may ask for the Nemesis
+    if (ours) SET(connected_seen, 1);   // Connect to Server got this far: the online screens may ask for the Nemesis
     c->x[0] = (uint64_t)ours;
 }
 
@@ -138,20 +145,26 @@ static void sim_quick_assignment(Cpu *c) {
 // main+0x1659dc -> 0x165a20 -> main+0x4ef090 (x0 the online state, x1 the name, x8 the result's shared pointer)) and
 // keeps it (the feature's +0x38). A stand-in is a zeroed block with state +0x140 = 2 (live); its readers that only look
 // at fields work on it as they are; the ones that reach into Nintendo's library are redirected here.
+// One opens per Connect to Server in our runs (a feature keeps its session for the run), so 8 is room to spare. Past
+// that the blocks are handed out again, oldest first, as they are (still live): a null session crashes its reader
+// (main+0x165b20); the stand-ins carry no data of their own to mix up.
 enum { SESS_SIZE = 0x400, SESS_MAX = 8 };
 static _Alignas(16) uint8_t sessions[SESS_MAX][SESS_SIZE];
 static int nsessions;
 
 static void sim_open_session(Cpu *c) {
-    uint64_t out = c->x[8], s = 0;
+    uint64_t out = c->x[8];
     const char *name = (const char *)(uintptr_t)c->x[1];
-    if (nsessions < SESS_MAX) {
-        uint8_t *b = sessions[nsessions++];
+    int i = nsessions++;
+    uint8_t *b = sessions[i % SESS_MAX];
+    if (i < SESS_MAX) {
         memset(b, 0, SESS_SIZE);
         uint32_t live = 2;
         memcpy(b + 0x140, &live, 4);
-        s = (uint64_t)(uintptr_t)b;
+    } else if (i == SESS_MAX) {
+        rt_log("sim online: more than %d sessions opened: handing out the stand-ins again", SESS_MAX);
     }
+    uint64_t s = (uint64_t)(uintptr_t)b;
     uint64_t pair[2] = {s, 0};   // no control block: the shared pointer never frees it
     memcpy((void *)(uintptr_t)out, pair, 16);
     rt_log("sim online: open session %d (name %#llx, from main+%#llx): %#llx", nsessions, (unsigned long long)c->x[1],
@@ -204,15 +217,20 @@ static void sim_is_friend(Cpu *c) {
 // main+0x4dfc7c (Play with Friends: ask to join a friend's squad; x0 the online manager, x1 the friend's parsed id;
 // returns the request's number, +0xd90 + 1): online it sends the request, marks it waiting (+0xd88 = -1) and the reply
 // (main+0x4dfe3c) fills in the request number (+0xd10), a result block (+0xd40, its first byte set) and a status
-// (+0xd88: 0 joined, 5 timed out). The Squad Select screen (main+0x6af0c0) polls main+0x4dfdc4 and, on 0, goes on to
+// (+0xd88: 0 joined, 5 timed out). The Squad Select screen (main+0x6af0c0) polls main+0x4dfdc4, which reads the
+// status only for the request it asks about with a result block present (else it answers 6), and on 0 goes on to
 // the matchmaking step Quick Assignment uses (state 7, sim_quick_assignment). For one of our BLADEs (an address id
-// 10.77.hi.lo) the reply is posted at once: joined, into a squad with them. Anyone else: no reply, so it times out.
+// 10.77.hi.lo) the reply is posted at once: joined, into a squad with them. Anyone else: the reply is written as a
+// timeout, as offline.
 static void sim_join_friend(Cpu *c) {
     uint64_t mgr = c->x[0];
     const uint8_t *id = (const uint8_t *)(uintptr_t)c->x[1];
     log_call(10, "join a friend's squad", c);
     uint64_t *num = (uint64_t *)(uintptr_t)(mgr + 0xd90), rid = ++*num;
     c->x[0] = rid;
+    memcpy((void *)(uintptr_t)(mgr + 0xd10), &rid, 8);   // the request this reply is for
+    memset((void *)(uintptr_t)(mgr + 0xd40), 0, 0x40);   // its result block: present, empty
+    *(uint8_t *)(uintptr_t)(mgr + 0xd40) = 1;
     if (!sim_owns(OPT_FRIENDS) || !(parsed_is_blade(id))) {
         *(int32_t *)(uintptr_t)(mgr + 0xd88) = 5;   // nobody answers: timed out
         return;
@@ -221,9 +239,6 @@ static void sim_join_friend(Cpu *c) {
     const char *name = "?";
     int div;
     sim_roster_member(host, &name, &div);
-    memset((void *)(uintptr_t)(mgr + 0xd40), 0, 0x40);
-    *(uint8_t *)(uintptr_t)(mgr + 0xd40) = 1;
-    *(uint64_t *)(uintptr_t)(mgr + 0xd10) = rid;
     *(int32_t *)(uintptr_t)(mgr + 0xd88) = 0;   // joined
     sim_roster_set_mode(1, host);
     friend_join_pending = 1;
@@ -329,7 +344,7 @@ static void sim_join_passcode(Cpu *c) {
 static void sim_squad_passcode(Cpu *c) {
     char *out = (char *)(uintptr_t)c->x[8];
     char code[8] = "";
-    if (joined) sim_roster_squad_passcode(code);
+    if (GET(joined)) sim_roster_squad_passcode(code);
     snprintf(out, 16, "%s", code);
     log_call(13, "squad passcode", c);
 }
@@ -357,24 +372,21 @@ static void sim_session_update(Cpu *c) { log_call(6, "session update", c); }
 // ---- Who serves each Online option: the routing table is runtime/online_route.c (shared with a co-op add-on, which
 // registers there). At start it fills the table from the Online row's mode; the patch set runs while any option is
 // ours, so Off and Co-op leave the game's code as shipped.
-static int ext_session;
-
-static void online_owners_init(void) { rt_patch_switch(sim_set, online_route_apply(rt_patch_enabled(sim_set))); }
+static void online_owners_init(void) { rt_patch_switch(sim_set, online_route_apply()); }
 
 int sim_owns(int opt) { return sim_online_active() && online_owner(opt) == OWN_SIM; }
 
 // Who holds the squad session: ours (joined through one of our options) or an external owner's, which says so
 // through online_ext_session. Every "are we in a squad" question should go through here as owners mix.
-int online_session(void) { return joined ? SESSION_SIM : ext_session ? SESSION_EXT : SESSION_NONE; }
+int online_session(void) { return GET(joined) ? SESSION_SIM : GET(ext_session) ? SESSION_EXT : SESSION_NONE; }
 // A co-op add-on's squad takes the three hire slots for its players, so from its start our scouting and recruits leave
 // the slots alone (online_ext_on), and recruits in the party head home at once (sim_recruit_ext_session).
 void online_ext_session(int on) {
-    int began = on && !ext_session;
-    if (ext_session != !!on) rt_log("sim online: external session %s", on ? "began" : "ended");
-    ext_session = !!on;
-    if (began) sim_recruit_ext_session();
+    int was = __atomic_exchange_n(&ext_session, !!on, __ATOMIC_RELAXED);
+    if (was != !!on) rt_log("sim online: external session %s", on ? "began" : "ended");
+    if (on && !was) sim_recruit_ext_session();
 }
-int online_ext_on(void) { return ext_session; }
+int online_ext_on(void) { return GET(ext_session); }
 
 static const struct { int slot; const char *name; GuestFn fn; } fns[] = {
     {0, "sim online: logged in", sim_logged_in},
@@ -398,15 +410,19 @@ static const struct { int slot; const char *name; GuestFn fn; } fns[] = {
 // After rt_patches_init, before hostfn_seal (boot.c).
 void sim_online_init(void) {
     uint8_t *page = rt_patch_page();
-    if (!page || (sim_set = rt_patch_set("sim_online")) < 0) return;
+    if (!page || (sim_set = rt_patch_set("sim_online")) < 0) {
+        online_route_close();   // no online play to route on this game build
+        return;
+    }
     online_owners_init();   // the Online row's mode; switches the set to match (Off and Co-op: the game's code)
     sim_nemesis_init();     // the Nemesis screen patches follow its owner
     sim_recruit_init();     // Accept and Recruit: simulated BLADEs answer the call (sim_recruit.c, slot 16)
     sim_scout_init();       // the Scout Console's search: the cast's BLADEs (sim_scout.c, slot 31)
-    const char *j = cfg_get("XCX_SIM_JOINED");   // test knob: in a squad as soon as the world loads
-    join_on_load = j && *j && strcmp(j, "0");
-    const char *l = cfg_get("XCX_SIM_LEAVE_AFTER");   // test knob: leave the squad this many seconds after joining
+#ifndef XCX_NO_TEST_HOOKS
+    join_on_load = test_key_set("XCX_SIM_JOINED");   // test key: in a squad as soon as the world loads
+    const char *l = test_key("XCX_SIM_LEAVE_AFTER");   // test key: leave the squad this many seconds after joining
     leave_after_s = l && *l ? atoi(l) : 0;
+#endif
     failed_status_fn = hostfn_register("sim online: failed job status", sim_job_failed);
     for (size_t i = 0; i < sizeof fns / sizeof *fns; i++) {
         uint64_t a = hostfn_register(fns[i].name, fns[i].fn);
@@ -414,8 +430,8 @@ void sim_online_init(void) {
     }
 }
 
-int sim_online_joined(void) { return joined; }
-int sim_online_connected(void) { return joined || connected_seen; }   // logged in by Connect to Server, or in a squad
+int sim_online_joined(void) { return GET(joined); }
+int sim_online_connected(void) { return GET(joined) || GET(connected_seen); }   // logged in by Connect to Server, or in a squad
 
 // ---- the game's top-left notices (the online update posts its squad-disband notice this way, main+0x15af5c..)
 // NOTICE_FN(notice, str1, str2, 0, 0, &out, caption, args): notice = a row of the MNU_SocialInfo table (1-based; the
@@ -480,7 +496,7 @@ void sim_notice_queue_from(unsigned msg, const char *name, int who) { queue_post
 void sim_notice_queue_num(unsigned msg, uint64_t num) { queue_post(msg, "", -1, num); }
 
 static void queue_post(unsigned msg, const char *name, int who, uint64_t num) {
-    if (!joined || !sim_owns(OPT_FEED)) return;
+    if (!GET(joined) || !sim_owns(OPT_FEED)) return;
     if (qlen == NQ) return;   // full: drop the news rather than flood the screen
     int i = (qhead + qlen++) % NQ;
     queue[i].msg = msg;
@@ -564,7 +580,7 @@ static void portraits_pump(Cpu *c);
 void sim_notice_pump(Cpu *c) {
     sim_chat_poll();   // the talkers' lines go into this queue too
     if (rt_world_loaded()) portraits_pump(c);   // faces for our own notices (sim_portrait)
-    if (!joined) {
+    if (!GET(joined)) {
         qlen = 0;
         return;
     }
@@ -892,7 +908,7 @@ static int followed_fill(Cpu *c, uint64_t o) {
         int div, online = 0;
         if (!sim_roster_member(ids[i], &name, &div)) continue;
         fill_record(r, ids[i], name, div, 0);
-        for (int j = 0; j < sq && !online && joined; j++) online = sq_ids[j] == ids[i];
+        for (int j = 0; j < sq && !online && GET(joined); j++) online = sq_ids[j] == ids[i];
         online = online || sim_roster_is_online(ids[i]);
         if (online) {
             r[0x50 + 0x378] |= 1;   // Online in the row (main+0x6b1d00: entry +0x378 bit 0)
@@ -924,7 +940,7 @@ int sim_online_blade_block(uint8_t *block, int id) {
 
 static void members_update(void) {
     roster_dump();
-    if (!joined) {
+    if (!GET(joined)) {
         if (members_s > 1) memcpy((void *)(uintptr_t)(members_s + 0x10d8), members_old, sizeof members_old);
         members_s = 0;
         return;
@@ -975,7 +991,7 @@ void sim_notice_test(Cpu *c) {
     static int next;
     static uint64_t at;
     const char *e = cfg_get("XCX_SIM_NOTICE");
-    if (!e || !*e || !joined) return;
+    if (!e || !*e || !GET(joined)) return;
     if (!at) at = now_s() + 45;
     if (now_s() < at) return;
     if (!strncmp(e, "squad:", 6)) {   // "squad:<message>[:<count>]": that notice about the Player List's top rows (6), once
@@ -1022,14 +1038,15 @@ int sim_living(void) {
     return living;
 }
 
-// Every controller read (ov_input.c through squad_local_on_input): leaving, and the test knobs.
+// Every controller read (ov_input.c through squad_local_on_input): leaving the squad, and the test keys.
 void sim_online_poll(void) {
     if (sim_set < 0) return;
     members_update();
-    if (!rt_patch_enabled(sim_set)) return;
+    if (!sim_online_active()) return;
     int loaded = rt_world_loaded();
-    if ((joined || connected_seen) && !loaded) leave("back at the title");
-    if (!joined && loaded && join_on_load) join_on_load = 0, join("test knob XCX_SIM_JOINED");
-    if (joined && leave_after_s > 0 && now_s() >= joined_at + (uint64_t)leave_after_s)
-        leave_after_s = 0, leave("test knob XCX_SIM_LEAVE_AFTER");
+    if ((GET(joined) || GET(connected_seen)) && !loaded) leave("back at the title");
+    if (!GET(joined) && loaded && join_on_load) join_on_load = 0, join("test key XCX_SIM_JOINED");
+    if (__atomic_load_n(&joined, __ATOMIC_ACQUIRE) && leave_after_s > 0 &&
+        now_s() >= GET(joined_at) + (uint64_t)leave_after_s)
+        leave_after_s = 0, leave("test key XCX_SIM_LEAVE_AFTER");
 }

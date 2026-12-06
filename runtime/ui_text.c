@@ -239,10 +239,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_SIM_ONLINE] = "Online mode",
     [UI_MENU_SIM_ONLINE_DESC] = "Simulated: online play with no server. Connect to Server (Online in the main "
                                 "menu) joins a squad that lives on this computer, with hourly squad tasks that "
-                                "pay Material Tickets. Off: the game's default, no online play. Co-op (play with "
-                                "real players) and Hybrid (your division simulated, friends and private squads "
-                                "real) are coming with the co-op add-on; until then they run as Simulated. Takes "
-                                "effect at the next start.",
+                                "pay Material Tickets. Off: online play as the game ships, which can't connect. "
+                                "Co-op (play with real players) and Hybrid (your division simulated, friends and "
+                                "private squads real) are coming with the co-op add-on; until then they run as "
+                                "Simulated. Takes effect at the next start.",
     [UI_MENU_ONLINE_OFF] = "Off", [UI_MENU_ONLINE_SIMULATED] = "Simulated", [UI_MENU_ONLINE_COOP] = "Co-op",
     [UI_MENU_ONLINE_HYBRID] = "Hybrid", [UI_MENU_ONLINE_SOON] = "Coming soon",
     [UI_MENU_SIM_ACTIVITY] = "Squad activity",
@@ -853,8 +853,8 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_BLOOM_ORIGINAL] = "Как в игре", [UI_MENU_BLOOM_SOFT] = "Мягкое", [UI_MENU_BLOOM_STRONG] = "Сильное", [UI_MENU_BLOOM_INTENSE] = "Интенсивное",
     [UI_MENU_SIM_ONLINE_GROUP] = "Онлайн",
     [UI_MENU_SIM_ONLINE] = "Онлайн-режим",
-    [UI_MENU_SIM_ONLINE_DESC] = "«Имитация»: онлайн без сервера, отряд живёт на этом компьютере. «Выкл.»: без "
-                                "онлайна. «Совместная игра» и «Гибрид» появятся с дополнением для совместной "
+    [UI_MENU_SIM_ONLINE_DESC] = "«Имитация»: онлайн без сервера, отряд живёт на этом компьютере. «Выкл.»: онлайн как "
+                                "в игре, без подключения. «Совместная игра» и «Гибрид» появятся с дополнением для совместной "
                                 "игры, пока работают как «Имитация». Вступает в силу после перезапуска.",
     [UI_MENU_ONLINE_OFF] = "Выкл.", [UI_MENU_ONLINE_SIMULATED] = "Имитация",
     [UI_MENU_ONLINE_COOP] = "Совместная игра", [UI_MENU_ONLINE_HYBRID] = "Гибрид",

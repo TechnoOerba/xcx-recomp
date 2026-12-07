@@ -8,7 +8,16 @@
 #include <stdarg.h>
 #include "../runtime/romfs_mods.c"
 
-void rt_log(const char *fmt, ...) { (void)fmt; }
+static char logged[4096];   // every log line since the check last cleared it, one per line
+void rt_log(const char *fmt, ...) {
+    size_t used = strlen(logged);
+    va_list ap;
+    va_start(ap, fmt);
+    if (used + 2 < sizeof logged) vsnprintf(logged + used, sizeof logged - used - 1, fmt, ap);
+    va_end(ap);
+    used = strlen(logged);
+    if (used + 1 < sizeof logged) strcat(logged, "\n");
+}
 void rt_mods_shutdown(void) {}   // the platform file's exit path
 // the test hooks are off here (XCX_ROMFS_TRACE's call sits behind TEST_HOOKS_ON())
 int g_test_hooks;
@@ -18,6 +27,14 @@ void test_romfs_trace(const char *key) { (void)key; }
 int bdat_merge_serve(const char *mount, const char *key, const BdatModFiles *mods, int n, char *out, size_t cap) {
     (void)mount; (void)key; (void)mods; (void)n; (void)out; (void)cap;
     return 0;
+}
+// Requirements (runtime/mod_state.c's mod_requires_unmet) stand in: mod c needs "globe", on while globe_on; mod e's
+// requires is not a list of names (2, whatever is on).
+static int globe_on;
+int mod_requires_unmet(const char *folder, char *why, size_t cap) {
+    int unmet = !strcmp(folder, "e") ? 2 : !strcmp(folder, "c") && !globe_on;
+    if (why && cap) snprintf(why, cap, "%s", unmet == 1 ? "globe" : "");
+    return unmet;
 }
 // No mod.json hand-out here (runtime/mod_ids.c): no mod's numbers move.
 int mod_ids_moved(const char *mod) {
@@ -172,6 +189,33 @@ int main(void) {
     verify(lookup("f/fail.bin", NULL, 0, NULL) && lookup("f/p.bin", NULL, 0, NULL),
            "claimed: a patch that can't be served above a whole copy, and one that can");
     verify(!lookup("f/failonly.bin", NULL, 0, NULL), "not claimed: a patch that can't be served and no whole copy");
+
+    // a mod whose requirement is unmet is left out as if turned off: its files aren't served and the loaded mods leave
+    // it out, while the list (the Mods tab's) keeps it; met again after a reload (a capability switched on), it is back
+    char ids[ROMFS_MODS_MAX][65];
+    put("romfs-enabled.txt", "a\nc\nb\n");
+    logged[0] = 0;
+    game_reads();
+    verify(strstr(logged, "romfs mods: c left out: needs globe (unknown to this build, or off)") != NULL,
+           "the log says which mod is left out and what it needs");
+    verify(!romfs_mod_file("rom:/f/c_only.bin", out, sizeof out), "an unmet mod's file is not served");
+    verify(romfs_mods_enabled(ids, ROMFS_MODS_MAX) == 2 && !strcmp(ids[0], "a") && !strcmp(ids[1], "b"),
+           "the loaded mods leave the unmet one out");
+    verify(romfs_mods_priority(ids, ROMFS_MODS_MAX) == 3 && !strcmp(ids[1], "c"), "the list still holds it in its place");
+    globe_on = 1;
+    romfs_mods_reload();
+    game_reads();
+    verify(romfs_mod_file("rom:/f/c_only.bin", out, sizeof out) && ends(out, "/c/romfs/f/c_only.bin"),
+           "met again after a reload: its file is served");
+    verify(romfs_mods_enabled(ids, ROMFS_MODS_MAX) == 3 && !strcmp(ids[1], "c"), "and it is loaded in its place");
+    // a requires that is not a list of names: left out whatever is on, with its own log line
+    put("romfs-enabled.txt", "e\na\n");
+    logged[0] = 0;
+    game_reads();
+    verify(!romfs_mod_file("rom:/f/e_only.bin", out, sizeof out), "a mod whose requires is no list is not served");
+    verify(romfs_mods_enabled(ids, ROMFS_MODS_MAX) == 1 && !strcmp(ids[0], "a"), "nor loaded");
+    verify(strstr(logged, "romfs mods: e left out: its mod.json's requires is not a list of names") != NULL,
+           "and the log says why in its own words");
 
     if (!failures) printf("ok %d\n", checks);
     return failures;

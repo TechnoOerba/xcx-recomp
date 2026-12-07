@@ -35,7 +35,8 @@ still there when they are turned on again.
   `@reward:`), and another mod that picked the same ones doesn't take them. The state is stored by mod id and name,
   not by number, so a later version of the mod may renumber its flags and rewards and keep the player's progress, as
   long as the names stay. `mod.json` may also name new rows and FrontierNav sites (`rows`, `sites`, [mod-ids.md](mod-ids.md)); `regions` may still
-  be a list of bare numbers, as older files have it. `id` defaults to the folder's name; like folder
+  be a list of bare numbers, as older files have it. `requires` names what the build must have for the mod to load
+  ("Mods that need a capability" below). `id` defaults to the folder's name; like folder
   ids it is lower case letters, digits, `.`, `_` and `-`, at most 63 bytes. Names are at most 95 bytes, with no
   quote, backslash or control character (UTF-8 is fine). `regions` lists the map regions that are the mod's own land
   (see "Leaving a mod's land"), up to 16, by the numbers they were given. `type` is the game's flag type (the first argument of its flag test). A
@@ -102,6 +103,44 @@ that a player turns off like any other:
 - **Loads.** `mod_state_loads()` changes each time the state is replaced: a slot loaded, another save or a New Game,
   or mods switched. `mod_state_current()` is 1 only while the state belongs to the save the game holds. So a feature
   reads its values again after each load, and it writes nothing while a load is under way.
+
+## Mods that need a capability
+
+Some mods only make sense on a build that has something a given build may lack, or has switched off. Such a mod says
+so in its `mod.json`:
+
+```json
+{ "id": "ice-shelf", "version": "1", "requires": ["globe"] }
+```
+
+- **Capabilities** are names the runtime's own code registers, on or off (`mod_capability_set` in
+  `runtime/mod_state.h`); a name follows the mod id rule, and a build has at most 32. Which ones a build has, and when
+  each is on, is up to the code that registers it. The mod loader keeps no list of its own. They are not other mods:
+  `requires` here names no mod (unlike `requires=` in a Lua mod's `mod.ini`, which lists the mods it needs), and a
+  mod id written there is a capability no build has, so the mod is never loaded.
+- **A mod whose requirement is unknown to this build, or off, is left out as if it were turned off**
+  (`mod_requires_unmet`; `runtime/romfs_mods.c` asks wherever it reads the enabled mods). Its files aren't served,
+  its tables aren't merged, its map pieces aren't built, its numbers aren't handed out, and its section of the mod
+  state stays dormant like any turned-off mod's. It stays in `romfs-enabled.txt` in its place, so the player's order
+  is kept. The log says so once per look at the list (`romfs mods: ice-shelf left out: needs globe (unknown to this
+  build, or off)`). The Mods tab shows it greyed, on but not loaded, with what it needs, in the library and in the priority
+  list.
+- **Switching a capability applies at once.** The mods are read again, so a mod that needs it comes in or goes out
+  as if the player had switched it, and its saved state comes back with it. As for any mod switched while the game
+  runs, its data tables and map pieces follow at the next start (the Mods tab shows the restart line). So the code
+  that registers a capability does so at boot, before the game opens its first file.
+- A `requires` that is there but not a list of names (a single string, a number in the list, a name outside the mod
+  id rule; a name is compared as written, so one with an escape in it is outside the rule) leaves the mod out as well,
+  and the Mods tab and the log say that its list is not a list of names: a mistake there never loads the mod where it
+  doesn't belong. A `mod.json` that can't be read up to its `requires` (not JSON before it) counts as having none; the
+  mod state reports the file.
+- `romfs_mods.c` reads the requirements when it looks at the list (the files it serves) and the other parts each time
+  they read the enabled mods, so a `requires` edited by hand while the game runs shows in the Mods tab at once but
+  reaches the files at the next change of the enabled mods.
+- Cost: at each change of the enabled mods (or a capability switched) the enabled mods' `mod.json` files are read a
+  few more times (by the file map, the mod state, the number hand-out and map pieces), and about twice a second while
+  the Mods tab is open (its rows, and the map pieces' check for changes); never per frame or per file the game opens.
+- Builds older than this ignore `requires` and load the mod: the key only keeps a mod out of the builds that know it.
 
 ## Setting
 

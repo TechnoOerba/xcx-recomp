@@ -66,3 +66,19 @@ void mod_state_set_value(const char *owner, const char *name, uint32_t v);
 // again. mod_state_current: 1 while the state is the one of the save the game holds (0 during a load and before it).
 uint32_t mod_state_loads(void);
 int mod_state_current(void);
+
+// ---- Requirements (docs/mod-state.md, "Mods that need a capability")
+// A capability is a name the runtime registers for something a build may or may not have (the mod id rule), on or
+// off. A mod's mod.json may require some ("requires": ["globe"]); a mod whose requirement is unknown to this build or
+// off is left out as if it were turned off (runtime/romfs_mods.c), so its saved state stays dormant and comes back
+// with the capability. Registering one that is on, or switching one, has the mods read again; the call waits for a
+// look at the list that is under way (it walks the mods' files), so call it at boot, before the game opens its first
+// file (data tables and map pieces are read at start-up: a later switch reaches them at the next start), or from a
+// thread that may wait that long. A name that breaks the mod id rule, or past 32 names, is logged and not registered.
+void mod_capability_set(const char *name, int on);
+int mod_capability_on(const char *name);
+// 1 when the mod in folder requires a capability that is unknown or off, the names it lacks into why (", " between
+// them); 2 when its "requires" is not a list of names (a string, a number, a name outside the mod id rule), why empty.
+// Either way the mod is left out. 0 when it has none or all are on, and when its mod.json is missing or can't be read
+// up to its requires (not JSON before it: the mod state reports that where it reads the file).
+int mod_requires_unmet(const char *folder, char *why, size_t cap);

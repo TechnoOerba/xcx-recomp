@@ -10,6 +10,7 @@ from there in a fresh, isolated Python. No game files.
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -107,6 +108,49 @@ class FetchTest(unittest.TestCase):
         data, downloaded, err = self.run_fetch(b'an older file', b'something else')
         self.assertTrue(downloaded)
         self.assertIn('pinned', err)
+
+
+class UnpackTest(unittest.TestCase):
+    """make_release.unpack extracts a pinned tarball once per pin, and only the members its filter keeps."""
+
+    def unpack(self, stamp=None, member_filter=None):
+        """unpack() of a two-file tarball into a release-work holding `stamp` (None: nothing unpacked yet);
+        returns (the files extracted, sorted; the stamp afterwards)."""
+        import hashlib
+        import io
+        with tempfile.TemporaryDirectory() as tmp:
+            dl, work, src = Path(tmp) / 'dl', Path(tmp) / 'work', Path(tmp) / 'x-1.0.tar.gz'
+            dl.mkdir()
+            with tarfile.open(src, 'w:gz') as t:
+                for name in ('x-1.0/a.txt', 'x-1.0/pkgs/b.txt'):
+                    info = tarfile.TarInfo(name)
+                    info.size = 1
+                    t.addfile(info, io.BytesIO(b'1'))
+            pin = hashlib.sha256(src.read_bytes()).hexdigest()
+            dest = work / 'x'
+            if stamp is not None:
+                dest.mkdir(parents=True)
+                (dest / 'old.txt').write_text('from an earlier pin')
+                (dest / '.unpacked').write_text(pin if stamp == 'pin' else stamp)
+            with mock.patch.object(mr, 'PINS', {'x': (src.as_uri(), pin)}), mock.patch.object(mr, 'DL', dl),                     mock.patch.object(mr, 'WORK', work), redirect_stdout(StringIO()):
+                mr.unpack('x', member_filter)
+            files = sorted(p.relative_to(dest).as_posix() for p in dest.rglob('*') if p.is_file() and p.name != '.unpacked')
+            return files, (dest / '.unpacked').read_text() == pin
+
+    def test_unpacks_and_stamps_the_pin(self):
+        self.assertEqual(self.unpack(), (['x-1.0/a.txt', 'x-1.0/pkgs/b.txt'], True))
+
+    def test_keeps_a_tree_stamped_with_the_same_pin(self):
+        self.assertEqual(self.unpack(stamp='pin'), (['old.txt'], True))
+
+    def test_unpacks_again_over_an_earlier_pin_or_an_empty_stamp(self):
+        for stamp in ('0' * 64, ''):
+            with self.subTest(stamp=stamp):
+                self.assertEqual(self.unpack(stamp=stamp), (['x-1.0/a.txt', 'x-1.0/pkgs/b.txt'], True))
+
+    def test_member_filter_leaves_members_out(self):
+        files, _ = self.unpack(member_filter=lambda m: m.split('/')[1:2] != ['pkgs'])
+        self.assertEqual(files, ['x-1.0/a.txt'])
 
 
 if __name__ == '__main__':

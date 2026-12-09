@@ -133,8 +133,6 @@ def fetch(name):
     url, want = PINS[name]
     DL.mkdir(parents=True, exist_ok=True)
     path = DL / Path(url.split('?')[0]).name.replace('%7E', '~')
-    if name in ('tcl-linux-src', 'tk-linux-src'):
-        path = DL / f'{name}-9.0.4.tar.gz'   # upstream archives have identical basenames
     if name == 'libvpx-src':
         path = DL / 'libvpx-1.17.0.tar.gz'
     # A cached file that does not match the pin is downloaded again: a cache restored from before a pin changed
@@ -153,11 +151,21 @@ def fetch(name):
     return path
 
 
+def stamp_holds(stamp, pin):
+    """Whether an unpacked tree's stamp names this pin. A tree unpacked from an earlier pin (or by a build that wrote
+    an empty stamp) is unpacked again, so a pin change reaches toolchain/release-work as well as release-dl."""
+    try:
+        return stamp.read_text().strip() == pin
+    except OSError:
+        return False
+
+
 def unpack(name, member_filter=None):
-    """Extract a pinned archive into toolchain/release-work/<name> (once) and return that directory."""
+    """Extract a pinned archive into toolchain/release-work/<name> (once per pin) and return that directory.
+    member_filter: takes a member's path inside the archive, returns whether to extract it (tar archives)."""
     dest = WORK / name
-    stamp = dest / '.unpacked'
-    if stamp.is_file():
+    stamp, want = dest / '.unpacked', PINS[name][1]
+    if stamp_holds(stamp, want):
         return dest
     shutil.rmtree(dest, ignore_errors=True)
     dest.mkdir(parents=True)
@@ -167,8 +175,9 @@ def unpack(name, member_filter=None):
             z.extractall(dest)
     else:
         with tarfile.open(path) as t:
-            t.extractall(dest, filter='data')
-    stamp.write_text('')
+            members = [m for m in t.getmembers() if member_filter is None or member_filter(m.name)]
+            t.extractall(dest, members=members, filter='data')
+    stamp.write_text(want)
     return dest
 
 

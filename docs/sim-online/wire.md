@@ -4,8 +4,8 @@ Every datagram that co-op sends, between two games or between a game and the hub
 header. This page is for whoever writes a transport backend, the hub or a tool that reads captures. The code is
 `runtime/coop_wire.c` (`coop_wire.h`); the plan it belongs to is issue #396.
 
-The header and the split are all that exists so far. Nothing sends a datagram yet: the hub, the transport and its
-backends come in later pull requests and get their own sections here.
+The hub that forwards these datagrams is in [hub.md](hub.md). Nothing sends a datagram yet: the transport and its
+backends come in later pull requests.
 
 ## The header
 

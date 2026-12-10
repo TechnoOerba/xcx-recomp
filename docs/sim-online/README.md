@@ -22,6 +22,7 @@ The squad's people, squad tasks and the rest arrive in the parts that follow, ea
 | [settings.md](settings.md) | players | the Online mode row, its `xcx.ini` key and what it changes |
 | [coop.md](coop.md) | co-op authors, reviewers | the four modes, the routing table, the session, the answer table for the online checks, held party entries, the overlap check |
 | [wire.md](wire.md) | co-op authors, reviewers | the co-op datagram: its 16-byte header, splitting a message over datagrams and joining it |
+| [hub.md](hub.md) | co-op authors, reviewers | the co-op hub: a room's seats, what it forwards and drops, its control messages |
 | [design.md](design.md) | everyone | how simulated online hooks the game, who owns each Online option, what is code |
 | [hooks.md](hooks.md) | reviewers, contributors | every patch site, what it replaces and why |
 | [saves.md](saves.md) | everyone | what is written where, and why a save stays safe |

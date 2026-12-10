@@ -14,13 +14,13 @@
 // next 8 bytes; from the hub there is no token. What follows, per message (docs/sim-online/hub.md has the bytes):
 enum {
     COOP_HUB_HELLO = 1,         // peer: nonce(8). Asks for a seat
-    COOP_HUB_WELCOME = 2,       // hub: peer, creator, capacity, roster, token(8), nonce(8). The seat
-    COOP_HUB_PEER_JOINED = 3,   // hub: peer, roster, seated (0: provisional, told to the creator alone)
+    COOP_HUB_WELCOME = 2,       // hub: peer, creator, capacity, roster, token(8), nonce(8), seatings(4). The seat
+    COOP_HUB_PEER_JOINED = 3,   // hub: peer, roster, seated (0: provisional, told to the creator alone), seating
     COOP_HUB_PEER_LEFT = 4,     // hub: peer, reason, roster
     COOP_HUB_FULL = 5,          // hub: nonce(8). No seat is free
-    COOP_HUB_KICK = 6,          // creator: peer. That member leaves
+    COOP_HUB_KICK = 6,          // creator: peer, its seating. That member leaves
     COOP_HUB_END = 7,           // peer: reason. It leaves; from the creator, the room ends. Hub: reason
-    COOP_HUB_ALIVE = 8,         // peer: nothing more. Hub, in answer: creator, roster
+    COOP_HUB_ALIVE = 8,         // peer: nothing more. Hub, in answer: creator, roster, provisional, seatings(4)
 };
 
 // Why a member left or the room ended.
@@ -36,11 +36,12 @@ enum {
 // Why a datagram was dropped; the index of CoopHub.dropped.
 enum {
     COOP_HUB_DROP_OVERSIZE,     // longer than datagram_max
-    COOP_HUB_DROP_MALFORMED,    // no valid header, or a CONTROL payload of the wrong length or an unknown message
+    COOP_HUB_DROP_MALFORMED,    // no valid header; a CONTROL datagram that is part of a split message, has a payload
+                                // of the wrong length or is an unknown message
     COOP_HUB_DROP_STRANGER,     // its address holds no seat
     COOP_HUB_DROP_SRC,          // src is not the peer id bound to its address
     COOP_HUB_DROP_GENERATION,   // not the room's generation
-    COOP_HUB_DROP_DST,          // dst is the sender, no member, or (CONTROL) not 0
+    COOP_HUB_DROP_DST,          // dst is the sender, no member, or (CONTROL) not 0; a KICK that names no such member
     COOP_HUB_DROP_TO_ALL,       // dst 0 and the kind is not STATE
     COOP_HUB_DROP_PROVISIONAL,  // to or from a provisional seat, and the other end is not the creator
     COOP_HUB_DROP_TOKEN,        // a CONTROL message without the member's token
@@ -77,6 +78,8 @@ typedef struct {
 
 typedef struct {
     uint8_t state;           // COOP_HUB_SEAT_*
+    uint8_t seating;         // how many members this seat has had, modulo 256: it tells two members that had the same
+                             // peer id apart
     uint64_t address;        // where its HELLO came from
     uint64_t token, nonce;
     uint64_t since;          // when it was last heard; of a held seat, when its member left

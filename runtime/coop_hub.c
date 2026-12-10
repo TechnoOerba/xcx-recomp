@@ -81,16 +81,17 @@ static void leave(CoopHub *hub, unsigned i, unsigned reason, int hold, uint64_t 
 
 static void welcome(CoopHub *hub, unsigned i) {
     const CoopHubSeat *s = &hub->seat[i];
-    uint8_t body[5 + 2 * TOKEN] = {COOP_HUB_WELCOME, (uint8_t)(i + 1), hub->creator, hub->config.capacity,
-                                   (uint8_t)coop_hub_roster(hub)};
+    uint8_t body[5 + 2 * TOKEN + COOP_MAX_PEERS] = {COOP_HUB_WELCOME, (uint8_t)(i + 1), hub->creator,
+                                                    hub->config.capacity, (uint8_t)coop_hub_roster(hub)};
     put64(body + 5, s->token);
     put64(body + 5 + TOKEN, s->nonce);
+    for (unsigned k = 0; k < COOP_MAX_PEERS; k++) body[5 + 2 * TOKEN + k] = hub->seat[k].seating;
     say_seat(hub, i, body, sizeof body);
 }
 
 static void joined(CoopHub *hub, unsigned i, unsigned to, int everyone) {
-    uint8_t body[4] = {COOP_HUB_PEER_JOINED, (uint8_t)(i + 1), (uint8_t)coop_hub_roster(hub),
-                       hub->seat[i].state == COOP_HUB_SEAT_SEATED};
+    uint8_t body[5] = {COOP_HUB_PEER_JOINED, (uint8_t)(i + 1), (uint8_t)coop_hub_roster(hub),
+                       hub->seat[i].state == COOP_HUB_SEAT_SEATED, hub->seat[i].seating};
     if (everyone) say_seated(hub, to, body, sizeof body);
     else say_seat(hub, to, body, sizeof body);
 }
@@ -113,6 +114,7 @@ static void hello(CoopHub *hub, CoopHubSeat *bound, uint64_t from, uint64_t nonc
     }
     CoopHubSeat *s = &hub->seat[i];
     *s = (CoopHubSeat){.address = from, .nonce = nonce, .since = now, .joined = now,
+                       .seating = (uint8_t)(s->seating + 1),
                        .token = hub->config.token(hub->config.token_context)};
     if (!hub->creator) hub->creator = (uint8_t)(i + 1);
     s->state = hub->config.confirm_seats && hub->creator != i + 1 ? COOP_HUB_SEAT_PROVISIONAL : COOP_HUB_SEAT_SEATED;
@@ -133,6 +135,11 @@ int coop_hub_seat(CoopHub *hub, unsigned peer, uint64_t now_ms) {
 static void control(CoopHub *hub, CoopHubSeat *s, uint64_t from, const CoopWireHeader *h, const uint8_t *body,
                     size_t size, uint64_t now) {
     unsigned message = size ? body[0] : 0;
+    if (h->parts != 1) {
+        // Every control message fits one datagram, so a part of a split one is nothing the hub waits for.
+        hub->dropped[COOP_HUB_DROP_MALFORMED]++;
+        return;
+    }
     if (message == COOP_HUB_HELLO) {
         if (size != 1 + TOKEN || h->src || h->dst) hub->dropped[COOP_HUB_DROP_MALFORMED]++;
         else hello(hub, s, from, get64(body + 1), now);
@@ -145,7 +152,7 @@ static void control(CoopHub *hub, CoopHubSeat *s, uint64_t from, const CoopWireH
         return;
     }
     unsigned i = (unsigned)(s - hub->seat);
-    size_t want = message == COOP_HUB_KICK || message == COOP_HUB_END ? 2 + TOKEN
+    size_t want = message == COOP_HUB_KICK ? 3 + TOKEN : message == COOP_HUB_END ? 2 + TOKEN
                   : message == COOP_HUB_ALIVE ? 1 + TOKEN : 0;
     int reason = h->src != i + 1 ? COOP_HUB_DROP_SRC
                  : h->generation != hub->config.generation ? COOP_HUB_DROP_GENERATION
@@ -158,14 +165,21 @@ static void control(CoopHub *hub, CoopHubSeat *s, uint64_t from, const CoopWireH
     }
     s->since = now;
     if (message == COOP_HUB_ALIVE) {
-        uint8_t answer[3] = {COOP_HUB_ALIVE, hub->creator, (uint8_t)coop_hub_roster(hub)};
+        // The whole membership again, so that no PEER_JOINED or PEER_LEFT has to arrive: who is seated, each seat's
+        // seating number, and for the creator, which seats wait for it.
+        uint8_t answer[4 + COOP_MAX_PEERS] = {COOP_HUB_ALIVE, hub->creator, (uint8_t)coop_hub_roster(hub)};
+        for (unsigned k = 0; k < COOP_MAX_PEERS; k++) {
+            if (i + 1 == hub->creator && hub->seat[k].state == COOP_HUB_SEAT_PROVISIONAL) answer[3] |= 1u << k;
+            answer[4 + k] = hub->seat[k].seating;
+        }
         say_seat(hub, i, answer, sizeof answer);
     } else if (message == COOP_HUB_END) {
         leave(hub, i, COOP_HUB_LEFT, 1, now);
     } else {
         unsigned peer = body[1 + TOKEN];
         if (i + 1 != hub->creator) hub->dropped[COOP_HUB_DROP_NOT_CREATOR]++;
-        else if (peer < 1 || peer > COOP_MAX_PEERS || peer == hub->creator || !member(&hub->seat[peer - 1]))
+        else if (peer < 1 || peer > COOP_MAX_PEERS || peer == hub->creator || !member(&hub->seat[peer - 1]) ||
+                 hub->seat[peer - 1].seating != body[2 + TOKEN])   // the member the creator meant has left
             hub->dropped[COOP_HUB_DROP_DST]++;
         else {
             say_end(hub, hub->seat[peer - 1].address, peer, COOP_HUB_KICKED);
@@ -243,7 +257,7 @@ void coop_hub_tick(CoopHub *hub, uint64_t now_ms) {
 
 int coop_hub_open(CoopHub *hub, const CoopHubConfig *config) {
     if (config->capacity < 2 || config->capacity > COOP_MAX_PEERS || !config->send || !config->token) return 0;
-    memset(hub, 0, sizeof *hub);
+    memset(hub, 0, sizeof *hub);   // seating numbers start again: a generation's are its own
     hub->config = *config;
     return 1;
 }

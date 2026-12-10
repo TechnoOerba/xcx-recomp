@@ -24,6 +24,11 @@ derive it from a peer id. A seat is
 
 A peer id is bound to the address its `HELLO` came from, and that address is the only one that can speak for it.
 
+**Seating numbers.** A peer id is given out again after its member left. Each seat counts the members it has had
+(one byte, starting at 1 in each generation), and every message that describes the membership carries the count. A
+game that sees a seat's number change treats the peer id as a new member: it drops what it kept for the old one,
+pair link included, even when the roster looks the same.
+
 **Held seats.** The game keeps a station's place for 5 seconds after it left, so the hub answers `FULL` for that seat
 for as long (`hold_ms`). In a room with another free seat a joiner gets that one at once.
 
@@ -60,7 +65,8 @@ and who really sent it, is decided at the two ends by their pair link.
 
 ## Control messages
 
-A `CONTROL` datagram has `dst` 0 from a peer, and from the hub `src` 0 and the peer id it is for (0 for an address
+A `CONTROL` datagram is one whole message (`parts` 1; the hub joins nothing, and a part of a split message is
+dropped as `MALFORMED`). It has `dst` 0 from a peer, and from the hub `src` 0 and the peer id it is for (0 for an address
 without a seat). Its first payload byte is the message. From a peer, every message after `HELLO` carries next the
 8-byte token its `WELCOME` gave it, so a datagram with a forged source address cannot make a member leave. Numbers of
 8 bytes are little-endian; a roster is one byte with bit `id - 1` set for each seated member.
@@ -68,26 +74,44 @@ without a seat). Its first payload byte is the message. From a peer, every messa
 | Message | From | After the message byte | Effect |
 |---|---|---|---|
 | 1 `HELLO` | a game | nonce (8), with `src` 0 | Asks for a seat. Answered by `WELCOME` or `FULL` |
-| 2 `WELCOME` | hub | peer id, creator, capacity, roster, token (8), the `HELLO`'s nonce (8) | The seat |
-| 3 `PEER_JOINED` | hub | peer id, roster, seated (1, or 0 for a provisional seat) | A member joined. Seated: to every other member, and to the joiner too when its seat was provisional. Provisional: to the creator alone |
+| 2 `WELCOME` | hub | peer id, creator, capacity, roster, token (8), the `HELLO`'s nonce (8), the 4 seating numbers | The seat |
+| 3 `PEER_JOINED` | hub | peer id, roster, seated (1, or 0 for a provisional seat), the seat's seating number | A member joined. Seated: to every other member, and to the joiner too when its seat was provisional. Provisional: to the creator alone |
 | 4 `PEER_LEFT` | hub | peer id, reason, roster | A member left. To every seated member; of a provisional seat, to the creator alone |
 | 5 `FULL` | hub | the `HELLO`'s nonce (8) | No seat is free |
-| 6 `KICK` | the creator | token (8), peer id | That member is told `END` and leaves |
+| 6 `KICK` | the creator | token (8), peer id, that seat's seating number | That member is told `END` and leaves. Dropped when the seat has another member by now |
 | 7 `END` | a member | token (8), reason | It leaves. From the creator, the room ends |
 | 7 `END` | hub | reason | To a member: it is out, or the room ended |
 | 8 `ALIVE` | a member | token (8) | The keep-alive. Answered by `ALIVE` |
-| 8 `ALIVE` | hub | creator, roster | The answer |
+| 8 `ALIVE` | hub | creator, roster, provisional seats (as a roster; 0 unless the answer is for the creator), the 4 seating numbers | The answer |
 
 Reasons: 1 left, 2 lost, 3 kicked, 4 the room closed, 5 not a member, 6 the provisional seat was not confirmed.
 
 **Lost datagrams.** Every message is safe to lose. A joiner repeats its `HELLO` with the same nonce and gets the same
-`WELCOME`, not a second seat. Each `ALIVE` answer repeats the creator and the roster, so a member that missed a
-`PEER_JOINED` or `PEER_LEFT` has the roster at its next keep-alive. An `ALIVE` from an address without a seat is
+`WELCOME`, not a second seat. Each `ALIVE` answer repeats the whole membership, so nothing depends on a
+`PEER_JOINED` or `PEER_LEFT` arriving: the creator finds a provisional seat it was never told of, and a member that
+missed both a leave and the join that took the same peer id sees the seating number change. An `ALIVE` from an address without a seat is
 answered with `END` (not a member), and any `CONTROL` datagram to a room that has ended with `END` (closed), so a game
 that missed its own `END` learns it there. Both answers are shorter than what they answer.
 
 A `HELLO` with a new nonce from an address that still holds a seat is dropped: a game restarted at the same address
 gets in once the old seat is given up as lost.
+
+## What the hub needs from the transport
+
+The hub trusts the address a datagram came from and the token, and nothing else. A backend has to provide the rest:
+
+- **The address is the sender.** `from` must be an address the backend has reason to believe: on `loopback` it is the
+  peer itself; on a network, the backend drops datagrams whose source it cannot have received a reply at, which the
+  `HELLO` and `WELCOME` exchange with its nonce gives for a joiner.
+- **Control messages are private and fresh.** The token travels in every control message after `WELCOME`. Whoever can
+  read the path between a member and the hub can copy it, and can send a recorded `END` or `KICK` again; the hub keeps
+  no replay window and does not read the header's sequence. A backend whose path can be read carries a peer's control
+  messages inside a protected link to the hub (for `dtls`, the joiner's pair link with the creator, whose game runs
+  the hub), with that link's replay window. Until that link is up the peer has sent only `HELLO`, which needs no
+  token, and its seat is provisional. The seating number in `KICK` covers the one replay the hub can see by itself:
+  a recorded `KICK` does not hit a later member of the same seat.
+- **Whole control messages.** A backend never splits a `CONTROL` datagram; the longest is 41 bytes.
+- **Time.** `coop_hub_tick` several times a second, with a clock that does not go back.
 
 ## Leaving and loss
 
@@ -110,4 +134,5 @@ Linux. Its peers are addresses with a list of what the hub sent them. Four join,
 gets `FULL`; each row of the forwarding table is dropped under its own reason and reaches nobody; a datagram to all
 reaches each other member once and not its sender; a full 1,400-byte game packet is forwarded byte for byte; a seat is
 held for 5 seconds after a leave and given out after; tokens, kicks, lost members, the creator leaving, provisional
-seats and a second generation each have their case.
+seats and a second generation each have their case. So have a split control datagram, a provisional seat the creator
+learns of from its keep-alive alone, a peer id whose member changed unseen, and a `KICK` meant for the member before.

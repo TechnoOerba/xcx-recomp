@@ -90,6 +90,15 @@ static void say_control(unsigned p, unsigned message, uint64_t with_token, int e
     give(p, COOP_WIRE_CONTROL, peer[p].id, 0, GENERATION, body, extra >= 0 ? 10 : 9, NULL);
 }
 
+// Member p asks for the member with this peer id and seating number to be kicked.
+static void kick(unsigned p, unsigned id, unsigned seating) {
+    uint8_t body[11] = {COOP_HUB_KICK};
+    put64(body + 1, peer[p].token);
+    body[9] = (uint8_t)id;
+    body[10] = (uint8_t)seating;
+    give(p, COOP_WIRE_CONTROL, peer[p].id, 0, GENERATION, body, sizeof body, NULL);
+}
+
 // The payload of the n-th datagram in p's inbox, which must be a CONTROL datagram of the hub for peer id `dst`.
 static const uint8_t *said(unsigned p, unsigned n, unsigned dst, size_t *size) {
     CoopWireHeader h;
@@ -115,7 +124,7 @@ static void join(unsigned p, unsigned id, unsigned creator, unsigned roster_afte
     say_hello(p, 0xabc0 + p);
     CHECK(peer[p].count == before + 1);
     const uint8_t *w = said(p, before, id, &size);
-    CHECK(size == 21 && w[0] == COOP_HUB_WELCOME && w[1] == id && w[2] == creator && w[3] == hub.config.capacity);
+    CHECK(size == 25 && w[0] == COOP_HUB_WELCOME && w[1] == id && w[2] == creator && w[3] == hub.config.capacity);
     CHECK(w[4] == roster_after && get64(w + 13) == 0xabc0 + p);
     peer[p].token = get64(w + 5);
     peer[p].id = id;
@@ -127,7 +136,7 @@ static void four_join(void) {
     join(0, 1, 1, 0x1);
     CHECK(hub.creator == 1 && peer[0].count == 0);
     join(1, 2, 1, 0x3);
-    heard(0, COOP_HUB_PEER_JOINED, (uint8_t[]){2, 0x3, 1}, 3);
+    heard(0, COOP_HUB_PEER_JOINED, (uint8_t[]){2, 0x3, 1, 1}, 4);
     clear();
     join(2, 3, 1, 0x7);
     join(3, 4, 1, 0xf);
@@ -211,9 +220,9 @@ static void leaving(void) {
     // Leaving and kicking need the member's own token, a KICK the creator's seat, and CONTROL goes to the hub only.
     say_control(2, COOP_HUB_END, peer[1].token, COOP_HUB_LEFT);
     CHECK(hub.dropped[COOP_HUB_DROP_TOKEN] == 1);
-    say_control(1, COOP_HUB_KICK, peer[1].token, 3);
+    kick(1, 3, 1);
     CHECK(hub.dropped[COOP_HUB_DROP_NOT_CREATOR] == 1);
-    say_control(0, COOP_HUB_KICK, peer[0].token, 1);
+    kick(0, 1, 1);
     CHECK(hub.dropped[COOP_HUB_DROP_DST] == 1);
     uint8_t end[10] = {COOP_HUB_END};
     put64(end + 1, peer[2].token);
@@ -224,7 +233,14 @@ static void leaving(void) {
     CHECK(hub.dropped[COOP_HUB_DROP_GENERATION] == 1 && hub.dropped[COOP_HUB_DROP_SRC] == 1);
     give(2, COOP_WIRE_CONTROL, 3, 0, GENERATION, end, 5, NULL);
     give(2, COOP_WIRE_CONTROL, 3, 0, GENERATION, (uint8_t[]){99, 0, 0, 0, 0, 0, 0, 0, 0}, 9, NULL);
-    CHECK(hub.dropped[COOP_HUB_DROP_MALFORMED] == 2 && coop_hub_roster(&hub) == 0xf);
+    // A valid END as part 0 of 2: the hub joins no control message, so it is not one.
+    uint8_t split[COOP_WIRE_HEADER + sizeof end];
+    CoopWireHeader part = {.version = COOP_WIRE_VERSION, .kind = COOP_WIRE_CONTROL, .src = 3,
+                           .generation = GENERATION, .sequence = 900, .split_id = 1, .parts = 2};
+    CHECK(coop_wire_put(&part, split));
+    memcpy(split + COOP_WIRE_HEADER, end, sizeof end);
+    coop_hub_receive(&hub, 102, split, sizeof split, now);
+    CHECK(hub.dropped[COOP_HUB_DROP_MALFORMED] == 3 && coop_hub_roster(&hub) == 0xf);
     for (unsigned p = 0; p < PEERS; p++) CHECK(!peer[p].count);
 
     // Peer 3 leaves: the others are told, and the seat is held for 5 seconds.
@@ -249,8 +265,16 @@ static void leaving(void) {
     CHECK(peer[0].count == 1 && peer[1].count == 1 && peer[3].count == 1 && peer[5].token != peer[2].token);
     clear();
 
+    // Peer id 3 is another game now. A member that missed both the PEER_LEFT and the PEER_JOINED sees the same
+    // roster, and the seat's seating number changed; a KICK meant for the member before does not hit this one.
+    say_control(3, COOP_HUB_ALIVE, peer[3].token, -1);
+    heard(3, COOP_HUB_ALIVE, (uint8_t[]){1, 0xf, 0, 1, 1, 2, 1}, 7);
+    clear();
+    kick(0, 3, 1);
+    CHECK(hub.dropped[COOP_HUB_DROP_DST] == 4 && coop_hub_roster(&hub) == 0xf && !peer[5].count);
+
     // The creator kicks peer 2: it is told END, the others PEER_LEFT.
-    say_control(0, COOP_HUB_KICK, peer[0].token, 2);
+    kick(0, 2, 1);
     heard(1, COOP_HUB_END, (uint8_t[]){COOP_HUB_KICKED}, 1);
     heard(0, COOP_HUB_PEER_LEFT, (uint8_t[]){2, COOP_HUB_KICKED, 0xd}, 3);
     CHECK(peer[3].count == 1 && peer[5].count == 1);
@@ -298,7 +322,7 @@ static void silence(void) {
     // Anything the hub accepts counts as heard; a dropped datagram does not.
     now += 6000;
     say_control(0, COOP_HUB_ALIVE, peer[0].token, -1);
-    heard(0, COOP_HUB_ALIVE, (uint8_t[]){1, 0xf}, 2);
+    heard(0, COOP_HUB_ALIVE, (uint8_t[]){1, 0xf, 0, 1, 1, 1, 1}, 7);
     give(1, COOP_WIRE_CARRIER, 2, 1, GENERATION, payload, 8, NULL);
     give(2, COOP_WIRE_STATE, 3, 0, GENERATION, payload, 8, NULL);
     give(3, COOP_WIRE_CARRIER, 4, 1, GENERATION - 1, payload, 8, NULL);
@@ -313,7 +337,7 @@ static void silence(void) {
 
     // A keep-alive's answer repeats the roster, so a lost PEER_LEFT is made up for.
     say_control(1, COOP_HUB_ALIVE, peer[1].token, -1);
-    heard(1, COOP_HUB_ALIVE, (uint8_t[]){1, 0x7}, 2);
+    heard(1, COOP_HUB_ALIVE, (uint8_t[]){1, 0x7, 0, 1, 1, 1, 1}, 7);
     clear();
 
     // The creator falls silent: the room ends with that reason.
@@ -340,18 +364,24 @@ static void provisional(void) {
     join(0, 1, 1, 0x1);                                                             // the creator's seat is its own at once
     CHECK(hub.seat[0].state == COOP_HUB_SEAT_SEATED);
     join(1, 2, 1, 0x1);
-    heard(0, COOP_HUB_PEER_JOINED, (uint8_t[]){2, 0x1, 0}, 3);
+    heard(0, COOP_HUB_PEER_JOINED, (uint8_t[]){2, 0x1, 0, 1}, 4);
     clear();
     CHECK(!coop_hub_seat(&hub, 1, now) && !coop_hub_seat(&hub, 3, now) && !coop_hub_seat(&hub, 9, now));
     CHECK(coop_hub_seat(&hub, 2, now) && !coop_hub_seat(&hub, 2, now));
-    heard(0, COOP_HUB_PEER_JOINED, (uint8_t[]){2, 0x3, 1}, 3);
-    heard(1, COOP_HUB_PEER_JOINED, (uint8_t[]){2, 0x3, 1}, 3);
+    heard(0, COOP_HUB_PEER_JOINED, (uint8_t[]){2, 0x3, 1, 1}, 4);
+    heard(1, COOP_HUB_PEER_JOINED, (uint8_t[]){2, 0x3, 1, 1}, 4);
     clear();
 
     // A provisional seat reaches the creator and is reached by it; nobody else hears of it.
     join(2, 3, 1, 0x3);
-    heard(0, COOP_HUB_PEER_JOINED, (uint8_t[]){3, 0x3, 0}, 3);
+    heard(0, COOP_HUB_PEER_JOINED, (uint8_t[]){3, 0x3, 0, 1}, 4);
     CHECK(!peer[1].count);
+    clear();
+    // Should that PEER_JOINED be lost, the creator's next keep-alive names the waiting seat. Nobody else's does.
+    say_control(0, COOP_HUB_ALIVE, peer[0].token, -1);
+    heard(0, COOP_HUB_ALIVE, (uint8_t[]){1, 0x3, 0x4, 1, 1, 1, 0}, 7);
+    say_control(1, COOP_HUB_ALIVE, peer[1].token, -1);
+    heard(1, COOP_HUB_ALIVE, (uint8_t[]){1, 0x3, 0, 1, 1, 1, 0}, 7);
     clear();
     give(2, COOP_WIRE_LINK, 3, 1, GENERATION, payload, 8, NULL);
     give(0, COOP_WIRE_LINK, 1, 3, GENERATION, payload, 8, NULL);

@@ -41,7 +41,8 @@ int coop_wire_get(const uint8_t *d, size_t size, CoopWireHeader *h, const uint8_
 }
 
 unsigned coop_wire_split(const CoopWireHeader *h, const uint8_t *message, size_t size, size_t budget, CoopWireEmit emit,
-                         void *context) {
+                         void *context, uint32_t *next_sequence) {
+    if (h && next_sequence) *next_sequence = h->sequence;
     if (!h || !emit || (size && !message) || size > COOP_WIRE_MESSAGE_MAX || budget <= COOP_WIRE_HEADER) return 0;
     size_t room = budget - COOP_WIRE_HEADER;
     if (room > COOP_WIRE_MESSAGE_MAX) room = COOP_WIRE_MESSAGE_MAX;
@@ -58,6 +59,8 @@ unsigned coop_wire_split(const CoopWireHeader *h, const uint8_t *message, size_t
         each.part = (uint8_t)i, each.sequence = h->sequence + (uint32_t)i;
         coop_wire_put(&each, datagram);
         if (n) memcpy(datagram + COOP_WIRE_HEADER, message + at, n);
+        // The sequence is spent once emit has the datagram, whatever emit answers: part of it may be on its way.
+        if (next_sequence) *next_sequence = each.sequence + 1;
         if (!emit(context, datagram, COOP_WIRE_HEADER + n)) return 0;
     }
     return (unsigned)parts;
@@ -66,14 +69,22 @@ unsigned coop_wire_split(const CoopWireHeader *h, const uint8_t *message, size_t
 int coop_wire_join(CoopWireJoin *j, const CoopWireHeader *h, const uint8_t *payload, size_t n, const uint8_t **message,
                    size_t *size) {
     if (!j || !h || !message || !size || (n && !payload) || !sendable(h)) return -1;
+    // What is left of a message whose sender has moved on (or whose sequence is nowhere near this one) is dropped:
+    // its missing parts are not coming, and it must not wait for split_id to come round again.
+    uint32_t first = h->sequence - h->part;
+    for (int i = 0; i < COOP_WIRE_JOIN_SLOTS; i++) {
+        uint32_t gone = first - j->slot[i].first;
+        if (j->slot[i].used && gone >= COOP_WIRE_STALE && gone <= 0u - COOP_WIRE_STALE) j->slot[i].used = 0;
+    }
     if (h->parts == 1) {
+        if (n > COOP_WIRE_MESSAGE_MAX) return -1;
         *message = payload, *size = n;
         return 1;
     }
     int at = -1, oldest = 0;
     for (int i = 0; i < COOP_WIRE_JOIN_SLOTS; i++) {
         if (j->slot[i].used && j->slot[i].split_id == h->split_id && j->slot[i].kind == h->kind &&
-            j->slot[i].generation == h->generation && j->slot[i].parts == h->parts) {
+            j->slot[i].generation == h->generation && j->slot[i].parts == h->parts && j->slot[i].first == first) {
             at = i;
             break;
         }
@@ -85,7 +96,7 @@ int coop_wire_join(CoopWireJoin *j, const CoopWireHeader *h, const uint8_t *payl
     if (at < 0) {
         at = oldest;
         j->slot[at].used = 1, j->slot[at].kind = h->kind, j->slot[at].parts = h->parts, j->slot[at].last_at_end = 0;
-        j->slot[at].split_id = h->split_id, j->slot[at].generation = h->generation;
+        j->slot[at].split_id = h->split_id, j->slot[at].generation = h->generation, j->slot[at].first = first;
         j->slot[at].stride = 0, j->slot[at].last_size = 0, j->slot[at].have = 0, j->slot[at].age = j->clock++;
     }
     uint32_t bit = 1u << h->part;

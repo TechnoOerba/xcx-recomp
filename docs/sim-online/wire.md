@@ -19,7 +19,7 @@ Little-endian.
 | 4 | src | the sender's peer id |
 | 5 | dst | the receiver's peer id; 0 is every other member |
 | 6-7 | generation | the room's session generation |
-| 8-11 | sequence | counts the sender's datagrams |
+| 8-11 | sequence | counts the sender's datagrams. Part `p` of a split message has the first part's sequence plus `p` |
 | 12-13 | split id | the same in every part of one message |
 | 14 | part | which part this is, from 0 |
 | 15 | parts | how many parts the message has, 1 to 16 |
@@ -47,7 +47,13 @@ header included:
 - A message longer than 4,096 bytes (`COOP_WIRE_MESSAGE_MAX`), or one that would need more than 16 parts at that budget,
   is refused whole: nothing is sent.
 
-The sender picks a new split id for each message it splits, counting up.
+The sender picks a new split id for each message it splits, counting up; it comes round after 65,536 messages, which
+the joiner allows for (below).
+
+**The next sequence.** The split reports the sender's next free sequence in every case: unchanged when the message was
+refused whole, one past the last part when all went out. When the transport stops taking datagrams in the middle, the
+split returns 0 and the next free sequence is one past the datagram that was refused, since part of it may have left.
+A sender that continues from that number never uses a sequence twice.
 
 ## Joining
 
@@ -55,16 +61,37 @@ A receiver keeps one `CoopWireJoin` per remote peer and hands it every datagram 
 (`coop_wire_join`). A message that came in one datagram is returned as it is. Parts are kept until the last one is
 there, in any order of arrival; a part that arrives twice is ignored.
 
+What a joiner guarantees:
+
+- **No delivered message is longer than 4,096 bytes**, whether it came in one datagram or in parts. A longer one is
+  refused.
 - **A lost part costs its message, nothing else.** A joiner holds four unfinished messages. A fifth replaces the
-  oldest. The game's packets have their own acknowledgements and resends, so the transport doesn't resend parts.
-- **A part of a different message.** Parts belong together when split id, kind, generation and part count match; a
-  part that differs in one begins another message.
+  oldest, and what is left of a message is dropped once its sender's sequence is 1,024 datagrams (`COOP_WIRE_STALE`)
+  away from it, in either direction. For that the joiner is handed every datagram of the sender, split or not. The
+  game's packets have their own acknowledgements and resends, so the transport doesn't resend parts.
+- **Parts of two messages are never joined into one.** Parts belong together when split id, kind, generation and part
+  count match and each part's sequence is the first part's plus its part number; a part that differs in one begins
+  another message. So when the split id comes round again, a part of the new message doesn't complete what is left of
+  an old one: their sequences differ.
 - **Parts no sender of this code makes** are refused and their message dropped: an empty part, two different sizes
   among the parts in front of the last, a last part longer than the others, parts that add up to more than 4,096 bytes.
+
+## What the codec leaves to the transport
+
+- **Whether the header is the sender's.** The joiner believes the header it is given. On `loopback` that is the
+  sender's own. A backend whose datagrams pass through a hub someone else runs has to protect the header's fields
+  along with the payload (kind, generation, sequence, split id, part and parts), or a forwarder could relabel a part
+  of one message as a part of another. That belongs to the `dtls` backend (step 5a of #396).
+- **Which datagrams reach a joiner at all:** the sender is the link a datagram arrived on, a datagram of another
+  generation is dropped before the joiner, and each backend states its replay rule.
+- **Counting.** The transport keeps one sequence and one split id per destination and continues the sequence from the
+  number the split reports.
 
 ## Testing
 
 `python tests/coop_wire_test.py` builds `tests/coop_wire_check.c` with `runtime/coop_wire.c` at `-O0` and `-O2` and
-runs it: the header's bytes, every refusal, splits at budgets from 17 bytes to roomy, and joins in order, reversed,
-repeated, with a part lost, with more unfinished messages than slots and with two senders using one split id. It needs
-no game files and runs in the PR checks on Linux and Windows.
+runs it: the header's bytes, every refusal, splits at budgets from 17 bytes to roomy, the next sequence after a split
+that was refused, completed or stopped at each part, and joins in order, reversed, repeated, with a part lost, with
+more unfinished messages than slots, with two senders using one split id, with a message of 4,096 bytes and of one
+more, with a split id used again while an old message is unfinished, and with a sender 1,023 and 1,024 datagrams on.
+It needs no game files and runs in the PR checks on Linux and Windows.

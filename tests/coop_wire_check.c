@@ -1,6 +1,7 @@
 // Host check of runtime/coop_wire.c (the co-op datagram): the header's bytes and what is refused, splitting a message
 // at a datagram budget, and joining parts that arrive in order, reversed, twice, mixed with another sender's message
-// or not at all. Run by tests/coop_wire_test.py. No game files.
+// or not at all; what a sender's sequence is after a split that stopped; and that what is left of an old message is
+// never completed by a newer one. Run by tests/coop_wire_test.py. No game files.
 #include <stdio.h>
 #include <string.h>
 
@@ -12,24 +13,31 @@ static int fails;
 // The datagrams of one split, as emitted.
 enum { KEPT = COOP_WIRE_PARTS_MAX };
 static struct { uint8_t bytes[COOP_WIRE_HEADER + COOP_WIRE_MESSAGE_MAX]; size_t size; } sent[KEPT];
-static int sent_n, stop_after;
+static int sent_n, stop_at = -1;   // stop_at: emit refuses its datagram number stop_at (from 0)
 static int keep(void *context, const uint8_t *datagram, size_t size) {
     (void)context;
-    if (stop_after && sent_n == stop_after) return 0;
+    if (sent_n == stop_at) return 0;
     if (sent_n < KEPT) memcpy(sent[sent_n].bytes, datagram, size), sent[sent_n].size = size;
     sent_n++;
     return 1;
 }
 
 static uint8_t text[COOP_WIRE_MESSAGE_MAX + 1];
+static uint32_t first = 100, next;   // the sequence a split starts at, and what it reported as the next free one
 static CoopWireHeader carrier(uint16_t split_id) {
     return (CoopWireHeader){.version = COOP_WIRE_VERSION, .kind = COOP_WIRE_CARRIER, .src = 2, .dst = 3,
-                            .generation = 0xbeef, .sequence = 100, .split_id = split_id, .parts = 1};
+                            .generation = 0xbeef, .sequence = first, .split_id = split_id, .parts = 1};
+}
+// Part `part` of `parts` of a message that starts at `first`, as a sender numbers it.
+static CoopWireHeader part_of(uint16_t split_id, int parts, int part) {
+    CoopWireHeader h = carrier(split_id);
+    h.parts = (uint8_t)parts, h.part = (uint8_t)part, h.sequence = first + (uint32_t)part;
+    return h;
 }
 static unsigned split(uint16_t split_id, size_t size, size_t budget) {
     CoopWireHeader h = carrier(split_id);
-    sent_n = 0;
-    return coop_wire_split(&h, text, size, budget, keep, NULL);
+    sent_n = 0, next = 0xdeadbeef;
+    return coop_wire_split(&h, text, size, budget, keep, NULL, &next);
 }
 // Hands datagram i of the last split to the joiner.
 static int give(CoopWireJoin *j, int i, const uint8_t **message, size_t *size) {
@@ -151,12 +159,33 @@ int main(void) {
     CHECK(split(50, 100, COOP_WIRE_HEADER) == 0 && split(50, 100, 0) == 0 && sent_n == 0);
     CHECK(split(50, 16, 16 + 1) == 16 && split(50, 17, 16 + 1) == 0 && sent_n == 0);
     h = carrier(50), h.kind = 9, sent_n = 0;
-    CHECK(coop_wire_split(&h, text, 2000, 1200, keep, NULL) == 0 && sent_n == 0);
+    CHECK(coop_wire_split(&h, text, 2000, 1200, keep, NULL, &next) == 0 && sent_n == 0 && next == 100);
+    CHECK(coop_wire_split(&h, text, 2000, 1200, keep, NULL, NULL) == 0);   // the next sequence may go unasked
 
-    // A transport that stops taking datagrams: the split says 0, and the receiver never completes that message.
-    stop_after = 1;
-    CHECK(split(51, 3000, 1016) == 0 && sent_n == 1);
-    stop_after = 0;
+    // The sender's next free sequence. Refused whole: the one it started with. All parts out: one past the last.
+    CHECK(split(50, COOP_WIRE_MESSAGE_MAX + 1, 1200) == 0 && next == 100);
+    CHECK(split(50, 1000, 1200) == 1 && next == 101 && split(50, 3000, 1016) == 3 && next == 103);
+    // A transport that stops taking datagrams, at the first part, in the middle and at the last: the split says 0,
+    // and the sequence of the datagram it refused counts as spent, since part of it may have left.
+    for (stop_at = 0; stop_at < 3; stop_at++)
+        CHECK(split(51, 3000, 1016) == 0 && sent_n == stop_at && next == 101 + (uint32_t)stop_at);
+    // A sender that goes on from there never uses a sequence twice: the parts that left before the stop, then the
+    // next message's.
+    stop_at = 1;
+    CHECK(split(52, 3000, 1016) == 0 && sent_n == 1 && next == 102);
+    CoopWireHeader out0;
+    CHECK(coop_wire_get(sent[0].bytes, sent[0].size, &out0, &payload, &n) && out0.sequence == 100);
+    stop_at = -1, first = next;
+    CHECK(split(53, 3000, 1016) == 3 && next == 105);
+    for (int i = 0; i < 3; i++)
+        CHECK(coop_wire_get(sent[i].bytes, sent[i].size, &back, &payload, &n) && back.sequence == 102u + (unsigned)i);
+    // And the receiver, which got part 0 of the stopped message, joins the next one whole.
+    memset(&join, 0, sizeof join);
+    h = part_of(52, 3, 0), h.sequence = 100;
+    CHECK(coop_wire_join(&join, &h, text, 1000, &message, &size) == 0);
+    for (int i = 0; i < 3; i++) CHECK(give(&join, i, &message, &size) == (i == 2));
+    CHECK(size == 3000 && !memcmp(message, text, size));
+    first = 100;
 
     // A lost part: the message never arrives, and the next message is not disturbed by what is left of it.
     CHECK(split(60, 3000, 1016) == 3 && give(&join, 0, &message, &size) == 0 && give(&join, 2, &message, &size) == 0);
@@ -186,11 +215,11 @@ int main(void) {
     // The same split id under another generation, kind or part count is another message.
     memset(&join, 0, sizeof join);
     CHECK(split(90, 2000, 1016) == 2 && give(&join, 0, &message, &size) == 0);
-    h = carrier(90), h.generation++, h.part = 1, h.parts = 2;
+    h = part_of(90, 2, 1), h.generation++;
     CHECK(coop_wire_join(&join, &h, text, 1000, &message, &size) == 0);
-    h = carrier(90), h.kind = COOP_WIRE_LINK, h.part = 1, h.parts = 2;
+    h = part_of(90, 2, 1), h.kind = COOP_WIRE_LINK;
     CHECK(coop_wire_join(&join, &h, text, 1000, &message, &size) == 0);
-    h = carrier(90), h.part = 1, h.parts = 3;
+    h = part_of(90, 3, 1);
     CHECK(coop_wire_join(&join, &h, text, 1000, &message, &size) == 0);
     CHECK(give(&join, 1, &message, &size) == 1 && size == 2000 && !memcmp(message, text, size));
 
@@ -198,26 +227,78 @@ int main(void) {
     // an empty part, two sizes among the parts in front of the last, a last part longer than the others (arriving
     // after them or before), and parts that add up past the longest message.
     memset(&join, 0, sizeof join);
-    h = carrier(100), h.parts = 3;
+    h = part_of(100, 3, 0);
     CHECK(coop_wire_join(&join, &h, text, 0, &message, &size) == -1);
-    h.part = 0;
     CHECK(coop_wire_join(&join, &h, text, 500, &message, &size) == 0);
-    h.part = 1;
+    h = part_of(100, 3, 1);
     CHECK(coop_wire_join(&join, &h, text, 499, &message, &size) == -1);
-    h.part = 0;
+    h = part_of(100, 3, 0);
     CHECK(coop_wire_join(&join, &h, text, 500, &message, &size) == 0);   // dropped: this begins it again
-    h.part = 2;
+    h = part_of(100, 3, 2);
     CHECK(coop_wire_join(&join, &h, text, 501, &message, &size) == -1);
-    h = carrier(101), h.parts = 2, h.part = 1;
+    h = part_of(101, 2, 1);
     CHECK(coop_wire_join(&join, &h, text, 600, &message, &size) == 0);
-    h.part = 0;
+    h = part_of(101, 2, 0);
     CHECK(coop_wire_join(&join, &h, text, 599, &message, &size) == -1);
-    h = carrier(102), h.parts = 16, h.part = 0;
+    h = part_of(102, 16, 0);
     CHECK(coop_wire_join(&join, &h, text, 300, &message, &size) == -1);   // fifteen parts of 300 are already too long
-    h = carrier(103), h.parts = 16, h.part = 15;
+    h = part_of(103, 16, 15);
     CHECK(coop_wire_join(&join, &h, text, 257, &message, &size) == -1);   // sixteen parts of at least 257 as well
-    h = carrier(104), h.parts = 2, h.part = 0;
+    h = part_of(104, 2, 0);
     CHECK(coop_wire_join(&join, &h, text, COOP_WIRE_MESSAGE_MAX + 1, &message, &size) == -1);
+
+    // A message in one datagram obeys the same limit as a joined one: the longest is delivered, one byte more is
+    // refused, so nothing longer than COOP_WIRE_MESSAGE_MAX ever comes out of a joiner. (coop_wire_get reads such a
+    // datagram: it parses, it doesn't judge sizes.)
+    static uint8_t big[COOP_WIRE_HEADER + COOP_WIRE_MESSAGE_MAX + 1];
+    h = carrier(107);
+    CHECK(coop_wire_put(&h, big) && coop_wire_get(big, sizeof big, &back, &payload, &n) &&
+          n == COOP_WIRE_MESSAGE_MAX + 1);
+    message = NULL, size = 77;
+    CHECK(coop_wire_join(&join, &back, payload, n, &message, &size) == -1 && !message && size == 77);
+    CHECK(coop_wire_join(&join, &back, payload, n - 1, &message, &size) == 1 && size == COOP_WIRE_MESSAGE_MAX);
+
+    // The split id comes round again. An old message is left unfinished (its last part was lost); 65,536 messages
+    // later another one has the same split id, kind, generation and part count. Its parts must never complete the
+    // old one. Here the new one's last part arrives first, which is the part the old one is missing.
+    memset(&join, 0, sizeof join);
+    CHECK(split(7, 3000, 1016) == 3 && give(&join, 0, &message, &size) == 0 && give(&join, 1, &message, &size) == 0);
+    for (size_t i = 0; i < sizeof text; i++) text[i] ^= 0xff;   // the newer message says something else
+    first = 100 + 200;   // near enough that the old parts are still kept: only the sequences tell the two apart
+    CHECK(split(7, 3000, 1016) == 3 && give(&join, 2, &message, &size) == 0);
+    CHECK(give(&join, 0, &message, &size) == 0 && give(&join, 1, &message, &size) == 1 && size == 3000 &&
+          !memcmp(message, text, size));
+    // The old message's own last part, arriving late, still completes the old message and nothing else.
+    for (size_t i = 0; i < sizeof text; i++) text[i] ^= 0xff;
+    first = 100;
+    CHECK(split(7, 3000, 1016) == 3 && give(&join, 2, &message, &size) == 1 && size == 3000 &&
+          !memcmp(message, text, size));
+
+    // What is left of a message is dropped once the sender is COOP_WIRE_STALE datagrams on, whatever kind of
+    // datagram shows that: one short of it the late part still completes the message, at it the parts are gone and
+    // the late part begins a message that never completes.
+    for (int past = 0; past < 2; past++) {
+        memset(&join, 0, sizeof join);
+        first = 100;
+        CHECK(split(8, 3000, 1016) == 3 && give(&join, 0, &message, &size) == 0 && give(&join, 1, &message, &size) == 0);
+        h = carrier(9), h.sequence = 100 + COOP_WIRE_STALE - 1 + (uint32_t)past;
+        CHECK(coop_wire_join(&join, &h, text, 10, &message, &size) == 1);   // a message in one datagram, delivered
+        CHECK(give(&join, 2, &message, &size) == !past);
+        CHECK(join.slot[0].used + join.slot[1].used + join.slot[2].used + join.slot[3].used == past);
+    }
+    // The same when the sequence is that far the other way (a sender that began to count again).
+    memset(&join, 0, sizeof join);
+    first = 5000;
+    CHECK(split(8, 3000, 1016) == 3 && give(&join, 0, &message, &size) == 0);
+    h = carrier(9), h.sequence = 5000 - COOP_WIRE_STALE;
+    CHECK(coop_wire_join(&join, &h, text, 10, &message, &size) == 1 && !join.slot[0].used);
+    // Across the end of the sequence's range a message still joins: part 0 at the last number, the rest after 0.
+    memset(&join, 0, sizeof join);
+    first = 0xffffffff;
+    CHECK(split(9, 3000, 1016) == 3 && next == 2);
+    for (int i = 0; i < 3; i++) CHECK(give(&join, 2 - i, &message, &size) == (i == 2));
+    CHECK(size == 3000 && !memcmp(message, text, size));
+    first = 100;
     h = carrier(105), h.parts = 0;
     CHECK(coop_wire_join(&join, &h, text, 10, &message, &size) == -1);    // a header coop_wire_get never returns
     // After all of that the joiner still works.

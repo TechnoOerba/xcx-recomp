@@ -90,7 +90,7 @@ static volatile int setting_on;  // XCX_DEV_WARP's thread runs: requests are ref
 enum { GO_SETTING = 1, GO_CLAIM = 2, GO_REQUEST = 4, GO_BUSY = 8 };
 static volatile int go;
 static volatile int last_move;   // DEV_WARP_* of the last request's move, 0 until the frame hook made it
-static volatile int held;        // dev_warp_hold: another move of the party's (the dev grant's ride) is under way
+static volatile int held;        // dev_warp_hold: the dev grant's ride, scene or title card is under way
 static struct { int mode; uint32_t zone, skip; float target[3], rot; } req;   // a request's move (written under GO_CLAIM)
 
 static int available(void) { return !strcmp(rt_game_name, "2.0.0"); }
@@ -349,7 +349,7 @@ static int request(int m, uint32_t z, uint32_t skip, const float p[3], float rot
     // claim, then look at the hold; dev_warp_hold sets the hold, then looks at the claim: one of the two sees the other
     if (__atomic_load_n(&held, __ATOMIC_SEQ_CST)) {
         __atomic_store_n(&go, 0, __ATOMIC_RELEASE);
-        rt_log("dev_warp: another move of the party (the dev grant's ride) is under way, refused");
+        rt_log("dev_warp: another move of the party (the dev grant's ride, scene or title card) is under way, refused");
         return 0;
     }
     req.mode = m, req.zone = z, req.skip = skip, req.rot = rot;

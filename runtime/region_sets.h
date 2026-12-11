@@ -2,12 +2,18 @@
 // docs/regions.md "Region sets"; the hooked sites are in recomp/regions.py).
 #pragma once
 #include "cpu.h"
+#include <stddef.h>
 #include <stdint.h>
 
 // Region id (1..255) belongs to the set a mod numbered `set` (its FLD_RegionSet<id>). Once a boot, in id order.
 void region_set_add(uint32_t id, uint32_t set);
-// After the last region_set_add: from here on the functions below answer for the sets.
+// After the last region_set_add: from here on the functions below answer for the sets, and the placement merge has an
+// empty base for the sets' files (region_sets_gimk_base).
 void region_sets_publish(void);
+// For bdat_merge_add_gimk_base: the empty base of gimmick/<set>/arrangement_<kind>.gimk for a set a region names and
+// one of the kinds a set holds (no game copy exists), so a mod's JSON records alone make the file. NULL for any other
+// key.
+uint8_t *region_sets_gimk_base(const char *key, size_t *n);
 // The region whose row and objects stand for region id: the first one added with the same set; id itself without a set.
 uint32_t region_set_of(uint32_t id);
 

@@ -10,11 +10,13 @@ import dev_warp
 import load_menu
 import mod_menu
 import mod_state
+import native_ui
 import regions
 import render_lists
 import romfs_mods
+import session_test
 
-MODULES = (load_menu, dev_warp, mod_menu, mod_state, regions, render_lists, romfs_mods)
+MODULES = (load_menu, dev_warp, mod_menu, mod_state, native_ui, regions, render_lists, romfs_mods, session_test)
 BUILD = mod_state.BUILD   # the one build the hooks are for
 
 

@@ -72,6 +72,8 @@ so the font, size and colour are the game's. The two texts are in English only, 
   Continue (for example its own fade) is not repeated here; the game's loading screen shows instead.
 - A load ended with a positive result in every test (4 for the fourth slot in the list, 1 for the first, which fits
   "the position of the chosen slot"); the code treats every positive result as a load and a negative one as cancelled.
+- A load also tells the mod state (`mod_state_menu_load`, [mod-state.md](mod-state.md)), which then takes the loaded
+  save's state file, or starts empty without one, as for a load from the title.
 
 ## Tests
 

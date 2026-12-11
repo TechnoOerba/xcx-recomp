@@ -16,6 +16,7 @@
 // The title then starts the saved game by running the field script "fld_continue" once the request ends with a positive
 // result. The menu does the same when the request it made ends the same way (op 4 asks "has the request ended?").
 #include "host.h"
+#include "mod_state.h"
 #include <stdatomic.h>
 #include <string.h>
 
@@ -130,6 +131,7 @@ int rt_load_menu_handler(Cpu *c) {
             int32_t outcome = (int32_t)LD32(RESULT_WORD);
             rt_log("load menu: request ended, result %d", outcome);
             if (outcome > 0 && !memcmp((const void *)(uintptr_t)CONTINUE_SCRIPT, "fld_continue", 13)) {
+                mod_state_menu_load();   // the world loads again for this save, as after the title
                 rt_call(c, F_RUN_FIELD_SCRIPT, 1, CONTINUE_SCRIPT);
                 rt_log("load menu: started fld_continue");
             }

@@ -17,6 +17,25 @@ int romfs_mod_file(const char *path, char *out, size_t cap) {
     return 0;
 }
 
+// The placement merge's side: the base maker the sets add, and the empty files they ask for (their magic).
+static BdatGimkBaseFn added;
+static int nadded;
+void bdat_merge_add_gimk_base(BdatGimkBaseFn fn) { added = fn; nadded++; }
+uint8_t *bdat_gimk_empty(const char magic[4], size_t *n) {
+    uint8_t *b = calloc(1, 48);
+    if (b) memcpy(b + 32, magic, 4);
+    *n = 48;
+    return b;
+}
+// The base for key: 1 when one comes back with that label magic, 0 when none does (and -1 for any other answer).
+static int base_is(const char *key, const char *magic) {
+    size_t n = 0;
+    uint8_t *b = region_sets_gimk_base(key, &n);
+    int r = !b ? 0 : n == 48 && magic && !memcmp(b + 32, magic, 4) ? 1 : -1;
+    free(b);
+    return r;
+}
+
 // The game's lookup (as in main+0x36c6b0 and main+0x36d320) over a table of two rows, regions 1 and 2.
 static uint8_t table[2 * ROW_SIZE];
 static uint64_t lookup(uint32_t want) {
@@ -48,6 +67,7 @@ int main(void) {
     region_set_add(25, 20024);
     region_set_add(30, 20030);   // no file: the log says so
     CHECK(logged == 3 && region_set_of(25) == 25);   // nothing answers before the sets are published
+    CHECK(!nadded && base_is("gimmick/20024/arrangement_itempopdata.gimk", "GMIP") == 0);
     region_sets_publish();
     int before = logged;
     region_set_add(31, 1501);
@@ -91,6 +111,22 @@ int main(void) {
     float range[4];
     memcpy(range, (void *)(uintptr_t)(row + 0xc4), sizeof range);
     CHECK(range[0] == 200 && range[3] == 250);
+
+    // an empty base for each kind of a named set's files, once the sets are published; none for anything else
+    CHECK(nadded == 1 && added == region_sets_gimk_base);
+    CHECK(base_is("gimmick/20024/arrangement_itempopdata.gimk", "GMIP") == 1);
+    CHECK(base_is("gimmick/20024/arrangement_locationdata.gimk", "GMLD") == 1);
+    CHECK(base_is("gimmick/20024/arrangement_sepopdata.gimk", "SEPO") == 1);
+    CHECK(base_is("gimmick/20030/arrangement_tboxpopdata.gimk", "TBOX") == 1);   // a set with no file of a mod's yet
+    CHECK(base_is("gimmick/20024/arrangement_enemypopdata.gimk", NULL) == 0);   // not a kind a set holds
+    CHECK(base_is("gimmick/20025/arrangement_itempopdata.gimk", NULL) == 0);    // no region names that set
+    CHECK(base_is("gimmick/1501/arrangement_itempopdata.gimk", NULL) == 0);     // a zone of the game's
+    CHECK(base_is("gimmick/020024/arrangement_itempopdata.gimk", NULL) == 0);
+    CHECK(base_is("gimmick/20024/arrangement_itempopdata.gimk.json", NULL) == 0);
+    CHECK(base_is("gimmick/20024/x/arrangement_itempopdata.gimk", NULL) == 0);
+    CHECK(base_is("bdat/20024/arrangement_itempopdata.gimk", NULL) == 0 && base_is(NULL, NULL) == 0);
+    region_sets_publish();   // asked again: one maker, as before
+    CHECK(nadded == 2 && added == region_sets_gimk_base);
 
     // a file that comes or goes counts from the next load, never while the set is loaded
     have[1] = "gimmick/20024/arrangement_tboxpopdata.gimk";

@@ -7,7 +7,8 @@
 // label (a row of the filter screen's message table), then mask bytes (which of the screen's modes show the record).
 // The Enemy Index's "Region Found" section is a header and six checkboxes with codes 0x74..0x79: the five continents
 // and Other (0x79, "any other zone"). A mod region gets a checkbox of its own, a copy of Other's record with code
-// BOOK_CODE_BASE + its id and label BOOK_LABEL_BASE + its id, inserted before Other in region id order.
+// BOOK_CODE_BASE + its id and label BOOK_LABEL_BASE + its id, inserted before Other in the order given
+// (runtime/regions.c: the lists' order).
 #pragma once
 #include <stddef.h>
 #include <stdint.h>

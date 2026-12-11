@@ -4,6 +4,8 @@
 //   mods/<id>/romfs/...      a game-file mod (runtime/romfs_mods.c), on when listed in romfs-enabled.txt
 //   mods/<id>/mod.ini ...    a Lua mod (runtime/mod_package.c), listed in catalog.txt, on when in enabled.txt
 //   mods/<id>/library.ini    name, author, version and kind of a mod either manager installed
+//   mods/<id>/mod.json       cheats/, minimap/, collectopedia/: what the game reads from a mod's own folder (MOD_ROOT,
+//                            mod_zip.h), from beside the romfs folder of a zip, or of a mod unpacked by hand
 //   mods/<anything else>     a mod unpacked there by hand, moved to mods/<id>/romfs when the library is read (normalise)
 //
 // Jobs run one at a time on a thread of their own: the index download, an install (download, size and SHA-256
@@ -545,6 +547,43 @@ static int has_cheats(const char *top) {
     return 0;
 }
 
+// The name in a folder of one MOD_ROOT entry: the exact spelling if it is there, else the first (sorted) in any case.
+typedef struct { const char *want; size_t len; int exact; char name[260]; } RootFind;
+
+static int root_entry(const char *name, int kind, uint64_t size, void *ctx) {
+    (void)kind; (void)size;
+    RootFind *f = ctx;
+    if (strlen(name) != f->len || strncasecmp(name, f->want, f->len) || f->exact) return 1;
+    f->exact = !strncmp(name, f->want, f->len);
+    // the exact spelling, else the first in sorted order, as installer/mods.py lift_root_files picks
+    if (f->exact || !f->name[0] || strcmp(name, f->name) < 0) snprintf(f->name, sizeof f->name, "%s", name);
+    return 1;
+}
+
+// Moves the MOD_ROOT entries from the folder that holds a mod's romfs folder (romfs minus its last part) to the mod's
+// folder (that folder itself: a name in another case gets the game's spelling), where nothing of that name is yet.
+// Runs before the romfs folder moves (and, for a folder named after the mod, before it is renamed), so a failure (0)
+// leaves the romfs folder where the next listing finds it again and retries. installer/mods.py, lift_root_files,
+// does the same.
+static int lift_root_files(const char *romfs, const char *final) {
+    char old[4300], src[4600], dst[4400];
+    size_t n = strlen(romfs);
+    if (n < 6 || n - 6 >= sizeof old) return 1;   // not reached: the callers' paths are shorter
+    memcpy(old, romfs, n - 6);   // without "/romfs"
+    old[n - 6] = 0;
+    for (size_t i = 0; i < sizeof MOD_ROOT / sizeof *MOD_ROOT; i++) {
+        size_t len = strlen(MOD_ROOT[i]);
+        int dir = MOD_ROOT[i][len - 1] == '/';
+        RootFind f = {MOD_ROOT[i], len - dir, 0, ""};
+        if (plat_fs_list(old, root_entry, &f) != PLAT_FS_OK) return 0;   // as Python's iterdir raising
+        if (!f.name[0]) continue;
+        snprintf(src, sizeof src, "%s/%s", old, f.name);
+        snprintf(dst, sizeof dst, "%s/%.*s", final, (int)f.len, f.want);
+        if (plat_fs_kind(src) == (dir ? PLAT_FS_DIR : PLAT_FS_FILE) && !exists(dst) && !move(src, dst)) return 0;
+    }
+    return 1;
+}
+
 // One entry of the mods folder; see the comment above.
 static void normalise_one(const char *name, int kind) {
     char top[4200], romfs[4200], path[4300], first[260];
@@ -612,10 +651,12 @@ static void normalise_one(const char *name, int kind) {
         snprintf(path, sizeof path, "%s/%s", final, name);
         char from[4400];
         snprintf(from, sizeof from, "%s/%s", final, rel);
-        ok = (made = plat_fs_mkdir(final) == PLAT_FS_OK) && move(top, path) && move(from, dst);
+        ok = (made = plat_fs_mkdir(final) == PLAT_FS_OK) && move(top, path) && lift_root_files(from, final) &&
+             move(from, dst);
     } else {
-        ok = !strcmp(id, name) || move(top, final);
-        if (ok && strcmp(inner, "/romfs")) {
+        snprintf(path, sizeof path, "%s%s", top, inner);
+        ok = lift_root_files(path, top) && (!strcmp(id, name) || move(top, final));   // before the rename: a failure
+        if (ok && strcmp(inner, "/romfs")) {                                           // keeps the player's name
             snprintf(path, sizeof path, "%s%s", final, inner);
             ok = move(path, dst);
         }

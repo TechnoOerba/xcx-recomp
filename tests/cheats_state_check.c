@@ -8,9 +8,12 @@
 // X that clash with each other, and Y, which clashes with test's H (tools/cheats.py clashes). The cheats-enabled.txt
 // in the folder says which are on at load; then the steps given after "clash" run in order: "+<name>" switches a
 // cheat on, "-<name>" off, "?<name>" prints its clashes ("?A,B" those of several rows, as a group row asks;
-// "%<name>": into a 5-byte buffer, with how many fit), where a name is "A" for test's cheats and "mod:X", "mod:X#2"
-// for mod's. Prints "on <test's names>" after the load and after each step, then "all <every cheat on>" and
-// "sets <every cheat whose patch set is switched on>", as rt_patch_switch was last called for it.
+// "%<name>": into a 5-byte buffer, with how many fit), "*<name>" marks a cheat on until the next start only, "=<name>"
+// takes the mark off, "!" switches every cheat off (Turn all off) and "#" prints "count <cheats on>", where a name is
+// "A" for test's cheats and "mod:X", "mod:X#2" for mod's. The load drops the marked lines first, as the first load
+// of a run does. Prints "on <test's names>" after the load and after each step, then "all <every cheat on>",
+// "marked <every cheat on until the next start>" and "sets <every cheat whose patch set is switched on>", as
+// rt_patch_switch was last called for it.
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -118,6 +121,10 @@ static void print_on(void) {
     for (int i = 0; i < nsources; i++)
         for (int k = 0; k < sources[i].cheats.count; k++)
             if (sources[i].cheats.cheats[k].enabled) label(i, k, name, sizeof name), printf(" %s", name);
+    printf("\nmarked");
+    for (int i = 0, at = 0; i < nsources; i++)
+        for (int k = 0; k < sources[i].cheats.count; k++, at++)
+            if (cheats_row(at).session) label(i, k, name, sizeof name), printf(" %s", name);
     printf("\nsets");
     for (int i = 0; i < nsources; i++)
         for (int k = 0; k < sources[i].cheats.count; k++)
@@ -143,12 +150,23 @@ static int clash_main(int argc, char **argv) {
         status_add("0000CC00", "0000CC00", "clash", note);
     }
     allowed = 1;   // XCX_CHEATS, which cfg_bool here leaves off
+    started = 1;   // cheats_start's flag, which cheats_on_count and cheats_all_off look for
     state_read();
+    state_drop_session();
     add_source("test", clash_text, sizeof clash_text - 1);
     add_source("mod", mod_text, sizeof mod_text - 1);
     loaded();
     print_on();
     for (int a = 3; a < argc; a++) {
+        if (argv[a][0] == '#') {
+            printf("count %d\n", cheats_on_count());
+            continue;
+        }
+        if (argv[a][0] == '!') {
+            printf("off %d\n", cheats_all_off());
+            print_on();
+            continue;
+        }
         int rows[4], nrows = 0;   // "?A,B": the clashes of several rows at once, as a group row asks
         char want[64], name[64];
         snprintf(want, sizeof want, "%s", argv[a] + 1);
@@ -168,7 +186,8 @@ static int clash_main(int argc, char **argv) {
             else printf("clashes %d %s\n", n, names);
             continue;
         }
-        cheats_set(row, argv[a][0] == '+');
+        if (argv[a][0] == '*' || argv[a][0] == '=') cheats_set_session(row, argv[a][0] == '*');
+        else cheats_set(row, argv[a][0] == '+');
         print_on();
     }
     return 0;
@@ -183,7 +202,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < nstate; i++) {
         printf("line ");
         for (const char *p = state[i]; *p; p++) putchar(*p == '\t' ? '|' : *p);
-        printf("\n");
+        printf("%s\n", state_session[i] ? "|session" : "");
     }
     return 0;
 }

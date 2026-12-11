@@ -1372,6 +1372,18 @@ done:
     return ok;
 }
 
+int bdat_json_is_patch(const uint8_t *data, size_t size) {
+    Arena arena = {0};
+    int yes = 0;
+    if (utf8_ok(data, size)) {
+        JParse jp = {(const char *)data, (const char *)data + size, 0, 0, &arena};
+        const JNode *root = jvalue(&jp), *patch = root ? jget(root, "patch", 5) : NULL;
+        yes = patch && patch->type == J_TRUE;
+    }
+    afree(&arena);
+    return yes;
+}
+
 // A JSON table as BDAT table bytes in out (the writer's layout), or 0 with the reason in why. in: the mod, whose
 // numbers a '@kind:name' string in an integer cell stands for (resolve). A "table" string names the table instead of
 // the file name (*named; '@kind:name' in it is resolved too).
@@ -1729,6 +1741,8 @@ static const uint32_t REGION_USES[][2] = {
     {ZONE_CONVERT, 0x8C44DF98u},
     {MAP_ZONE_INFO, 0x554A58C8u},
     {LOC_MENU, 0x554A58C8u},   // the map's location rows (one per landmark, camp and FrontierNav site; name not known)
+    {0xF18610CAu, 0x8C44DF98u},   // ITM_CollectList zoneID: a collectible's Collectopedia page
+    {0x8EDE4A54u, 0x8C44DF98u},   // collepediareward zoneID: the page its reward belongs to
 };
 static const char *const REGION_TABLES[] = {"SEG_TerminalZone", "MNU_SegMapInfoZone", "SEG_ProbeListZone",
                                              "FLD_RegionSet"};   // FLD_RegionSet<id>: runtime/regions.c, sets_setup
@@ -2242,6 +2256,52 @@ done:
     return ok;
 }
 
+// A mod region's Collectopedia page (runtime/collect_regions.c) shows a stray cell in a category none of its
+// collectibles has: the rows mod k adds to ITM_CollectList (past the game's 300) for a mod region (zoneID 24 and up),
+// and a caveat for each region (in number order) that misses one of the ten categories. Each mod's rows are counted on
+// their own, so two mods that fill one region's categories between them each get one. Read before mod k's numbers are
+// moved, so the region is the number its author wrote.
+#define COLLECT_LIST 0xF18610CAu
+#define COLLECT_ZONE 0x8C44DF98u        // ITM_CollectList zoneID
+#define COLLECT_CATEGORY 0x574B5FBEu    // ITM_CollectList category (1..10)
+
+static void collect_pages(Prep *p, int k, Events *ev) {
+    const File *f = &p->mf[k];
+    for (uint32_t j = 0; j < f->count && j < p->bf->count; j++) {
+        const Tab *t = &f->t[j], *g = &p->bf->t[j];
+        if (g->name != COLLECT_LIST || t->name != COLLECT_LIST || !same_cols(g, t) || t->rc <= g->rc) continue;
+        uint32_t zc = col_of(t, COLLECT_ZONE), cc = col_of(t, COLLECT_CATEGORY);
+        if (zc == NONE || cc == NONE) return;
+        uint16_t cats[256] = {0};   // by region: a bit per category its rows have
+        uint16_t count[256][10];    // by region and category: its rows
+        memset(count, 0, sizeof count);
+        for (uint32_t r = g->rc; r < t->rc; r++) {
+            int64_t zone = ival(t, r, zc), cat = ival(t, r, cc);
+            if (zone >= 24 && zone <= 255 && cat >= 1 && cat <= 10) {
+                cats[zone] |= (uint16_t)(1u << (cat - 1));
+                count[zone][cat - 1]++;
+            }
+        }
+        for (int zone = 24; zone <= 255; zone++)   // a category's group holds 8 cells (main+0x792590 places no more)
+            for (int c = 1; c <= 10; c++)
+                if (count[zone][c - 1] > 8)
+                    event(ev, CAVEAT, k,
+                          "region %d's Collectopedia page has %u collectibles in category %d: the page shows 8 of them "
+                          "(8 at most a category)", zone, count[zone][c - 1], c);
+        for (int zone = 24; zone <= 255; zone++) {
+            if (!cats[zone] || cats[zone] == 0x3FF) continue;
+            char miss[40] = "";
+            size_t m = 0;
+            for (int c = 1; c <= 10; c++)
+                if (!(cats[zone] & 1u << (c - 1)))
+                    m += (size_t)snprintf(miss + m, sizeof miss - m, "%s%d", m ? ", " : "", c);
+            event(ev, CAVEAT, k, "region %d's Collectopedia page has no collectible in categor%s %s: the page shows a "
+                  "stray cell there (give it one in each of the 10)", zone, strchr(miss, ',') ? "ies" : "y", miss);
+        }
+        return;
+    }
+}
+
 static void prepare(void *ctx, int k) {
     Prep *p = ctx;
     char *r = p->why[k];
@@ -2271,6 +2331,7 @@ static void prepare(void *ctx, int k) {
         }
         same = s;
     }
+    if (same) collect_pages(p, k, &ev);
     if (same && !move_locals(p, k, &ev)) p->kept[k].oom = 1;
     p->state[k] = same ? PREP_SAME_TABLES : PREP_OTHER_TABLES;
 }
@@ -3108,4 +3169,594 @@ int bdat_rewrite_check(const uint8_t *data, size_t size) {
     }
     file_free(&f);
     return bad;
+}
+
+// ---- placement files' records and spawn groups as JSON (docs/placement-files.md, "Records as JSON"): the JSON half;
+// runtime/gimk_merge.c puts them on the file
+
+static int key_known(const JNode *o, const char *const *known, size_t nk, char *why, size_t cap, const char *what) {
+    for (size_t q = 0; q < o->len; q++) {   // a key this doesn't know: a typo would otherwise do nothing
+        int ok = 0;
+        for (size_t z = 0; z < nk && !ok; z++)
+            ok = o->klen[q] == strlen(known[z]) && !memcmp(o->keys[q], known[z], o->klen[q]);
+        if (!ok) {
+            snprintf(why, cap, "%s: unknown key \"%.*s\"", what, (int)(o->klen[q] > 40 ? 40 : o->klen[q]), o->keys[q]);
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int whole_in(const JNode *v, int64_t lo, int64_t hi) {
+    return v && v->type == J_NUM && v->isint == 1 && v->i >= lo && v->i <= hi;
+}
+
+// A JSON number a 32-bit float holds (not inf, not past the float's range), into *f.
+static int gimk_float(const JNode *v, float *f) {
+    if (!v || v->type != J_NUM || v->isint == 2) return 0;
+    double x = v->isint == 1 ? (double)v->i : v->d;
+    if (!(x >= -3.4028234663852886e38 && x <= 3.4028234663852886e38)) return 0;
+    *f = (float)x;
+    return 1;
+}
+
+// One record object (a record by label, or with label NULL a group's point) into r.
+static int gimk_rec(const JNode *o, int by_label, BdatGimkRec *r, char *why, size_t cap, const char *what) {
+    static const char *const FIELDS[6] = {"x", "y", "z", "rx", "ry", "rz"};
+    static const char *const KNOWN[] = {"label", "index", "zone", "x",    "y",    "z",   "rx",
+                                        "ry",    "rz",    "size", "kind", "type", "like"};
+    memset(r, 0, sizeof *r);
+    r->index = -1;
+    r->group = -1;
+    if (!o || o->type != J_OBJ) {
+        snprintf(why, cap, "%s: not an object", what);
+        return 0;
+    }
+    if (!key_known(o, KNOWN + !by_label * 3, sizeof KNOWN / sizeof *KNOWN - !by_label * 3, why, cap, what)) return 0;
+    if (by_label) {
+        const JNode *lab = jget(o, "label", 5), *ix = jget(o, "index", 5);
+        if (!lab || lab->type != J_STR || !lab->len || lab->len > 16) {
+            snprintf(why, cap, "%s: no \"label\" of 1 to 16 characters", what);
+            return 0;
+        }
+        for (size_t c = 0; c < lab->len; c++)
+            if ((unsigned char)lab->s[c] < 0x20 || (unsigned char)lab->s[c] >= 0x7f) {
+                snprintf(why, cap, "%s: its label is not printable ASCII", what);
+                return 0;
+            }
+        memcpy(r->label, lab->s, lab->len);
+        if (ix) {
+            if (!whole_in(ix, 0, 0xFFFF)) {
+                snprintf(why, cap, "%s: \"index\" is not a whole number from 0", what);
+                return 0;
+            }
+            r->index = (int)ix->i;
+        }
+        const JNode *zn = jget(o, "zone", 4);
+        if (zn) {
+            if (!whole_in(zn, 0, 0xFFFFFFFFll)) {
+                snprintf(why, cap, "%s: \"zone\" is not a whole number from 0", what);
+                return 0;
+            }
+            r->zone = (uint32_t)zn->i;
+            r->set |= BDAT_GIMK_ZONE;
+        }
+    }
+    for (int f = 0; f < 6; f++) {
+        const JNode *v = jget(o, FIELDS[f], strlen(FIELDS[f]));
+        if (!v) continue;
+        if (!gimk_float(v, &r->f[f])) {
+            snprintf(why, cap, "%s: \"%s\" is not a number a float holds", what, FIELDS[f]);
+            return 0;
+        }
+        r->set |= 1u << f;
+    }
+    const JNode *sz = jget(o, "size", 4);
+    if (sz) {   // one number: the first size; a list of three: all of them
+        const JNode *one = sz->type == J_NUM ? sz : NULL;
+        size_t ns = one ? 1 : sz->type == J_ARR && sz->len == 3 ? 3 : 0;
+        for (size_t c = 0; c < ns; c++) {
+            const JNode *v = one ? one : sz->items[c];
+            if (!gimk_float(v, &r->f[6 + c])) ns = 0;
+            else r->set |= 1u << (6 + c);
+        }
+        if (!ns) {
+            snprintf(why, cap, "%s: \"size\" is not a number or a list of three", what);
+            return 0;
+        }
+    }
+    const JNode *k = jget(o, "kind", 4), *like = jget(o, "like", 4), *ty = jget(o, "type", 4);
+    if (ty) {
+        if (!whole_in(ty, 0, 0xFFFFFFFFll)) {
+            snprintf(why, cap, "%s: \"type\" is not a whole number from 0", what);
+            return 0;
+        }
+        r->type = (uint32_t)ty->i;
+        r->set |= BDAT_GIMK_TYPE;
+    }
+    if (k) {
+        if (!whole_in(k, 0, 0xFFFFFFFFll)) {
+            snprintf(why, cap, "%s: \"kind\" is not a whole number from 0", what);
+            return 0;
+        }
+        r->kind = (uint32_t)k->i;
+        r->set |= BDAT_GIMK_KIND;
+    }
+    if (like) {
+        if (!whole_in(like, 0, 0xFFFF)) {
+            snprintf(why, cap, "%s: \"like\" is not a record number from 0", what);
+            return 0;
+        }
+        r->like = (uint32_t)like->i;
+        r->set |= BDAT_GIMK_LIKE;
+    }
+    return 1;
+}
+
+// A spawn group's enemy row: a number, or "@row:<name>" as ids gave it.
+static int gimk_enemy_row(const JNode *v, const BdatId *ids, int nids, uint32_t *out, char *why, size_t cap,
+                          const char *what) {
+    if (whole_in(v, 0, 0xFFFFFFFFll)) {
+        *out = (uint32_t)v->i;
+        return 1;
+    }
+    if (v && v->type == J_STR && v->len > 5 && !memcmp(v->s, "@row:", 5)) {
+        BdatInput in = {.ids = ids, .nids = nids};
+        char w[200];
+        if (resolve(&in, v->s, v->len, out, w, sizeof w)) return 1;
+        snprintf(why, cap, "%s: %s", what, w);
+        return 0;
+    }
+    snprintf(why, cap, "%s: an enemy's row is not a whole number from 0 or \"@row:<name>\"", what);
+    return 0;
+}
+
+// no_groups: the copy the group goes on has no groups, so "like" may be left out (it then starts as zeros).
+static int gimk_group(const JNode *o, const BdatId *ids, int nids, int no_groups, BdatGimkGroup *gr, char *why,
+                      size_t cap, const char *what) {
+    static const char *const KNOWN[] = {"name", "like", "enemies", "count", "level", "words", "points"};
+    memset(gr, 0, sizeof *gr);
+    if (!o || o->type != J_OBJ) {
+        snprintf(why, cap, "%s: not an object", what);
+        return 0;
+    }
+    if (!key_known(o, KNOWN, sizeof KNOWN / sizeof *KNOWN, why, cap, what)) return 0;
+    const JNode *nm = jget(o, "name", 4), *like = jget(o, "like", 4), *en = jget(o, "enemies", 7),
+                *count = jget(o, "count", 5), *lv = jget(o, "level", 5), *words = jget(o, "words", 5);
+    if (nm) {
+        if (nm->type != J_STR || !nm->len || nm->len >= sizeof gr->name || memchr(nm->s, 0, nm->len)) {
+            snprintf(why, cap, "%s: \"name\" is not a text of 1 to %zu characters", what, sizeof gr->name - 1);
+            return 0;
+        }
+        memcpy(gr->name, nm->s, nm->len);
+    } else {
+        snprintf(gr->name, sizeof gr->name, "unnamed");
+    }
+    gr->like = BDAT_GIMK_NO_LIKE;   // none: only in a file with no groups (runtime/gimk_merge.c, bdat_gimk_apply)
+    if (!like && !no_groups) {   // here, so only this JSON file is left out, not all of the mod's records
+        snprintf(why, cap, "%s: no \"like\": the game's group it is a copy of, by its number from 0", what);
+        return 0;
+    }
+    if (like) {
+        if (!whole_in(like, 0, 0xFFFF)) {
+            snprintf(why, cap, "%s: \"like\" is not a group number from 0", what);
+            return 0;
+        }
+        gr->like = (uint32_t)like->i;
+    }
+    if (en) {
+        if (en->type != J_ARR || !en->len || en->len > 3) {
+            snprintf(why, cap, "%s: \"enemies\" is not a list of 1 to 3 [row, rate] pairs", what);
+            return 0;
+        }
+        for (size_t i = 0; i < en->len; i++) {
+            const JNode *p = en->items[i];
+            if (p->type != J_ARR || p->len != 2 || !whole_in(p->items[1], 0, 0xFFFFFFFFll)) {
+                snprintf(why, cap, "%s: enemy %zu is not a [row, rate] pair", what, i + 1);
+                return 0;
+            }
+            if (!gimk_enemy_row(p->items[0], ids, nids, &gr->word[2 * i], why, cap, what)) return 0;
+            gr->word[2 * i + 1] = (uint32_t)p->items[1]->i;
+            gr->has[2 * i] = gr->has[2 * i + 1] = 1;
+        }
+        gr->nenemies = (int)en->len;
+    }
+    if (count) {
+        if (!whole_in(count, 1, 0xFFFF)) {
+            snprintf(why, cap, "%s: \"count\" is not a whole number from 1", what);
+            return 0;
+        }
+        gr->has[6] = 1;
+        gr->word[6] = (uint32_t)count->i;
+    }
+    if (lv) {
+        if (lv->type != J_ARR || lv->len != 2 || !whole_in(lv->items[0], 0, 0xFFFF) ||
+            !whole_in(lv->items[1], lv->items[0]->i, 0xFFFF)) {
+            snprintf(why, cap, "%s: \"level\" is not [lowest, highest]", what);
+            return 0;
+        }
+        gr->has[12] = gr->has[13] = 1;
+        gr->word[12] = (uint32_t)lv->items[0]->i;
+        gr->word[13] = (uint32_t)lv->items[1]->i;
+    }
+    if (words) {   // other words of the group as they are, by their number: {"15": 6}
+        if (words->type != J_OBJ) {
+            snprintf(why, cap, "%s: \"words\" is not an object", what);
+            return 0;
+        }
+        for (size_t q = 0; q < words->len; q++) {
+            int w = 0, ok = words->klen[q] >= 1 && words->klen[q] <= 2;
+            for (size_t c = 0; ok && c < words->klen[q]; c++) {
+                ok = words->keys[q][c] >= '0' && words->keys[q][c] <= '9';
+                w = w * 10 + words->keys[q][c] - '0';
+            }
+            if (!ok || w >= BDAT_GIMK_WORDS || !whole_in(words->items[q], 0, 0xFFFFFFFFll)) {
+                snprintf(why, cap, "%s: \"words\" takes a word number 0 to %d and a whole number from 0", what,
+                         BDAT_GIMK_WORDS - 1);
+                return 0;
+            }
+            gr->has[w] = 1;
+            gr->word[w] = (uint32_t)words->items[q]->i;
+        }
+    }
+    return 1;
+}
+
+void bdat_gimk_edits_free(BdatGimkEdits *e) {
+    free(e->rec);
+    free(e->grp);
+    memset(e, 0, sizeof *e);
+}
+
+int bdat_gimk_records_json(const uint8_t *data, size_t size, const BdatId *ids, int nids, BdatGimkEdits *into,
+                           char *why, size_t cap) {
+    Arena arena = {0};
+    int ok = 0;
+    if (!utf8_ok(data, size)) {
+        snprintf(why, cap, "not JSON (not UTF-8)");
+        return -1;
+    }
+    JParse jp = {(const char *)data, (const char *)data + size, 0, 0, &arena};
+    JNode *root = jvalue(&jp);
+    jws(&jp);
+    static const char *const TOP[] = {"records", "groups"};
+    const JNode *recs = root && jp.p == jp.end && root->type == J_OBJ ? jget(root, "records", 7) : NULL;
+    const JNode *grps = root && jp.p == jp.end && root->type == J_OBJ ? jget(root, "groups", 6) : NULL;
+    size_t nr = recs && recs->type == J_ARR ? recs->len : 0, ng = grps && grps->type == J_ARR ? grps->len : 0, npts = 0;
+    for (size_t i = 0; i < ng; i++) {
+        const JNode *p = grps->items[i]->type == J_OBJ ? jget(grps->items[i], "points", 6) : NULL;
+        npts += p && p->type == J_ARR ? p->len : 0;
+    }
+    BdatGimkRec *r = NULL;
+    BdatGimkGroup *g = NULL;
+    if (!root || jp.p != jp.end || root->type != J_OBJ) snprintf(why, cap, "not JSON (an object)");
+    else if (!key_known(root, TOP, 2, why, cap, "the file")) {
+    } else if ((recs && recs->type != J_ARR) || (grps && grps->type != J_ARR) || !(nr + ng))
+        snprintf(why, cap, "no \"records\" or \"groups\" list");
+    else if (!(r = realloc(into->rec, ((size_t)into->nrec + nr + npts + 1) * sizeof *r)))
+        snprintf(why, cap, "out of memory");
+    else if ((into->rec = r), !(g = realloc(into->grp, ((size_t)into->ngrp + ng + 1) * sizeof *g)))
+        snprintf(why, cap, "out of memory");
+    else {
+        into->grp = g;
+        int nrec = into->nrec, ngrp = into->ngrp;
+        char what[48];
+        ok = 1;
+        for (size_t i = 0; ok && i < nr; i++) {
+            snprintf(what, sizeof what, "record %zu", i + 1);
+            ok = gimk_rec(recs->items[i], 1, &r[nrec++], why, cap, what);
+        }
+        for (size_t i = 0; ok && i < ng; i++) {
+            snprintf(what, sizeof what, "group %zu", i + 1);
+            if (!(ok = gimk_group(grps->items[i], ids, nids, into->no_groups, &g[ngrp], why, cap, what))) break;
+            const JNode *p = jget(grps->items[i], "points", 6);
+            if (!p || p->type != J_ARR || !p->len) {
+                snprintf(why, cap, "%s: no \"points\" list", what);
+                ok = 0;
+                break;
+            }
+            for (size_t c = 0; ok && c < p->len; c++) {
+                snprintf(what, sizeof what, "group %zu, point %zu", i + 1, c + 1);
+                if ((ok = gimk_rec(p->items[c], 0, &r[nrec], why, cap, what)) && (r[nrec].set & 7u) != 7u) {
+                    snprintf(why, cap, "%s: needs x, y and z", what);
+                    ok = 0;
+                }
+                if (ok) r[nrec++].group = ngrp;
+            }
+            ngrp++;
+        }
+        if (ok) {
+            into->nrec = nrec;
+            into->ngrp = ngrp;
+        }
+    }
+    afree(&arena);
+    return ok ? 0 : -1;
+}
+
+// ---- the world raster and region paint files (docs/region-paint.md)
+//
+// zone/zone0001.atr says which map region each 10 m cell of Mira is: a 32-byte header, then one byte per cell (the
+// region id), row by row. A region mod paints its land with its region's number. A whole copy of the raster would make
+// two region mods exclusive (only the higher one's land would have its region) and would ship the game's file, so a
+// mod paints with runs instead, and the runs of every mod are put on the game's raster, lowest priority first, so a
+// higher mod's cell wins.
+
+int bdat_raster_names_from_ids(void *ctx, int mod, const char *name, uint32_t *number) {
+    const BdatInput *in = (const BdatInput *)ctx + mod;
+    for (int i = 0; i < in->nids; i++) {
+        const BdatId *e = &in->ids[i];
+        if (e->kind != BDAT_ID_REGION) continue;
+        if (name ? e->name && !strcmp(e->name, name) : e->has_local && e->local == *number) {
+            *number = e->number;
+            return 1;
+        }
+    }
+    if (name) *number = 0;
+    return 0;
+}
+
+// A run's region: a number, or "@region:<name>" through names.
+static int paint_region(const JNode *v, BdatRegionName names, void *nctx, int mod, uint32_t *out, char *why,
+                        size_t cap) {
+    if (v->type == J_NUM && v->isint) {
+        if (v->i < 0 || v->i > 255) {
+            snprintf(why, cap, "region %lld is not 0..255", (long long)v->i);
+            return 0;
+        }
+        *out = (uint32_t)v->i;
+        // the number as the mod's own files use it, to the one it was given (mod ids); unchanged when it has none
+        uint32_t got = *out;
+        if (names && names(nctx, mod, NULL, &got) && got <= 255) *out = got;
+        return 1;
+    }
+    if (v->type != J_STR || v->len < 9 || strncmp(v->s, "@region:", 8) || strlen(v->s) != v->len) {
+        snprintf(why, cap, "a region is neither a number nor \"@region:<name>\"");
+        return 0;
+    }
+    if (!names) {
+        snprintf(why, cap, "it names region %.80s, and region names need mod ids", v->s + 8);
+        return 0;
+    }
+    uint32_t got = 0;
+    if (!names(nctx, mod, v->s + 8, &got) || got > 255) {
+        snprintf(why, cap, "region %.80s has no number%s", v->s + 8, got > 255 ? " a raster can hold" : "");
+        return 0;
+    }
+    *out = got;
+    return 1;
+}
+
+static int paint_uint(const JNode *v, uint32_t *out) {
+    if (v->type != J_NUM || !v->isint || v->i < 0 || v->i > 0x7fffffff) return 0;
+    *out = (uint32_t)v->i;
+    return 1;
+}
+
+int bdat_raster_paint(uint8_t *cells, uint32_t width, uint32_t height, const uint8_t *json, size_t size,
+                      BdatRegionName names, void *nctx, int mod, uint8_t *owner, uint8_t mark, uint32_t *lost,
+                      BdatPaintCount *count, char *why, size_t cap) {
+    Arena arena = {0};
+    uint32_t *val = NULL;
+    int ok = 0;
+    *count = (BdatPaintCount){0};
+    // a paint file of the whole 2000 x 2000 raster, one run per row, is about 50 KB; the parse takes some 40 times a
+    // file's size, so a bound keeps the parse of a broken or hostile file from taking gigabytes while the game waits on
+    // the raster (the file itself has been read whole by then)
+    if (size > BDAT_PAINT_MAX) {
+        snprintf(why, cap, "it is bigger than %u MiB", (unsigned)(BDAT_PAINT_MAX >> 20));
+        return 0;
+    }
+    if (!utf8_ok(json, size)) {
+        snprintf(why, cap, "it is not JSON");
+        return 0;
+    }
+    JParse jp = {(const char *)json, (const char *)json + size, 0, 0, &arena};
+    const JNode *root = jvalue(&jp);
+    jws(&jp);
+    if (!root || jp.p != jp.end || root->type != J_OBJ) {
+        snprintf(why, cap, "it is not a JSON object");
+        goto done;
+    }
+    // every key known: a key this build doesn't know (a check a later format adds) leaves the file out rather than
+    // painting where its author didn't mean
+    // (keys compared with their length, as jget does: a key with a NUL in it is no known key), each at most once
+    for (size_t i = 0; i < root->len; i++) {
+        size_t kl = root->klen[i];
+        if (!(kl == 4 && (!memcmp(root->keys[i], "runs", 4) || !memcmp(root->keys[i], "size", 4)))) {
+            snprintf(why, cap, "it has a key this build doesn't know: \"%.60s\"", root->keys[i]);
+            goto done;
+        }
+        for (size_t j = 0; j < i; j++)
+            if (root->klen[j] == kl && !memcmp(root->keys[j], root->keys[i], kl)) {
+                snprintf(why, cap, "it has \"%.60s\" twice", root->keys[i]);
+                goto done;
+            }
+    }
+    const JNode *runs = jget(root, "runs", 4), *sz = jget(root, "size", 4);
+    if (sz) {   // the raster its author painted for, checked: [width, height]
+        uint32_t w = 0, h = 0;
+        if (sz->type != J_ARR || sz->len != 2 || !paint_uint(sz->items[0], &w) || !paint_uint(sz->items[1], &h)) {
+            snprintf(why, cap, "its \"size\" is not [width, height]");
+            goto done;
+        }
+        if (w != width || h != height) {
+            snprintf(why, cap, "it is for a %ux%u raster, and this one is %ux%u", w, h, width, height);
+            goto done;
+        }
+    }
+    if (!runs || runs->type != J_ARR) {
+        snprintf(why, cap, "it has no \"runs\" list");
+        goto done;
+    }
+    // every run checked and its region found before a cell is painted: a file with a mistake paints nothing
+    if (runs->len && !(val = malloc(runs->len * sizeof *val))) {
+        snprintf(why, cap, "out of memory");
+        goto done;
+    }
+    for (size_t r = 0; r < runs->len; r++) {
+        const JNode *run = runs->items[r];
+        uint32_t row, col, len;
+        char w[200] = "";
+        if (run->type != J_ARR || run->len != 4 || !paint_uint(run->items[0], &row) ||
+            !paint_uint(run->items[1], &col) || !paint_uint(run->items[2], &len) || !len) {
+            snprintf(why, cap, "run %zu is not [row, col, len, region] with len 1 or more", r + 1);
+            goto done;
+        }
+        if (!paint_region(run->items[3], names, nctx, mod, &val[r], w, sizeof w)) {
+            snprintf(why, cap, "run %zu: %s", r + 1, w);
+            goto done;
+        }
+    }
+    for (size_t r = 0; r < runs->len; r++) {
+        const JNode *run = runs->items[r];
+        uint64_t row = (uint64_t)run->items[0]->i, col = (uint64_t)run->items[1]->i, len = (uint64_t)run->items[2]->i;
+        if (row >= height || col >= width) {
+            count->outside++;
+            continue;
+        }
+        if (col + len > width) {   // past the row's end: cut there (a run never wraps onto the next row)
+            count->outside++;
+            len = width - col;
+        }
+        uint8_t v = (uint8_t)val[r];
+        // a cell another input painted with the same region becomes this one's, and is no loss to the other: its
+        // "cell(s) painted" count is of the cells it painted last
+        for (size_t i = (size_t)(row * width + col), e = i + (size_t)len; i < e; i++) {
+            if (owner) {
+                if (owner[i] && owner[i] != mark && cells[i] != v && lost) lost[owner[i] - 1]++;
+                owner[i] = mark;
+            }
+            cells[i] = v;
+        }
+        count->cells += (uint32_t)len;
+    }
+    ok = 1;
+done:
+    free(val);
+    afree(&arena);
+    return ok;
+}
+
+// A mod's paint files in the order of their names, letter case aside (the folder's case differs between systems).
+static int paint_by_stem(const void *a, const void *b) {
+    const unsigned char *x = (const unsigned char *)((const BdatJson *const *)a)[0]->stem,
+                        *y = (const unsigned char *)((const BdatJson *const *)b)[0]->stem;
+    for (;; x++, y++) {
+        int cx = *x >= 'A' && *x <= 'Z' ? *x + 32 : *x, cy = *y >= 'A' && *y <= 'Z' ? *y + 32 : *y;
+        if (cx != cy || !cx) return cx - cy;
+    }
+}
+
+// A report line with no control characters: a mod's name, a paint file's name or a value quoted from it can't start a
+// line of its own (a fake "raster: " line) in the report or the Mods tab.
+static const char *one_line(char *line) {
+    for (char *c = line; *c; c++)
+        if ((unsigned char)*c < 0x20) *c = ' ';
+    return line;
+}
+
+uint8_t *bdat_raster_combine(const BdatInput *base, const BdatInput *mods, int n, BdatRegionName names, void *nctx,
+                             size_t *out_n, BdatNote note, void *ctx, char *why, size_t cap) {
+    const size_t head = BDAT_RASTER_HEAD;
+    uint32_t w = 0, h = 0;
+    if (base->size > head && !memcmp(base->data, "zatr", 4)) {
+        w = (uint32_t)base->data[20] | (uint32_t)base->data[21] << 8;
+        h = (uint32_t)base->data[22] | (uint32_t)base->data[23] << 8;
+    }
+    if (!w || !h || head + (size_t)w * h > base->size) {
+        snprintf(why, cap, "the game's raster is not one this reads");
+        return NULL;
+    }
+    if (n < 1 || n > MAX_MODS) {
+        snprintf(why, cap, "no mods, or more than %d", MAX_MODS);
+        return NULL;
+    }
+    uint8_t *out = malloc(base->size), *owner = calloc((size_t)w * h, 1);
+    if (!out || !owner) {
+        free(out);
+        free(owner);
+        snprintf(why, cap, "out of memory");
+        return NULL;
+    }
+    memcpy(out, base->data, base->size);
+    uint8_t *cells = out + head, *owned = owner;
+    const uint8_t *game = base->data + head;
+    uint32_t lost[MAX_MODS] = {0}, outside[MAX_MODS] = {0};
+    int used[MAX_MODS] = {0}, nused = 0;
+    char line[600];
+    for (int k = n - 1; k >= 0; k--) {   // lowest priority first: a higher mod's cell wins
+        const BdatInput *m = &mods[k];
+        uint8_t mark = (uint8_t)(k + 1);
+        if (m->data) {   // a whole copy: the cells it changes
+            if (m->size != base->size || memcmp(m->data, base->data, head)) {
+                snprintf(line, sizeof line, "left out: %s: its raster is not the game's size or layout; not combined",
+                         m->name);
+                if (note) note(ctx, one_line(line));
+            } else {
+                used[k] = 1;
+                uint8_t map[256];   // its numbers to the ones it was given, as for a paint file's numbers
+                for (uint32_t v = 0; v < 256; v++) {
+                    uint32_t got = v;
+                    map[v] = (uint8_t)(names && names(nctx, k, NULL, &got) && got <= 255 ? got : v);
+                }
+                const uint8_t *c = m->data + head;
+                for (size_t i = 0, e = (size_t)w * h; i < e; i++) {
+                    if (c[i] == game[i]) continue;
+                    uint8_t v = map[c[i]];
+                    if (owned[i] && owned[i] != mark && cells[i] != v) lost[owned[i] - 1]++;
+                    owned[i] = mark;
+                    cells[i] = v;
+                }
+            }
+        }
+        // its paint files, in name order (a later one paints over an earlier one of the same mod)
+        const BdatJson *order[256];
+        int no = 0;
+        for (int x = 0; x < m->njson && no < 256; x++) order[no++] = &m->json[x];
+        if (m->njson > 256) {
+            snprintf(line, sizeof line, "left out: %s: paint files past its first 256", m->name);
+            if (note) note(ctx, one_line(line));
+        }
+        qsort(order, (size_t)no, sizeof *order, paint_by_stem);
+        for (int x = 0; x < no; x++) {
+            BdatPaintCount c;
+            char w2[300] = "";
+            if (!bdat_raster_paint(cells, w, h, order[x]->data, order[x]->size, names, nctx, k, owned, mark, lost, &c,
+                                   w2, sizeof w2)) {
+                snprintf(line, sizeof line, "left out: %s: paint file %s.json: %s", m->name, order[x]->stem, w2);
+                if (note) note(ctx, one_line(line));
+                continue;
+            }
+            used[k] = 1;
+            outside[k] += c.outside;
+        }
+        nused += used[k];
+    }
+    uint32_t won[MAX_MODS] = {0};
+    for (size_t i = 0, e = (size_t)w * h; i < e; i++)
+        if (owned[i]) won[owned[i] - 1]++;
+    for (int k = 0; k < n; k++) {
+        if (!used[k]) continue;
+        snprintf(line, sizeof line, "raster: %s: %u cell(s) painted", mods[k].name, won[k]);
+        if (note) note(ctx, one_line(line));
+        if (outside[k]) {
+            snprintf(line, sizeof line, "left out: %s: %u run(s) or parts of runs past the raster's edge", mods[k].name,
+                     outside[k]);
+            if (note) note(ctx, one_line(line));
+        }
+        if (lost[k]) {
+            snprintf(line, sizeof line, "left out: %s: %u of its raster cells: a mod higher in priority paints them",
+                     mods[k].name, lost[k]);
+            if (note) note(ctx, one_line(line));
+        }
+    }
+    free(owner);
+    if (!nused) {
+        free(out);
+        snprintf(why, cap, "no mod's raster or paint can be used");
+        return NULL;
+    }
+    *out_n = base->size;
+    return out;
 }

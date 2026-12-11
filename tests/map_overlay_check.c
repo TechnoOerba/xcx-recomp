@@ -10,7 +10,27 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../runtime/platform/platform.h"
+// SLOW_OPEN: every piece open takes 3 ms more, as on a PC whose file filter has gone cold (1 to 94 ms seen), so
+// readers that ask for the same unopened tile at once overlap in its open
+static PlatFile *open_slowly(const char *path);
+#define plat_file_open_shared open_slowly
+// OPEN_MAX: the process's open-file limit as the overlay sees it (Linux outside Steam: often 1024)
+static int64_t open_max(void);
+#define plat_open_files_max open_max
+// the background opens' thread is kept to join it once THREADS' readers are done, instead of detached
+static PlatThread *prefetcher;
+static void keep_thread(PlatThread *t) { prefetcher = t; }
+#define plat_thread_detach keep_thread
 #include "../runtime/map_overlay.c"
+#undef plat_file_open_shared
+#undef plat_open_files_max
+#undef plat_thread_detach
+static int64_t open_max(void) { return getenv("OPEN_MAX") ? atoll(getenv("OPEN_MAX")) : plat_open_files_max(); }
+static PlatFile *open_slowly(const char *path) {
+    if (getenv("SLOW_OPEN")) plat_sleep_ms(3);
+    return plat_file_open_shared(path);
+}
 
 void rt_log(const char *fmt, ...) {
     va_list ap;
@@ -97,8 +117,31 @@ int romfs_mods_enabled(char (*ids)[65], int cap) {   // map_overlay.c reads the 
     return n;
 }
 
+// THREADS: four threads read the navmesh data file at once before anything else reads it (the game's loader threads at
+// a tile's first read): two from the start in the same steps (the same tiles at the same time), two from elsewhere.
+typedef struct { uint64_t h, size, start; uint8_t *buf; int fail; } Reader;
+static int ready;   // the four start together, so two of them ask for the same unopened tile at once
+static void read_all(void *arg) {
+    Reader *r = arg;
+    __atomic_fetch_add(&ready, 1, __ATOMIC_ACQ_REL);
+    while (__atomic_load_n(&ready, __ATOMIC_ACQUIRE) < 4) {}
+    uint64_t at = r->start, step = 2048, done = 0;   // a tile at a time, then uneven
+    while (done < r->size) {
+        uint64_t got = 0, want = step < r->size - at ? step : r->size - at;
+        if (map_overlay_read(&got, r->h, (int64_t)at, r->buf + at, want) || got != want) {
+            r->fail = 1;
+            return;
+        }
+        done += got;
+        at = (at + got) % r->size;
+        step = step % 3001 + 257;
+    }
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) return 2;
+    prefetch_off = getenv("PREFETCH_OFF") != NULL;
+    if (getenv("RETRY_MS")) piece_retry_ms = atoi(getenv("RETRY_MS"));
     const char *names[5] = {"wismhd", "winvhe", "wismda", "winvda", "ma00a_grd"};
     // not a map file: never claimed, and nothing built for it
     int other = map_overlay_claims("map/ma9990.wiefp") || map_overlay_claims("bdat/common.bdat");
@@ -107,6 +150,58 @@ int main(int argc, char **argv) {
     printf("state %d\n", map_overlay_state());
     printf("claims-coli %d %d\n", map_overlay_claims("map/mapcoli/ma00a_grd.wihkar"),
            map_overlay_claims("map/mapcoli/ma02a_grd.wihkar"));
+    int held = 0;   // navmesh tiles open now (the build opens none of them)
+    for (int i = 0; i < nmods; i++)
+        for (int p = 0; prefetch_off && p < mods[i].npaths; p++)
+            held += !mods[i].paths[p].eager && mods[i].paths[p].state != PIECE_SHUT;
+    printf("opened-at-start %d\n", held);
+    const char *swap = getenv("SWAP");   // a tile replaced (same size, new bytes) after the start, before its first read
+    const char *grown = getenv("GROWN");   // one replaced by a longer file
+    if (grown) {
+        int64_t n = plat_file_size(grown) + 64;
+        uint8_t *z = malloc((size_t)n);
+        memset(z, 'G', (size_t)n);
+        plat_file_write(grown, z, (size_t)n);
+        free(z);
+        printf("changed-grown %d\n", map_overlay_changed());
+    }
+    const char *gone = getenv("GONE");   // one removed
+    if (gone) {
+        plat_fs_unlink(gone);
+        printf("changed-gone %d\n", map_overlay_changed());
+    }
+    if (swap) {
+        int64_t n = plat_file_size(swap);
+        uint8_t *z = malloc((size_t)n);
+        memset(z, 'Z', (size_t)n);
+        plat_file_write(swap, z, (size_t)n);
+        free(z);
+        printf("changed-swap %d\n", map_overlay_changed());
+    }
+    if (getenv("THREADS")) {
+        uint64_t h;
+        int64_t size = 0;
+        if (map_overlay_open("rom:/map/ma9990.winvda", &h) && map_overlay_size(&size, h) == 0 && size > 0) {
+            Reader r[4];
+            PlatThread *t[4];
+            for (int i = 0; i < 4; i++) {
+                const Served *sv = &served[F_NAV];   // pairs start on a tile: the first, and one in the middle
+                uint64_t start = sv->nseg ? sv->seg[i < 2 ? 0 : sv->nseg / 2].off : 0;
+                r[i] = (Reader){h, (uint64_t)size, start, calloc(1, (size_t)size), 0};
+                t[i] = plat_thread_new(read_all, &r[i], "reader");
+            }
+            int same = 1, fail = 0;
+            for (int i = 0; i < 4; i++) plat_thread_join(t[i]);
+            for (int i = 0; i < 4; i++) {
+                fail |= r[i].fail;
+                same &= !memcmp(r[i].buf, r[0].buf, (size_t)size);
+            }
+            printf("threads %s, same %d, opened %u\n", fail ? "FAIL" : "ok", same, pieces_opened);
+            for (int i = 0; i < 4; i++) free(r[i].buf);
+            map_overlay_close(h);
+        }
+    }
+    if (prefetcher) plat_thread_join(prefetcher);   // the background opens, raced by THREADS' readers above
     for (int k = 0; k < 5; k++) {
         char path[64], out[2048];
         if (k < 4) snprintf(path, sizeof path, "rom:/map/ma9990.%s", names[k]);
@@ -173,6 +268,7 @@ int main(int argc, char **argv) {
         }
         printf("changed-put %d\n", map_overlay_changed());
     }
+    printf("opened %u\n", pieces_opened);
     printf("rom-opens %d\n", rom_opens);
     return 0;
 }

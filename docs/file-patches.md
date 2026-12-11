@@ -9,7 +9,9 @@ game's copy is read from its archive when the game opens the file, the patch is 
 
 Data tables (`bdat/...`) are not patched this way: they are merged, and a mod changes some of their rows with a JSON
 table of only those rows ([bdat-merge.md](bdat-merge.md), "Tables of only some rows"). A `.xpatch` of a data table
-is not used, and the log says so when the mods are read.
+is not used, and the log says so when the mods are read. The world's region map (`zone/zone0001.atr`) is patched
+only while nothing paints it: once any enabled mod has a paint file for it, or two or more have a whole copy, its
+cells are painted from those ([region-paint.md](region-paint.md)) and a `.xpatch` of it is not used (the log says so).
 
 ## Making one
 
@@ -42,6 +44,9 @@ holding up to about 85 bytes per byte (180 MB for 2 MB, 1 GB for 10 MB).
   game's own copy when there is none.
 - **Map pieces win.** A map, navmesh or collision file served from map pieces ([map-mods.md](map-mods.md)) is built
   from the game's copy and every mod's pieces, so a patch of it is not used; the log and the Mods tab name it.
+- **Placement files are combined without patches.** A zone's placement file that is combined from several mods
+  ([placement-files.md](placement-files.md)) is made from their whole copies and records; a patch of it is used only
+  while no mod has records for it and at most one has it whole, and the log names the ones left out.
 - **Files of the game's archive** (`sts.arh` / `sts.ard`, where most of the game's files are). A patch for a file the
   archive doesn't have is not used. That includes the RomFS's loose files (the movies and some sounds): change those
   with a whole copy instead. Setup lists such a patch with the files that are not the game's.

@@ -87,7 +87,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MODS_PRIORITY] = "Mod priority",
     [UI_MODS_PRIORITY_NOTE] = "Game-file mods that are on, highest priority first. Where two have the same file, the "
                               "higher one's copy is used. Data tables (bdat) that several of them change are merged, "
-                              "and where two set the same value the higher one's is kept.",
+                              "and where two set the same value the higher one's is kept. The world's region map is "
+                              "painted the same way: every mod's cells, the higher one's where two paint the same cell.",
     [UI_MODS_IDS] = "Numbers given to content mods (moved ones in yellow, names that got none in orange; kept in mod-ids.txt in the profile folder)",
     [UI_MODS_UP] = "Up",
     [UI_MODS_DOWN] = "Down",
@@ -129,6 +130,20 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_CHEATS_GROUP_NOTE] = "\n\nThese cheats change the same game code, so only one of them can act: pick one, or Off "
                              "for none. The choice applies at once and stays after a restart.",
     [UI_CHEATS_GROUP_NOW] = "\n\nCheat on: %s",
+    [UI_CHEATS_SESSION_MARK] = "until restart",
+    [UI_CHEATS_MARK_PAD] = "%s or a right-click",
+    [UI_CHEATS_MARK_MOUSE] = "A right-click",
+    [UI_CHEATS_SESSION_HINT] = "\n\n%s: on only until the game restarts; the next "
+                               "start begins with it off. Again: it stays on after restarts.",
+    [UI_CHEATS_GROUP_SESSION_HINT] = "\n\n%s: the cheat picked stays on only until "
+                                     "the game restarts (while Off: the first value, on until the restart). Again: it "
+                                     "stays on after restarts.",
+    [UI_CHEATS_ALL_OFF] = "Turn all off",
+    [UI_CHEATS_ALL_OFF_DESC] = "Switches off every cheat that is on, in both lists: press it twice. Values a cheat "
+                               "already set (Funds, items) stay as they are.",
+    [UI_CHEATS_ALL_OFF_COUNT] = "%d on",
+    [UI_CHEATS_ALL_OFF_NONE] = "none on",
+    [UI_CHEATS_ALL_OFF_AGAIN] = "press again",
     [UI_CHEATS_GROUP_SPEED] = "Moves this many times as fast.",
     [UI_CHEATS_GROUP_SOUL_VOICE] = "Gives more time to answer a Soul Voice prompt.",
     [UI_CHEATS_GROUP_AFFINITY] = "Raises affinity by this much each time it goes up.",
@@ -195,11 +210,12 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_ANISO_16X] = "16x",
     [UI_MENU_UPSCALER] = "Upscaler",
     [UI_MENU_UPSCALER_DESC] = "How the picture is scaled when the window is larger than the game resolution. FSR keeps "
-                              "edges and detail sharper than bilinear. NVIDIA DLSS (RTX cards) also replaces the game's "
-                              "anti-aliasing: DLAA at a render scale of Game or 100, DLSS upscaling at 75, 67 or 50. "
-                              "Switching to DLSS takes effect after a restart.",
+                              "edges and detail sharper than bilinear. NVIDIA DLSS (RTX cards) and AMD FSR 4 (Radeon "
+                              "RX 9000, 7000 and 6000 cards) also replace the game's anti-aliasing: native "
+                              "anti-aliasing (DLAA, FSR 4 Native AA) at a render scale of Game or 100, upscaling at "
+                              "75, 67 or 50. Switching to or from DLSS or FSR 4 takes effect after a restart.",
     [UI_MENU_UPSCALER_FSR] = "AMD FSR 1", [UI_MENU_UPSCALER_BILINEAR] = "Bilinear",
-    [UI_MENU_UPSCALER_DLSS] = "NVIDIA DLSS",
+    [UI_MENU_UPSCALER_DLSS] = "NVIDIA DLSS", [UI_MENU_UPSCALER_FSR4] = "AMD FSR 4",
     [UI_MENU_PICTURE_FIT] = "Picture shape",
     [UI_MENU_PICTURE_FIT_DESC] = "When the window's shape differs from the game resolution's (a 16:9 game on the Steam "
                                  "Deck's 16:10 screen), keep the picture's proportions with black bars, or stretch it "
@@ -235,6 +251,23 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                            "the glow, for a clearer picture (above all with HDR on); Strong makes it half again as big, "
                            "Intense twice, a dreamier look; Off removes it. Applies at once.",
     [UI_MENU_BLOOM_ORIGINAL] = "Original", [UI_MENU_BLOOM_SOFT] = "Soft", [UI_MENU_BLOOM_STRONG] = "Strong", [UI_MENU_BLOOM_INTENSE] = "Intense",
+    [UI_MENU_SIM_ONLINE_GROUP] = "Online",
+    [UI_MENU_SIM_ONLINE] = "Online mode",
+    [UI_MENU_SIM_ONLINE_DESC] = "Simulated: online play with no server. Connect to Server (Online in the main "
+                                "menu) joins a squad that lives on this computer. Off: online play as the "
+                                "game ships, which can't connect. Co-op (play with real players) and Hybrid "
+                                "(your division simulated, friends and private squads real) are coming with the "
+                                "co-op add-on; until then they run as Simulated. Takes effect at the next start.",
+    [UI_MENU_ONLINE_OFF] = "Off", [UI_MENU_ONLINE_SIMULATED] = "Simulated", [UI_MENU_ONLINE_COOP] = "Co-op",
+    [UI_MENU_ONLINE_HYBRID] = "Hybrid", [UI_MENU_ONLINE_SOON] = "Coming soon",
+    [UI_MENU_SIM_ACTIVITY] = "Squad activity",
+    [UI_MENU_SIM_ACTIVITY_DESC] = "How many of your squad mates are online. It follows this computer's clock: quietest "
+                                  "overnight, busiest in the evening and at weekends. Quiet: a few at night, up to about "
+                                  "14 on weekend evenings. Steady: about 7 to 24. Lively: about 12 at night and often the "
+                                  "full 32 in the evening. Takes effect within a few seconds.",
+    [UI_MENU_SIM_ACTIVITY_QUIET] = "Quiet", [UI_MENU_SIM_ACTIVITY_STEADY] = "Steady",
+    [UI_MENU_SIM_ACTIVITY_LIVELY] = "Lively",
+    [UI_MENU_SIM_ACTIVITY_OFF] = "Online mode is Off.", [UI_MENU_SIM_COOP_NOTE] = "Co-op has real players only.",
     [UI_MENU_GRASS] = "Grass distance",
     [UI_MENU_GRASS_DESC] = "How far from the camera grass loads and is drawn. Original keeps the game's ranges (10 to 90 m "
                            "per grass layer); higher values multiply them, so grass appears further away and its denser "
@@ -280,6 +313,11 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_HDR_HUE] = "Highlight hue",
     [UI_MENU_HDR_HUE_DESC] = "How far bright colours turn towards white as they do in SDR (sun, fire, glowing armour); "
                              "0 keeps them saturated.",
+    [UI_MENU_HDR_GAMMA] = "Shadow curve",
+    [UI_MENU_HDR_GAMMA_DESC] = "How the game's SDR colours become light. 2.2 gamma matches how SDR monitors show them; "
+                               "sRGB lifts dark tones, which looks washed out.",
+    [UI_MENU_HDR_GAMMA_22] = "2.2 gamma",
+    [UI_MENU_HDR_GAMMA_SRGB] = "sRGB",
 
     [UI_MENU_FPS_LIMIT] = "Frame rate limit",
     [UI_MENU_FPS_LIMIT_DESC] = "The most frames per second the game draws; the game's clock follows it. Above 60 is "
@@ -342,6 +380,13 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                     "it. Original is the game's own: the window covers the EXP, or waits for every notice "
                                     "to finish. Takes effect at once.",
     [UI_MENU_BATTLE_RESULTS_STREAMLINED] = "Streamlined",
+    [UI_MENU_TARGET_LINES] = "Target lines",
+    [UI_MENU_TARGET_LINES_DESC] = "In a fight, an arc from each fighter to the one it is attacking: blue from your party, "
+                                  "salmon from enemies, rose from an enemy attacking you. Enemies on you shows only "
+                                  "the rose ones, Only enemies leaves out your party's. Shown while your character fights; hidden in cutscenes.",
+    [UI_MENU_TARGET_LINES_ON_YOU] = "Enemies on you",
+    [UI_MENU_TARGET_LINES_ENEMIES] = "Only enemies",
+    [UI_MENU_TARGET_LINES_ALL] = "All",
 
     [UI_MENU_VOLUME] = "Volume", [UI_MENU_VOLUME_DESC] = "Master volume of the game.",
 
@@ -659,7 +704,8 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MODS_PRIORITY_NOTE] = "Включённые моды файлов игры, сначала с наивысшим приоритетом. Если у двух модов есть "
                               "один и тот же файл, используется копия того, что выше. Таблицы данных (bdat), которые "
                               "меняют несколько модов, объединяются, а если два мода задают одно значение, остаётся "
-                              "значение того, что выше.",
+                              "значение того, что выше. Карта регионов мира раскрашивается так же: клетки всех модов, "
+                              "а если два мода красят одну клетку, остаётся клетка того, что выше.",
     [UI_MODS_UP] = "Выше",
     [UI_MODS_DOWN] = "Ниже",
     [UI_MODS_MERGES] = "Таблицы данных, объединённые при запуске игры (все строки есть в отчёте рядом с объединённым файлом, в папке bdat-merge профиля)",
@@ -702,6 +748,20 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
                              "выберите один или «Выкл.», чтобы отключить все. Выбор действует сразу и сохраняется "
                              "после перезапуска.",
     [UI_CHEATS_GROUP_NOW] = "\n\nВключён чит: %s",
+    [UI_CHEATS_SESSION_MARK] = "до перезапуска",
+    [UI_CHEATS_MARK_PAD] = "%s или правый щелчок",
+    [UI_CHEATS_MARK_MOUSE] = "Правый щелчок",
+    [UI_CHEATS_SESSION_HINT] = "\n\n%s: чит включён только до перезапуска игры, "
+                               "при следующем запуске он выключен. Ещё раз: остаётся включённым и после перезапуска.",
+    [UI_CHEATS_GROUP_SESSION_HINT] = "\n\n%s: выбранный чит включён только до "
+                                     "перезапуска игры (если выключено: первое значение, до перезапуска). Ещё раз: "
+                                     "остаётся включённым и после перезапуска.",
+    [UI_CHEATS_ALL_OFF] = "Выключить все",
+    [UI_CHEATS_ALL_OFF_DESC] = "Выключает все включённые читы в обоих списках: нажмите дважды. Значения, которые чит "
+                               "уже задал (деньги, предметы), остаются.",
+    [UI_CHEATS_ALL_OFF_COUNT] = "включено: %d",
+    [UI_CHEATS_ALL_OFF_NONE] = "ни один не включён",
+    [UI_CHEATS_ALL_OFF_AGAIN] = "нажмите ещё раз",
     [UI_CHEATS_GROUP_SPEED] = "Движение во столько раз быстрее.",
     [UI_CHEATS_GROUP_SOUL_VOICE] = "Даёт больше времени на ответ на призыв Soul Voice.",
     [UI_CHEATS_GROUP_AFFINITY] = "Каждый раз, когда симпатия (Affinity) растёт, она растёт на это значение.",
@@ -770,10 +830,12 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_ANISO_8X] = "8x", [UI_MENU_ANISO_16X] = "16x",
     [UI_MENU_UPSCALER] = "Масштабирование",
     [UI_MENU_UPSCALER_DESC] = "Как растягивается картинка, когда окно больше разрешения игры. FSR чётче билинейного. "
-                              "NVIDIA DLSS (карты RTX) также заменяет сглаживание игры: DLAA при масштабе «Как в "
-                              "игре» или 100, апскейл DLSS при 75, 67 или 50. Переход на DLSS — после перезапуска.",
+                              "NVIDIA DLSS (карты RTX) и AMD FSR 4 (карты Radeon RX 9000, 7000 и 6000) также "
+                              "заменяют сглаживание игры: собственное сглаживание (DLAA, FSR 4 Native AA) при масштабе "
+                              "«Как в игре» или 100, апскейл при 75, 67 или 50. Переход на DLSS или FSR 4 и обратно — "
+                              "после перезапуска.",
     [UI_MENU_UPSCALER_FSR] = "AMD FSR 1", [UI_MENU_UPSCALER_BILINEAR] = "Билинейное",
-    [UI_MENU_UPSCALER_DLSS] = "NVIDIA DLSS",
+    [UI_MENU_UPSCALER_DLSS] = "NVIDIA DLSS", [UI_MENU_UPSCALER_FSR4] = "AMD FSR 4",
     [UI_MENU_PICTURE_FIT] = "Пропорции картинки",
     [UI_MENU_PICTURE_FIT_DESC] = "Когда форма окна отличается от формы разрешения игры (игра 16:9 на экране Steam Deck "
                                  "16:10), сохранять пропорции картинки с чёрными полосами или растягивать её на всё окно.",
@@ -807,6 +869,23 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
                            "игры; «Мягкое» вдвое слабее, чище (особенно с HDR); «Сильное» в полтора раза ярче, "
                            "«Интенсивное» вдвое; «Выкл.» убирает. Применяется сразу.",
     [UI_MENU_BLOOM_ORIGINAL] = "Как в игре", [UI_MENU_BLOOM_SOFT] = "Мягкое", [UI_MENU_BLOOM_STRONG] = "Сильное", [UI_MENU_BLOOM_INTENSE] = "Интенсивное",
+    [UI_MENU_SIM_ONLINE_GROUP] = "Онлайн",
+    [UI_MENU_SIM_ONLINE] = "Онлайн-режим",
+    [UI_MENU_SIM_ONLINE_DESC] = "«Имитация»: онлайн без сервера, отряд живёт на этом компьютере. «Выкл.»: онлайн как "
+                                "в игре, без подключения. «Совместная игра» и «Гибрид» появятся с дополнением для совместной "
+                                "игры, пока работают как «Имитация». Вступает в силу после перезапуска.",
+    [UI_MENU_ONLINE_OFF] = "Выкл.", [UI_MENU_ONLINE_SIMULATED] = "Имитация",
+    [UI_MENU_ONLINE_COOP] = "Совместная игра", [UI_MENU_ONLINE_HYBRID] = "Гибрид",
+    [UI_MENU_ONLINE_SOON] = "Скоро",
+    [UI_MENU_SIM_ACTIVITY] = "Активность отряда",
+    [UI_MENU_SIM_ACTIVITY_DESC] = "Сколько товарищей по отряду в сети. Следует часам компьютера: меньше всего ночью, "
+                                  "больше всего вечером и в выходные. «Тихо»: несколько человек ночью, до 14 вечером в "
+                                  "выходные. «Обычно»: примерно от 7 до 24. «Оживлённо»: около 12 ночью и часто все 32 "
+                                  "вечером. Вступает в силу через несколько секунд.",
+    [UI_MENU_SIM_ACTIVITY_QUIET] = "Тихо", [UI_MENU_SIM_ACTIVITY_STEADY] = "Обычно",
+    [UI_MENU_SIM_ACTIVITY_LIVELY] = "Оживлённо",
+    [UI_MENU_SIM_ACTIVITY_OFF] = "Онлайн-режим выключен.",
+    [UI_MENU_SIM_COOP_NOTE] = "В совместной игре только настоящие игроки.",
     [UI_MENU_GRASS] = "Дальность травы",
     [UI_MENU_GRASS_DESC] = "Как далеко от камеры загружается и рисуется трава. «Как в игре» оставляет дальность игры "
                            "(от 10 до 90 м для каждого слоя травы); большие значения умножают её, и трава появляется "
@@ -848,6 +927,11 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_HDR_HUE] = "Оттенок бликов",
     [UI_MENU_HDR_HUE_DESC] = "Насколько яркие цвета уходят в белый, как в SDR (солнце, огонь, светящаяся броня); "
                              "0 оставляет их насыщенными.",
+    [UI_MENU_HDR_GAMMA] = "Кривая теней",
+    [UI_MENU_HDR_GAMMA_DESC] = "Как SDR-цвета игры переводятся в свет. Гамма 2.2 совпадает с тем, как их показывают "
+                               "SDR-мониторы; sRGB высветляет тёмные тона, картинка выглядит блёклой.",
+    [UI_MENU_HDR_GAMMA_22] = "Гамма 2.2",
+    [UI_MENU_HDR_GAMMA_SRGB] = "sRGB",
 
     [UI_MENU_FPS_LIMIT] = "Ограничение частоты кадров",
     [UI_MENU_FPS_LIMIT_DESC] = "Наибольшее число кадров в секунду; часы игры идут по нему. Выше 60 — экспериментальный "
@@ -906,6 +990,13 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
                                     "окно с добычей, а после его закрытия — сообщения о ранге, приёмах и навыках. «Как в "
                                     "игре»: окно перекрывает опыт или ждёт конца всех сообщений. Действует сразу.",
     [UI_MENU_BATTLE_RESULTS_STREAMLINED] = "По порядку",
+    [UI_MENU_TARGET_LINES] = "Линии целей",
+    [UI_MENU_TARGET_LINES_DESC] = "В бою дуга от каждого бойца к тому, кого он атакует: синяя от вашего отряда, "
+                                  "лососевая от врагов, розовая от врага, который атакует вас. «Враги на вас» "
+                                  "показывает только розовые, «Только враги» — все, кроме дуг вашего отряда. Видны, пока ваш персонаж в бою; скрыты в сценах.",
+    [UI_MENU_TARGET_LINES_ON_YOU] = "Враги на вас",
+    [UI_MENU_TARGET_LINES_ENEMIES] = "Только враги",
+    [UI_MENU_TARGET_LINES_ALL] = "Все",
 
     [UI_MENU_VOLUME] = "Громкость", [UI_MENU_VOLUME_DESC] = "Общая громкость игры.",
 
@@ -916,6 +1007,14 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_RUMBLE_CURVE_DESC] = "Чем ниже значение, тем сильнее слабая вибрация.",
     [UI_MENU_RUMBLE_TRIGGERS] = "Вибрация триггеров (Xbox)",
     [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Вибрация и в триггерах контроллера Xbox.",
+    [UI_MENU_GLYPH_STYLE] = "Тип значков кнопок",
+    [UI_MENU_GLYPH_STYLE_DESC] = "Автоматически: устройство ввода определяется само (по умолчанию)",
+    [UI_MENU_GLYPH_APPEARANCE] = "Вид кнопок",
+    [UI_MENU_GLYPH_AUTOMATIC] = "Автоматически", [UI_MENU_GLYPH_STEAM] = "Steam Controller",
+    [UI_MENU_GLYPH_KEYBOARD] = "Клавиатура/мышь", [UI_MENU_GLYPH_COLORED] = "Цветной",
+    [UI_MENU_GLYPH_STANDARD] = "Обычный",
+    [UI_MENU_GLYPH_APPEARANCE_DESC] = "Цветной — цветные или залитые значки, где они есть\nОбычный — бесцветные значки, где они есть",
+    [UI_MENU_GLYPH_UNSUPPORTED] = "Доступно только для проверенной версии XCX 2.0.0",
     [UI_MENU_PAD_LAYOUT] = "Кнопка подтверждения",
     // under 432 bytes of UTF-8: desc_set's 512-byte pane also holds the "set by environment variable" note
     [UI_MENU_PAD_LAYOUT_DESC] = "Какая кнопка подтверждает (A в игре).\n"
@@ -1232,10 +1331,11 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_ANISO_8X] = "8x",
     [UI_MENU_ANISO_16X] = "16x",
     [UI_MENU_UPSCALER] = "超分辨率",
-    [UI_MENU_UPSCALER_DESC] = "窗口大于游戏分辨率时画面的放大方式。FSR 比双线性更好地保留边缘和细节。NVIDIA DLSS（RTX 显卡）还会替代游戏抗锯齿：渲染比例为游戏或 100 时用 DLAA，为 75、67 或 50 时用 DLSS 放大。切换到 DLSS 需重启后生效。",
+    [UI_MENU_UPSCALER_DESC] = "窗口大于游戏分辨率时画面的放大方式。FSR 比双线性更好地保留边缘和细节。NVIDIA DLSS（RTX 显卡）和 AMD FSR 4（Radeon RX 9000、7000、6000 显卡）还会替代游戏抗锯齿：渲染比例为游戏或 100 时用原生抗锯齿（DLAA、FSR 4 Native AA），为 75、67 或 50 时放大。切换到或离开 DLSS、FSR 4 需重启后生效。",
     [UI_MENU_UPSCALER_FSR] = "AMD FSR 1",
     [UI_MENU_UPSCALER_BILINEAR] = "双线性",
     [UI_MENU_UPSCALER_DLSS] = "NVIDIA DLSS",
+    [UI_MENU_UPSCALER_FSR4] = "AMD FSR 4",
     [UI_MENU_PICTURE_FIT] = "画面适配",
     [UI_MENU_PICTURE_FIT_DESC] = "当窗口比例与游戏分辨率不一致时（例如 16:9 的游戏运行在 Steam Deck 的 16:10 屏幕上），用黑边保持画面比例，或拉伸铺满整个窗口。",
     [UI_MENU_PICTURE_FIT_KEEP] = "保持（黑边）",
@@ -1303,6 +1403,10 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_HDR_UI_DESC] = "HUD 和本菜单白色的亮度（尼特）。",
     [UI_MENU_HDR_HUE] = "高光色相",
     [UI_MENU_HDR_HUE_DESC] = "明亮颜色向白色偏移的程度，效果类似 SDR（太阳、火焰、发光装甲）；0 保持原有饱和度。",
+    [UI_MENU_HDR_GAMMA] = "阴影曲线",
+    [UI_MENU_HDR_GAMMA_DESC] = "游戏的 SDR 颜色转换为亮度的方式。2.2 伽马与 SDR 显示器的显示一致；sRGB 会提亮暗部，画面显得发灰。",
+    [UI_MENU_HDR_GAMMA_22] = "2.2 伽马",
+    [UI_MENU_HDR_GAMMA_SRGB] = "sRGB",
     [UI_MENU_FPS_LIMIT] = "帧率上限",
     [UI_MENU_FPS_LIMIT_DESC] = "游戏每秒最多绘制的帧数，游戏时钟也随它变化。高于 60 为实验性。",
     [UI_MENU_FPS_30] = "30 FPS",
@@ -1359,6 +1463,22 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_BATTLE_RESULTS] = "战斗结算",
     [UI_MENU_BATTLE_RESULTS_DESC] = "战斗结束时显示什么、何时显示。精简会先显示获得的经验值一秒，然后打开战利品窗口，关闭窗口后再显示等级提升、战技和技能的通知。原始为游戏自带：窗口会盖住经验值，或者等所有通知播完才出现。立即生效。",
     [UI_MENU_BATTLE_RESULTS_STREAMLINED] = "精简",
+    [UI_MENU_TARGET_LINES] = "目标连线",
+    [UI_MENU_TARGET_LINES_DESC] = "战斗中，从每个战斗者到其攻击对象画一条弧线：我方队伍为蓝色，敌人为橙粉色，"
+                                  "正在攻击你的敌人为玫红色。“攻击你的敌人”只显示玫红色的弧线，“仅敌人”不显示我方队伍的弧线。仅在你的角色战斗时显示，过场动画中隐藏。",
+    [UI_MENU_TARGET_LINES_ON_YOU] = "攻击你的敌人",
+    [UI_MENU_TARGET_LINES_ENEMIES] = "仅敌人",
+    [UI_MENU_TARGET_LINES_ALL] = "全部",
+    [UI_MENU_SIM_ONLINE_GROUP] = "在线",
+    [UI_MENU_SIM_ONLINE] = "在线模式",
+    [UI_MENU_SIM_ONLINE_DESC] = "模拟：无需服务器的在线游玩。“连接到服务器”（主菜单中的“在线”）会加入一个只存在于本机的小队。关：游戏原本的在线功能，无法连接。联机（与真实玩家一起游玩）和混合（所属军团小队为模拟，好友和私人小队为真人）将随联机插件推出，在此之前按模拟运行。重启后生效。",
+    [UI_MENU_ONLINE_OFF] = "关", [UI_MENU_ONLINE_SIMULATED] = "模拟", [UI_MENU_ONLINE_COOP] = "联机",
+    [UI_MENU_ONLINE_HYBRID] = "混合", [UI_MENU_ONLINE_SOON] = "即将推出",
+    [UI_MENU_SIM_ACTIVITY] = "小队活跃度",
+    [UI_MENU_SIM_ACTIVITY_DESC] = "有多少小队队友在线。跟随本机时钟：深夜最少，傍晚和周末最多。安静：夜里几人，周末傍晚最多约14人。平稳：约7到24人。热闹：夜里约12人，傍晚常常满32人。几秒内生效。",
+    [UI_MENU_SIM_ACTIVITY_QUIET] = "安静", [UI_MENU_SIM_ACTIVITY_STEADY] = "平稳",
+    [UI_MENU_SIM_ACTIVITY_LIVELY] = "热闹",
+    [UI_MENU_SIM_ACTIVITY_OFF] = "在线模式已关闭。", [UI_MENU_SIM_COOP_NOTE] = "联机模式下只有真实玩家。",
     [UI_MENU_VOLUME] = "音量",
     [UI_MENU_VOLUME_DESC] = "游戏的主音量。",
     [UI_MENU_MOTION] = "体感控制",
@@ -1766,6 +1886,9 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MODS_LIST_WRITE_FAILED] = "模组列表写入失败，列表保持不变（原因见日志）。",
     [UI_MODS_CHANGED_UPDATED] = "游戏启动后已更新",
     [UI_MODS_CHANGED_ON] = "游戏启动后已开启",
+    [UI_MODS_IDS] = "分配给内容模组的编号（已变动的显示为黄色，未分到编号的名称显示为橙色；保存在存档目录的 mod-ids.txt 中）",
+    [UI_MODS_MAP_PIECES] = "地图分块（世界地图由游戏自带的地图加上各模组的改动组成，在地图首次加载时拼合）",
+    [UI_MODS_MAP_STALE] = "模组的地图分块在游戏启动后发生了变化。地图每次启动只拼合一次，因此改动要在重启后生效。",
     [UI_CHEATS_LIST] = "显示",
     [UI_CHEATS_LIST_DESC] = "在重编译版自带金手指与 mods 文件夹中的金手指文件之间切换。两个列表的金手指可同时开启。",
     [UI_CHEATS_LIST_BUILTIN] = "内置金手指（%d）",
@@ -1776,6 +1899,17 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_CHEATS_GROUP_CLASH] = "\n\n其他金手指也修改同一段游戏代码：%s。在此选择一项会将它们关闭；开启其中任意一个时，此项会变为“关”。",
     [UI_CHEATS_GROUP_NOTE] = "\n\n这些金手指修改同一段游戏代码，因此只能有一个生效：选择其一，或选择“关”全部关闭。切换立即生效，重启后仍保持。",
     [UI_CHEATS_GROUP_NOW] = "\n\n已开启的金手指：%s",
+    [UI_CHEATS_SESSION_MARK] = "重启前有效",
+    [UI_CHEATS_MARK_PAD] = "%s或右键单击",
+    [UI_CHEATS_MARK_MOUSE] = "右键单击",
+    [UI_CHEATS_SESSION_HINT] = "\n\n%s：仅在游戏重启前开启，下次启动时为关。再按一次：重启后仍保持开启。",
+    [UI_CHEATS_GROUP_SESSION_HINT] = "\n\n%s：所选金手指仅在游戏重启前开启（为关时：开启第一个值，"
+                                     "重启前有效）。再按一次：重启后仍保持开启。",
+    [UI_CHEATS_ALL_OFF] = "全部关闭",
+    [UI_CHEATS_ALL_OFF_DESC] = "关闭两个列表中所有已开启的金手指：需按两次。金手指已设定的数值（资金、道具）保持不变。",
+    [UI_CHEATS_ALL_OFF_COUNT] = "已开启 %d 个",
+    [UI_CHEATS_ALL_OFF_NONE] = "没有开启的",
+    [UI_CHEATS_ALL_OFF_AGAIN] = "再按一次",
     [UI_CHEATS_GROUP_SPEED] = "移动速度变为这个倍数。",
     [UI_CHEATS_GROUP_SOUL_VOICE] = "延长回应灵魂之声（Soul Voice）提示的时间。",
     [UI_CHEATS_GROUP_AFFINITY] = "每次好感度上升时，上升这个数值。",

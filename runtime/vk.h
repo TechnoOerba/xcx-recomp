@@ -229,7 +229,7 @@ uint64_t vk_mvprev_step(int stage, int index, uint64_t size);
 int vk_mvprev_on(void);   // DLSS on and XCX_DLSS_OBJMV not 0, as of the last present
 void vk_mvprev_want(uint32_t index_mask);   // also keep these binding indices' last-frame copies (bit n: index n)
 int vk_mvprev_find(int index, uint64_t addr, uint64_t size, uint64_t *prev, int *how);
-void vk_mvprev_frame(void);   // each present, beside vk_dlss_frame
+void vk_mvprev_frame(void);   // each present, beside vk_upscale_frame
 void vk_mem_mirror_begin(void);
 // XCX_REPLAY_ASYNC copy-on-write snapshot (vk_memory.c): the game thread protects the recently synced mirror blocks at
 // each submit (returns its number, 0 off); the replay names the submission it records and says when it is done.

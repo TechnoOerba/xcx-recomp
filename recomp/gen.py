@@ -61,7 +61,9 @@ import render_lists  # noqa: E402
 import load_menu  # noqa: E402
 import romfs_mods  # noqa: E402
 import mod_state  # noqa: E402
+import native_ui  # noqa: E402
 import regions  # noqa: E402
+import session_test  # noqa: E402
 import jumptables  # noqa: E402
 import patches  # noqa: E402
 import regs  # noqa: E402
@@ -255,6 +257,8 @@ class Emitter:
         self.romfs_mods = romfs_mods.verified(mod)
         self.mod_state = mod_state.verified(mod)
         self.regions = regions.verified(mod)
+        self.session_test = session_test.verified(mod)
+        self.native_ui = native_ui.verified(mod)
         self.starts = starts
         self.patched = patched or {}   # {address: (set index, [replacement words])} (recomp/patches.py)
         self.spins = spins or {}       # {spin wait back-edge: its head} (recomp/patches.py `spin`)
@@ -305,8 +309,8 @@ class Emitter:
 
     def replacements(self, a):
         """The lifted words of each alternative of the patched site a, in set order. Only the last word of an
-        alternative may branch out of it (bl, b, b.cond / cbz / tbz, ret); a word with @<index> (recomp/patches.py)
-        branches inside it and lifts as a Local."""
+        alternative may branch out of it (bl, b, b.cond / cbz / tbz, ret, br); a word with @<index>
+        (recomp/patches.py) branches inside it and lifts as a Local."""
         out = []
         for _, words in self.patched[a]:
             lifted = []
@@ -320,7 +324,7 @@ class Emitter:
                     lifted.append(self.mod.lifter.lift(w, a))
             for j, r in enumerate(lifted):
                 last = j == len(lifted) - 1
-                if r.kind != 'op' and not isinstance(r, Local) and not (last and r.kind in ('bl', 'b', 'bcond', 'ret')):
+                if r.kind != 'op' and not isinstance(r, Local) and not (last and r.kind in ('bl', 'b', 'bcond', 'ret', 'br')):
                     w = words[j]
                     raise patches.PatchError(f'{a:#x}: replacement word {w:08x} is a {r.kind}')
             out.append(lifted)
@@ -388,7 +392,8 @@ class Emitter:
                     r = words[-1]
                     if r.kind == 'bl':
                         calls.add(i)
-                    elif r.kind in ('b', 'bcond') and not isinstance(r, Local) and not entry <= r.target < end:
+                    elif r.kind == 'br' or (r.kind in ('b', 'bcond') and not isinstance(r, Local)
+                                            and not entry <= r.target < end):
                         exits.add(i)
             else:
                 effects.append(flags.effect(ins.cond if k == 'bcond' else ins.code or ''))
@@ -484,6 +489,10 @@ class Emitter:
                 raise ValueError(f'Render lists: hook site {entry:#x} is in a function with an unresolved jump')
             if self.regions and regions.entry(mod, entry):
                 raise ValueError(f'Regions: hook site {entry:#x} is in a function with an unresolved jump')
+            if self.session_test and session_test.entry(mod, entry):
+                raise ValueError(f'Session test: hook site {entry:#x} is in a function with an unresolved jump')
+            if self.native_ui and native_ui.entry(mod, entry):
+                raise ValueError(f'Native UI: hook site {entry:#x} is in a function with an unresolved jump')
             fb = f'fb_{entry:x}'
             cases = ' '.join(f'case {hx(t)}: goto L_{t:x};' for t in range(entry, end, 4))
             redispatch = f'{MUSTTAIL} {fb}(c);'
@@ -510,6 +519,10 @@ class Emitter:
             if self.mod_state and (hook := mod_state.entry(mod, entry)):
                 out.append('    ' + hook)
             if self.regions and (hook := regions.entry(mod, entry)):
+                out.append('    ' + hook)
+            if self.session_test and (hook := session_test.entry(mod, entry)):
+                out.append('    ' + hook)
+            if self.native_ui and (hook := native_ui.entry(mod, entry)):
                 out.append('    ' + hook)
             if fp.used:
                 out.append('    ' + fp.decl())
@@ -567,6 +580,8 @@ class Emitter:
                 return f'if ({fx(i, r.cond)}) {{ {jump(r.target, i)} }}'
             if r.kind == 'ret':
                 return f'{spill}return;'
+            if r.kind == 'br':   # a replacement's last word only: through rt_dispatch, as an unlisted br
+                return f'{publish(i)}{spill}c->pc = {r.target}; {MUSTTAIL} rt_dispatch(c);'
             raise patches.PatchError(f'{a:#x}: patched instruction is a {r.kind}')
 
         def patch(i, ins, a):
@@ -590,7 +605,7 @@ class Emitter:
                         text += f' {local}{len(words)}:;'
                 else:
                     text = ' '.join(one(i, r, a, None, out) for r in words)
-                if on_f and words[-1].kind not in ('b', 'ret'):
+                if on_f and words[-1].kind not in ('b', 'br', 'ret'):
                     text += f' {out}'
                 line += f' if (rt_patch_on[{k}]) {{ {text} }} else'
             self.uses_patches = True
@@ -984,6 +999,8 @@ def main():
     romfs_mods.validate_patches(table)
     render_lists.validate_patches(table)
     regions.validate_patches(table)
+    session_test.validate_patches(table)
+    native_ui.validate_patches(table)
     if args.mod_menu_hook:
         mod_menu.validate_patches(table)
     write_if_changed(args.out / 'patches.h', patches.header_text(table, GENERATED_MARKER))

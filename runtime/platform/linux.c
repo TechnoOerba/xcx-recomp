@@ -1384,6 +1384,34 @@ int plat_fs_list(const char *dir, int (*cb)(const char *name, int kind, uint64_t
     return PLAT_FS_OK;
 }
 
+int plat_fs_list_stat(const char *dir, int (*cb)(const char *name, int kind, uint64_t size, int64_t mtime_ns, void *ctx),
+                      void *ctx) {
+    DIR *d = opendir(dir);
+    if (!d) return fs_err(errno);
+    for (;;) {
+        errno = 0;
+        struct dirent *e = readdir(d);
+        if (!e) break;
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        struct stat st;
+        if (fstatat(dirfd(d), e->d_name, &st, AT_SYMLINK_NOFOLLOW)) continue;
+        int kind = S_ISLNK(st.st_mode) ? PLAT_FS_LINK : S_ISDIR(st.st_mode) ? PLAT_FS_DIR : PLAT_FS_FILE;
+        int64_t t = (int64_t)st.st_mtim.tv_sec * 1000000000 + st.st_mtim.tv_nsec;
+        if (!cb(e->d_name, kind, kind == PLAT_FS_FILE ? (uint64_t)st.st_size : 0, t, ctx)) {
+            closedir(d);
+            return PLAT_FS_OK;
+        }
+    }
+    int err = errno;
+    closedir(d);
+    return err ? fs_err(err) : PLAT_FS_OK;
+}
+
+int64_t plat_open_files_max(void) {
+    struct rlimit r;
+    return !getrlimit(RLIMIT_NOFILE, &r) && r.rlim_cur != RLIM_INFINITY ? (int64_t)r.rlim_cur : 0;
+}
+
 PlatFile *plat_fs_open(const char *path, int write, int *err) {
     struct stat st;
     int fd = open(path, (write ? O_RDWR : O_RDONLY) | O_CLOEXEC);
@@ -1766,6 +1794,7 @@ int plat_open_folder(const char *path) {
 
 void *plat_lib_open(const char *name) { return dlopen(name, RTLD_NOW | RTLD_LOCAL); }
 void *plat_lib_sym(void *lib, const char *name) { return lib ? dlsym(lib, name) : NULL; }
+void plat_lib_close(void *lib) { if (lib) dlclose(lib); }
 
 // ---- machine load: /proc/stat and /proc/self/stat for the CPU, hwmon for the temperature, the amdgpu sysfs files of
 // the render device for the GPU.

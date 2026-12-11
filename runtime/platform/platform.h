@@ -394,6 +394,13 @@ int plat_fs_links(const char *path);                      // the file's hard lin
 void plat_fs_sync_dir(const char *path);                  // a directory's entries to the disk, as far as the FS allows
 // cb(name, kind, size, ctx) for each entry of dir but "." and ".."; cb returns 0 to stop. The listing's error.
 int plat_fs_list(const char *dir, int (*cb)(const char *name, int kind, uint64_t size, void *ctx), void *ctx);
+// As plat_fs_list, with each entry's last write in plat_file_stat's units, and no open per file (Windows: size and date
+// come from the directory entry, which lags for a hard-linked file changed through another of its names). A listing
+// cut short by an error returns the error.
+int plat_fs_list_stat(const char *dir, int (*cb)(const char *name, int kind, uint64_t size, int64_t mtime_ns, void *ctx),
+                      void *ctx);
+// How many files this process may hold open (Linux: the soft RLIMIT_NOFILE); 0 when there is no practical limit.
+int64_t plat_open_files_max(void);
 // An existing file for reading and, with write, writing; *err (may be NULL) gets the reason on failure.
 PlatFile *plat_fs_open(const char *path, int write, int *err);
 PlatFile *plat_fs_create(const char *path, int *err);     // a new file for writing; PLAT_FS_EXISTS when there
@@ -452,6 +459,7 @@ int plat_open_folder(const char *path);                   // shows the folder in
 // in the system directories only. NULL when missing.
 void *plat_lib_open(const char *name);
 void *plat_lib_sym(void *lib, const char *name);
+void plat_lib_close(void *lib);   // NULL: nothing
 
 // ---- machine load for the performance overlay (perfmon.c's sampling thread; each call can take milliseconds). A number
 // the system does not give is -1.

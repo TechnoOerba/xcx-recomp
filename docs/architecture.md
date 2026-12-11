@@ -90,6 +90,12 @@ Every guest thread is a host thread. XCX assumes Horizon's scheduler: three appl
   that meet a running job; `XCX_RENDER_LIST_DELAY_MS=<ms>` (at most 1500) makes the first five list closes on another
   thread than the render thread, once it has flipped, wait that long first. With either key the log names lists that
   close in another slot than they opened in; together they bring the crash out in some boots.
+  The same module guards the map objects' frame step (`main+0x28ac40`, run every frame through a frame listener). It
+  reads the map object manager that the render thread makes in the graphics setup queued for it at start, without the
+  null check that the game's direct readers of that manager's pointer make. When the render thread is slow to start (a
+  FIFO swapchain on a display that takes a present only every 250 ms, such as a virtual display with no monitor behind
+  it), the step can run before the manager exists and would read near address 0. An entry hook skips the step while the
+  manager is null and logs how many frames it skipped. The cost is one load per frame.
 
 ### 4. Graphics
 
@@ -110,9 +116,11 @@ Every guest thread is a host thread. XCX assumes Horizon's scheduler: three appl
   (MacNativeGames' sites); `resolution.c` sets them from `output_res` and `render_scale` and grows the texture heap
   and the application pool to match. When the window is larger than the output, `vk_fsr.c` runs AMD FSR 1 (EASU,
   RCAS) on the present.
-- DLSS (`vk_dlss.c`, `upscaler = dlss`, read at start; ported from TotK Recomp's `vk_dlaa.c`). NVIDIA DLSS through the
-  driver's NGX core loaded at run time (no SDK code compiled in), with `nvngx_dlss.dll` next to the exe. It replaces the
-  game's FXAA draw, which is also its scaling draw: DLSS reads the post-processed light target at the scene size and
+- DLSS (`upscaler = dlss`, read at start; ported from TotK Recomp's `vk_dlaa.c`). NVIDIA DLSS through the driver's
+  NGX core loaded at run time (no SDK code compiled in), with `nvngx_dlss.dll` next to the exe. `vk_upscale.c` is the
+  part any temporal upscaler shares (the frame analysis, jitter, motion vectors, bias mask, work images and output
+  pass); `vk_dlss.c` is the NGX backend behind its `VkUpscaler` interface (`vk_upscale.h`). DLSS replaces the
+  game's FXAA draw, which is also its scaling draw: it reads the post-processed light target at the scene size and
   writes the output-sized picture the interface is drawn over (DLAA at render scale 100, upscaling below). The scene's
   draws get a sub-pixel Halton viewport jitter (full-screen draws excepted); camera motion vectors are reprojected from
   the scene depth through this and last frame's view-projection of the scene camera block (vertex c3, 0x300 bytes), in
@@ -122,12 +130,25 @@ Every guest thread is a host thread. XCX assumes Horizon's scheduler: three appl
   copy taken after the frame's motion pass. A menu's model view (Ground Gear, Fashion Gear) is a G-buffer of its own and
   gets a DLAA feature at its size; its scaling draw writes colour only, so `dlss_rgb.comp` puts DLSS's picture back under
   the target's own alpha.
+- FSR 4 (`upscaler = fsr4`, read at start; `vk_ffx.c`). AMD FSR Upscaling 4 as a second backend of `vk_upscale.c`,
+  through AMD's FidelityFX C API loaded at run time from the exe's folder (no SDK header compiled in): on Windows AMD's
+  signed `amd_fidelityfx_loader_vk.dll`, which loads `amd_fidelityfx_upscaler_vk.dll` (FidelityFX SDK 2.4.0); on Linux
+  `amd_fidelityfx_upscaler_vk.so`, fsr4up-vk's native build of the same shaders and networks. `XCX_FFX_LIB` names
+  another path. At start it enables the device extensions the networks use where the GPU has them
+  (`VK_KHR_cooperative_matrix`, `VK_EXT_shader_float8`: the FP8 network on RDNA 4; `VK_KHR_compute_shader_derivatives`:
+  the INT8 ones; the library reads supported features, not enabled ones) and asks the library for its upscaler versions
+  with the device: without a 4.x version (a GPU FSR 4 does not run on) it stays off and the game keeps its FXAA. Same
+  inputs and output as DLSS: one FidelityFX context per scene and output size, created with the 4.x version, the gamma
+  encoded LDR colour as non-linear sRGB with pre-exposure 1, the jitter and motion vectors as they are (scale 1),
+  standard depth, the scene camera's near, far and field of view. The library views the images it is handed itself
+  (level 0, layer 0, no depth-stencil view), so the depth goes in as an R32F copy and the light target as a copy when it
+  is not level 0 and layer 0 of its image. The bias mask is not used as FSR's reactive mask (`XCX_FFX_MASK=1`, a test).
 - Depth of field (`bokeh`, `vk_bokeh.c`, live, off by default). As the game's scaling pass begins (before DLSS and
   FXAA read the light target), three compute passes blur what is far away: a half-size copy in linear light with a
   blur radius from each pixel's distance (the scene depth through the scene camera block's projection), a disc gather
   that keeps sharp near objects out of the blur and weighs bright taps more (bokeh), and a full-size blend that keeps
   the game's own pixels where the radius is under half a pixel, blitted back into the light target. Its scene
-  detection follows `vk_dlss_pass`; the interface is drawn later, so it stays sharp. The sky (depth exactly 1) stays
+  detection follows `vk_upscale_pass`; the interface is drawn later, so it stays sharp. The sky (depth exactly 1) stays
   sharp unless `bokeh_sky = 1`. The clouds, drawn over it without depth by one program (recognised by its guest code
   hash in `vk_exec_draw.c`), get their own row (`bokeh_clouds`): at their first draw the open render pass is ended and
   the light target copied, and copied again when the next pass begins; the difference is a cloud mask.
@@ -139,7 +160,10 @@ Every guest thread is a host thread. XCX assumes Horizon's scheduler: three appl
   display's peak, stored in the float image. The present takes the window texture and, where it shows the scene, adds
   back what the float image holds above the SDR white (a menu or movie frame, drawn without the tonemap, stays SDR);
   a compute pass turns that into PQ code values in Rec. 2020 for an HDR10 swapchain, which FSR 1 or the blit then
-  scale; the in-game menu is drawn into an RGBA8 image and blended on at the HUD's white. Without an HDR10 surface
+  scale; the in-game menu is drawn into an RGBA8 image and blended on at the HUD's white. The 8-bit picture becomes
+  light through a 2.2 power (`hdr_gamma = 2.2`: the curve the game's grade encodes with, and how SDR displays and a
+  Wayland compositor show SDR), not the piecewise sRGB curve, whose brighter dark tones look washed out next to SDR; the
+  tonemap's highlights use the same curve (`hdr_gamma = srgb` keeps the piecewise one throughout). Without an HDR10 surface
   format (Windows with "Use HDR" off, a compositor without colour management) the swapchain and the tonemap stay SDR.
   `XCX_SHOTS` reads the window texture, so its pictures clip highlights in HDR.
 - Occlusion queries never block the CPU; a result that is not ready counts as visible.

@@ -22,6 +22,37 @@
 // (main+0xc95c0 on), all far below MOD_FLAG_FIRST, so for a mod flag's id the game itself would notify nothing.
 int mod_flag_get(Cpu *c);
 int mod_flag_set(Cpu *c);
+// The Collectopedia's flags (recomp/mod_state.py): "registered" is the 1-bit flag MOD_COLLECT_BASE + the
+// ITM_CollectList row and "reward paid" MOD_COLLECT_REWARD_BASE + the collepediareward row. The two ranges touch, so a
+// row past the game's (MOD_COLLECT_GAME_ROWS, MOD_COLLECT_GAME_REWARDS) would hit another row's flag. The generated C
+// passes each such id through these after the game forms it: a game row's id comes back as it is, a mod row's as
+// MOD_COLLECT_FLAG(row) / MOD_COLLECT_REWARD(row), past 0xFFFF, which the flag test and set hooks answer from the mod
+// state under the name the mod's mod.json gives that row ("rows" of ITM_CollectList / collepediareward).
+#define MOD_COLLECT_BASE 8555u
+#define MOD_COLLECT_GAME_ROWS 300u
+#define MOD_COLLECT_REWARD_BASE 8855u
+#define MOD_COLLECT_GAME_REWARDS 115u
+#define MOD_COLLECT_FLAG(row) (0x10000u + (row))
+#define MOD_COLLECT_REWARD(row) (0x20000u + (row))
+uint64_t mod_collect_flag(uint64_t id);
+uint64_t mod_collect_reward_flag(uint64_t id);
+// At the game's checks over all its rows ("every row of a category registered", "every reward paid"): a mod row's id
+// becomes MOD_COLLECT_SET, which the flag test answers 1, so the game's own rewards keep their thresholds.
+#define MOD_COLLECT_SET 0x30000u
+uint64_t mod_collect_flag_game_only(uint64_t id);
+uint64_t mod_collect_reward_flag_game_only(uint64_t id);
+// The collectible rows (ITM_CollectList past the game's) the enabled mods name: up to cap into out, sorted by owner and
+// name, and how many (with out NULL: how many there are). name is the row's name in its mod.json, owner its mod's id,
+// row the number it was given, held[] the item box entry kept for it in the mod state (runtime/collect_box.c): the
+// count and the entry's other two words, the mod's runtime values MOD_COLLECT_HELD<name>, ..._B<name>, ..._C<name>.
+#define MOD_COLLECT_HELD "held/"
+#define MOD_COLLECT_HELD_B "held-b/"
+#define MOD_COLLECT_HELD_C "held-c/"
+typedef struct { char owner[64], name[96]; uint32_t row, held[3]; } ModCollectRow;
+int mod_collect_rows(ModCollectRow *out, int cap);
+// runtime/collect_box.c, every present after mod_state_update: the item box's collectible list with room for the
+// mods' collectibles, their counts kept in the mod state.
+void collect_box_update(void);
 // The survey reward grant (main+0x561b90), at its claimed-mark test (word = the game's word for the row's mark, mask =
 // the row's bit in it, index = the row's flag_index) and at its claim (word = the word with the bit set, at = the
 // address the game stores it to; a mod row gets back the word read from there as the claim's last step): for a mod
@@ -43,6 +74,8 @@ void mod_state_before_commit(const char *work_root);
 // load screens), and the folder the game reads its save from (the working copy, which the Commit thread never writes).
 void mod_state_save_read(const char *name);
 void mod_state_set_save_dir(const char *save_dir);
+// load_menu.c: a save was loaded from the in-game menu (the world loads again for it, as after the title screen).
+void mod_state_menu_load(void);
 // Every present: loads the mod state of a slot the game loaded, follows mods switched on or off, and samples the spot
 // to return to when a save made on a mod's land loads with that mod off.
 void mod_state_update(void);
@@ -65,6 +98,9 @@ void mod_state_set_value(const char *owner, const char *name, uint32_t v);
 // Bumped each time the state is replaced (a slot loaded, another save or a New Game, mods switched): read the values
 // again. mod_state_current: 1 while the state is the one of the save the game holds (0 during a load and before it).
 uint32_t mod_state_loads(void);
+// Bumped each time the enabled mods change (each such change bumps mod_state_loads too), so a reader tells a change
+// of mods while the game runs from a load.
+uint32_t mod_state_switches(void);
 int mod_state_current(void);
 
 // ---- Requirements (docs/mod-state.md, "Mods that need a capability")

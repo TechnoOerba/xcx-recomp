@@ -45,7 +45,7 @@ class ModState(unittest.TestCase):
                 '#include <SDL3/SDL_clipboard.h>\nbool SDL_SetClipboardText(const char *t) { (void)t; return false; }\n')
             stub = [f'-I{sdl}', str(sdl / 'sdl_stub.c')]
         subprocess.run([clang(), '-O1', '-Wall', '-Wextra', '-Werror=implicit-function-declaration', f'-I{rt}',
-                        f'-I{rt / "platform"}', *stub, str(ROOT / 'tests/mod_state_check.c'),
+                        f'-I{rt / "platform"}', *stub, str(ROOT / 'tests/mod_state_check.c'), str(rt / 'collect_box.c'),
                         str(rt / f'platform/{plat}.c'), str(rt / 'platform/common.c'), *libs, '-o', str(cls.exe)],
                        check=True)
 
@@ -136,6 +136,200 @@ class ModState(unittest.TestCase):
         self.assertEqual(self.answers(out, 'claim'), [['4']])
         self.assertFalse((self.committed / 'mods').exists())
 
+    def test_collectopedia_flags_of_mod_rows_are_kept_by_name(self):
+        # registered = 8555 + row, reward paid = 8855 + reward row: the game's rows keep their ids, a mod's rows get
+        # flags of the mod state, named by its mod.json rows; one row it doesn't name stays under _undeclared
+        self.mod('isle', {'id': 'isle', 'version': '2', 'regions': [24],
+                          'rows': [{'table': 'ITM_CollectList', 'name': 'melon', 'id': 301},
+                                   {'table': 'collepediareward', 'name': 'melon-line', 'id': 116}]})
+        reg, rew = 0x10000, 0x20000
+        out = self.run_script('cflag 8556', 'cflag 8855', 'cflag 8856', 'cflag 8857', 'creward 8856', 'creward 8970',
+                              'creward 8971', f'get 1 {reg + 301}', f'set 1 {reg + 301} 1', f'set 1 {rew + 116} 1',
+                              f'set 1 {reg + 302} 1', f'get 1 {reg + 301}', *self.save())
+        self.assertEqual(self.answers(out, 'cflag'), [['8556'], ['8855'], [str(reg + 301)], [str(reg + 302)]])
+        self.assertEqual(self.answers(out, 'creward'), [['8856'], ['8970'], [str(rew + 116)]])
+        self.assertEqual(self.answers(out, 'get'), [['1', '0'], ['1', '1']])
+        state = self.state()['mods']
+        self.assertEqual(state['isle']['flags'], {'collect/melon': 1, 'collect-reward/melon-line': 1})
+        self.assertEqual(state['_undeclared']['flags'], {'collect/302': 1})
+        # read back on the next load, by name
+        out = self.run_script(*self.load(), f'get 1 {reg + 301}', f'get 1 {rew + 116}')
+        self.assertEqual(self.answers(out, 'get'), [['1', '1'], ['1', '1']])
+
+    def test_collectopedia_game_checks_ignore_mod_rows(self):
+        # at the game's "every row of a category registered" and "every reward paid" checks a mod row reads as set
+        set_id = 0x30000
+        out = self.run_script('cgame 8556', 'cgame 8856', 'cgame 8857', 'cgame 8971', f'get 1 {set_id}',
+                              f'set 1 {set_id} 0', f'get 1 {set_id}', *self.save())
+        # 8556: a game row for both; 8856: reward row 1 / collectible 301; 8857: 302 / reward row 2; 8971: 416 / 116
+        self.assertEqual(self.answers(out, 'cgame'), [['8556', '8556'], [str(set_id), '8856'], [str(set_id), '8857'],
+                                                      [str(set_id), str(set_id)]])
+        # a set of that id (the checks only test) keeps nothing: it still reads as set, and no flag is stored
+        self.assertEqual(self.answers(out, 'get'), [['1', '1'], ['1', '1']])
+        self.assertEqual(self.answers(out, 'set'), [['1', '1']])
+        mods = self.state()['mods']
+        self.assertNotIn('_undeclared', mods)
+        self.assertFalse(any(m.get('flags') for m in mods.values()))
+
+    def test_a_flag_named_like_a_collectopedia_mark_is_not_kept_by_that_name(self):
+        # collect/<row> is the mark's own name: a flag of that name would share its stored value, so it is kept by number
+        self.mod('isle', {'id': 'isle', 'version': '2', 'regions': [24],
+                          'flags': [{'name': 'collect/melon', 'type': 1, 'id': FLAG + 70}],
+                          'rewards': [{'name': 'collect-reward/melon-line', 'index': 0x8000 + 70}],
+                          'rows': [{'table': 'ITM_CollectList', 'name': 'melon', 'id': 301},
+                                   {'table': 'collepediareward', 'name': 'melon-line', 'id': 116}]})
+        reg, rew = 0x10000, 0x20000
+        out = self.run_script(f'set 1 {reg + 301} 1', f'set 1 {FLAG + 70} 5', f'get 1 {reg + 301}',
+                              'reward 32838 0', f'get 1 {rew + 116}', *self.save())
+        logs = '\n'.join(out)
+        self.assertIn('isle\'s flag "collect/melon" is not kept by its name', logs)
+        self.assertIn('isle\'s reward "collect-reward/melon-line" is not kept by its name', logs)
+        # the marks: not the flag's 5, and the survey reward's claim doesn't pay the Collectopedia reward
+        self.assertEqual(self.answers(out, 'get'), [['1', '1'], ['1', '0']])
+        state = self.state()['mods']
+        self.assertEqual(state['isle']['flags'], {'collect/melon': 1})
+        self.assertEqual(state['_undeclared']['flags'], {f'flag/1/{FLAG + 70}': 5})
+
+    def test_collectopedia_ids_stay_the_games_with_the_mod_state_off(self):
+        out = self.run_script('cflag 8856', 'creward 8971', env={'XCX_MOD_STATE': '0'})
+        self.assertEqual(self.answers(out, 'cflag'), [['8856']])
+        self.assertEqual(self.answers(out, 'creward'), [['8971']])
+
+    # ---- the item box (runtime/collect_box.c)
+
+    def box(self, out):
+        return [(line.split()[0], line.split()[1:]) for line in out if line.split()[0] in ('box', 'block')]
+
+    def box_mod(self):
+        # four rows in two mods; "melon/b" is a name of its own, apart from melon's entry words
+        self.mod('isle', {'id': 'isle', 'version': '2', 'regions': [24],
+                          'rows': [{'table': 'ITM_CollectList', 'name': 'melon', 'id': 301},
+                                   {'table': 'ITM_CollectList', 'name': 'fig', 'id': 302},
+                                   {'table': 'ITM_CollectList', 'name': 'melon/b', 'id': 304}]})
+        self.mod('reef', {'id': 'reef', 'version': '1', 'regions': [25],
+                          'rows': [{'table': 'ITM_CollectList', 'name': 'kelp', 'id': 303}]})
+        self.run_script(*self.save())   # a save with its state file, which the tests load
+
+    def test_the_item_box_stays_the_games_without_mod_collectibles(self):
+        # no enabled mod names a collectible: the list stays on the game's block, full with the game's 300
+        self.run_script(*self.save())
+        game = [f'{i}:1' for i in range(1, 301)]
+        out = self.run_script('boxfill', *self.load(), 'box', 'boxput 301 1')
+        self.assertEqual(self.box(out), [('box', ['300', *game]), ('block', game)])
+        self.assertEqual(self.answers(out, 'boxput'), [['0']])
+        self.assertNotIn('collect box', '\n'.join(out))
+
+    def test_mod_collectibles_get_room_in_the_item_box(self):
+        self.box_mod()
+        game = [f'{i}:1' for i in range(1, 301)]
+        out = self.run_script('boxfill', *self.load(), 'box', 'boxput 301 3', 'boxput 5 2', 'boxput 304 1',
+                              'boxput 303 2', 'present 1', 'box', 'vget isle held/melon', 'vget isle held-b/melon',
+                              *self.save())
+        self.assertIn("collect box: the collectible list has room for 304 (the game's 300 + 4 of mods), "
+                      '0 mod collectible(s) held', '\n'.join(out))
+        # the game's own entries go to its block, as it would hold them without mods; the mods' to the mod state
+        game2 = [('5:2' if g == '5:1' else g) for g in game]
+        self.assertEqual(self.box(out), [('box', ['304', *game]), ('block', game),
+                                         ('box', ['304', *game2, '301:3', '304:1', '303:2']), ('block', game2)])
+        self.assertEqual(self.answers(out, 'boxput'), [['1']] * 4)
+        self.assertEqual(self.answers(out, 'vget'), [['1', '3'], ['1', str(0x50 + 301)]])
+        mods = self.state()['mods']   # a word of 0 is not stored (unset reads 0)
+        self.assertEqual(mods['isle']['values'], {'held/melon': 3, 'held-b/melon': 0x50 + 301,
+                                                  'held/melon/b': 1, 'held-b/melon/b': 0x50 + 304})
+        self.assertEqual(mods['reef']['values'], {'held/kelp': 2, 'held-b/kelp': 0x50 + 303})
+        # the next session: the save's block, and the mods' collectibles back from the mod state (in the rows' order:
+        # by mod, then name); then a sale of all the melons and a first fig
+        out = self.run_script('boxfill', *self.load(), 'box', 'boxdrop 301', 'present 1', 'vget isle held/melon',
+                              'vget isle held/melon/b', 'boxput 302 1', 'present 1', 'vget isle held/fig', 'box')
+        self.assertIn('3 mod collectible(s) held', '\n'.join(out))
+        self.assertEqual(self.box(out)[0], ('box', ['304', *game, '301:3', '304:1', '303:2']))
+        self.assertEqual(self.answers(out, 'vget'), [['1', '0'], ['1', '1'], ['1', '1']])
+        self.assertEqual(self.box(out)[2:], [('box', ['304', *game, '302:1', '304:1', '303:2']), ('block', game)])
+        self.assertIn('collect box: isle held/melon: none held', '\n'.join(out))
+
+    def test_the_saves_entries_keep_their_slots_and_unnamed_rows_stay_in_the_save(self):
+        self.box_mod()
+        out = self.run_script('boxfill', *self.load(), 'boxdrop 5', 'present 1', 'blockslot 4', 'blockslot 5',
+                              'boxput 320 1', 'present 1', 'blockslot 4', 'boxput 321 1', 'present 1', 'box')
+        # a sale leaves its slot empty and the next entry where it was; row 320, which no mod.json names, goes to the
+        # save's list as the game keeps it, in the free slot; 321 finds none (300 kinds held) and is logged
+        self.assertEqual(self.answers(out, 'slot'), [['4', '0:0'], ['5', '6:1'], ['4', '320:1']])
+        self.assertEqual(self.answers(out, 'boxput'), [['1'], ['1']])
+        self.assertIn('collect box: row 321 has no room in the save\'s list (300 kinds held): not kept', '\n'.join(out))
+        self.assertEqual(self.box(out)[1][1][:6], ['1:1', '2:1', '3:1', '4:1', '320:1', '6:1'])
+
+    def test_a_named_row_in_the_saves_own_list_moves_to_the_mod_state(self):
+        # a save whose own list holds two of row 301 (melon) and five of 303 (kelp), from play while the mods were off;
+        # the mod state already holds one kelp: the counts add up, and both leave the save's list at once
+        self.box_mod()
+        self.run_script(*self.load(), 'boxput 303 1', 'present 1', *self.save())
+        out = self.run_script('blockput 0 301 2', 'blockput 1 303 5', *self.load(), 'blockslot 0', 'blockslot 1',
+                              'vget isle held/melon', 'vget reef held/kelp', 'box', *self.save())
+        logs = '\n'.join(out)
+        self.assertIn('collect box: isle\'s collectible "melon": 2 moved from the save\'s own list to the mod state '
+                      '(2 held)', logs)
+        self.assertIn('collect box: reef\'s collectible "kelp": 5 moved from the save\'s own list to the mod state '
+                      '(6 held)', logs)
+        self.assertEqual(self.answers(out, 'slot'), [['0', '0:0'], ['1', '0:0']])
+        self.assertEqual(self.answers(out, 'vget'), [['1', '2'], ['1', '6']])
+        self.assertEqual(self.box(out)[0], ('box', ['304', '301:2', '303:6']))
+        self.assertEqual(self.state()['mods']['reef']['values']['held/kelp'], 6)
+
+    def test_mods_switched_off_while_the_game_runs_keep_the_box_until_the_next_load(self):
+        self.box_mod()
+        game = [f'{i}:1' for i in range(1, 301)]
+        out = self.run_switching(['boxfill', *self.load(), 'boxput 301 1', 'present 1', 'off isle', 'off reef',
+                                  'present 30', 'boxput 5 2', 'boxput 301 2', 'present 1', 'box'])
+        # the game's change still reaches the save's list; the off mod's melon stays in the box, its value as it was
+        game2 = [('5:2' if g == '5:1' else g) for g in game]
+        self.assertEqual(self.box(out), [('box', ['304', *game2, '301:2']), ('block', game2)])
+
+    def test_a_sale_while_the_mod_is_off_holds_after_it_is_on_again(self):
+        # two melons; isle off, one sold, isle on again: the box's one is what the mod state keeps
+        self.box_mod()
+        self.run_script(*self.load(), 'boxput 301 2', 'present 1', *self.save())
+        out = self.run_switching([*self.load(), 'present 1', 'off isle', 'present 30', 'boxput 301 1', 'present 1',
+                                  'on isle', 'present 30', *self.save(time=1100)])
+        self.assertIn('collect box: isle held/melon: 1 held (row 301)', '\n'.join(out))
+        self.assertEqual(self.state()['mods']['isle']['values']['held/melon'], 1)
+
+    def test_another_save_loaded_writes_nothing_until_the_game_resets_its_list(self):
+        # save 1 holds two melons, save 2 one fig; save 2 is loaded while the list is still save 1's array: nothing of
+        # save 1's box reaches save 2's mod state, and the game's list reset makes save 2's box
+        self.box_mod()
+        self.run_script(*self.load(), 'boxput 301 2', 'present 1', *self.save('gamedata01', 1000))
+        self.run_script(*self.load(), 'boxdrop 301', 'boxput 302 1', 'present 1', *self.save('gamedata02', 2000))
+        out = self.run_script(*self.load('gamedata01', 1000), 'present 1', *self.load('gamedata02', 2000), 'present 5',
+                              'vget isle held/melon', 'vget isle held/fig', 'boxreset', 'present 1', 'box')
+        self.assertEqual(self.answers(out, 'vget'), [['1', '0'], ['1', '1']])
+        self.assertEqual(self.box(out)[-2], ('box', ['304', '302:1']))
+        # the same with the mods switched while the game has not put its list back yet
+        out = self.run_switching([*self.load('gamedata01', 1000), 'present 1', *self.load('gamedata02', 2000),
+                                  'present 5', 'off reef', 'present 40', 'on reef', 'present 40', 'vget isle held/melon',
+                                  'vget isle held/fig'])
+        self.assertEqual(self.answers(out, 'vget'), [['1', '0'], ['1', '1']])
+
+    def test_rows_past_the_limits_are_logged(self):
+        # one row, past the 8191 an entry's id holds: no room for it, said once
+        self.mod('isle', {'id': 'isle', 'version': '2', 'regions': [24],
+                          'rows': [{'table': 'ITM_CollectList', 'name': 'far', 'id': 9000}]})
+        self.run_script(*self.save())
+        out = self.run_script(*self.load(), 'box')
+        self.assertIn('collect box: isle\'s collectible "far" is row 9000, past the 8191 an item entry holds',
+                      '\n'.join(out))
+        self.assertEqual(self.box(out)[0], ('box', ['301']))
+
+    def test_a_load_puts_the_list_back_and_it_is_made_again(self):
+        self.box_mod()
+        out = self.run_script(*self.load(), 'boxput 302 4', 'present 1', 'boxreset', 'present 2', 'box')
+        # the game's list was reset to its block (a load of the same save); the array is made again from the mod state
+        self.assertEqual(self.box(out)[0], ('box', ['304', '302:4']))
+
+    def test_the_item_box_stays_the_games_with_the_mod_state_off(self):
+        self.box_mod()
+        out = self.run_script('boxfill', *self.load(), 'box', env={'XCX_MOD_STATE': '0'})
+        self.assertEqual(self.box(out)[0][1][0], '300')
+
     # ---- files
 
     def test_save_writes_the_slots_written_and_load_reads_them_back(self):
@@ -211,17 +405,99 @@ class ModState(unittest.TestCase):
         self.assertEqual(self.answers(out, 'get'), [['1', '7']])
 
     def test_a_new_game_starts_empty_and_keeps_what_it_set(self):
+        # a New Game starts from the title screen: the game data takes its save time there, then the world loads
         self.run_script(f'set 1 {FLAG} 7', f'set 1 {FLAG + 1} 1', *self.save())
-        out = self.run_script(*self.load(), f'get 1 {FLAG}',
-                              'time 0', 'present 10', f'set 1 {FLAG + 1} 4', 'present 200', f'get 1 {FLAG}', f'get 1 {FLAG + 1}')
+        out = self.run_script(*self.load(), f'get 1 {FLAG}', 'title', 'time 0', 'present 10', 'world',
+                              f'set 1 {FLAG + 1} 4', 'present 200', f'get 1 {FLAG}', f'get 1 {FLAG + 1}')
         self.assertEqual(self.answers(out, 'get'), [['1', '7'], ['1', '0'], ['1', '4']])
+
+    def test_a_new_game_whose_time_comes_in_the_world_starts_empty(self):
+        self.run_script(f'set 1 {FLAG} 7', *self.save())
+        out = self.run_script(*self.load(), 'title', 'present 10', 'world', 'time 0', 'present 200', f'get 1 {FLAG}')
+        self.assertEqual(self.answers(out, 'get'), [['1', '0']])
 
     def test_the_new_game_wait_is_time_not_frames(self):
         # at 240 fps, 400 presents are 1.7 s: still the old save's state; 600 more make it 4.2 s: another save
         self.run_script(f'set 1 {FLAG} 7', *self.save())
-        out = self.run_script(*self.load(), 'fps 240', 'time 0', 'present 400', f'get 1 {FLAG}', 'present 600',
+        out = self.run_script(*self.load(), 'fps 240', 'title', 'time 0', 'present 400', f'get 1 {FLAG}', 'present 600',
                               f'get 1 {FLAG}')
         self.assertEqual(self.answers(out, 'get'), [['1', '7'], ['1', '0']])
+
+    def test_a_fast_travel_keeps_the_state(self):
+        # a fast travel re-stamps the game data's save time with no save behind it; right after a load (its state
+        # applied at the title) and again after a save in the world, the same play goes on and keeps what it set
+        self.run_script(f'set 1 {FLAG} 7', *self.save())
+        out = self.run_script(*self.load(), f'set 1 {FLAG + 1} 3', 'time 1500', 'present 600', f'get 1 {FLAG}',
+                              f'get 1 {FLAG + 1}', *self.save(time=1600), f'set 1 {FLAG} 9', 'time 1700', 'present 600',
+                              f'get 1 {FLAG}', 'loads', *self.save(time=1800))
+        self.assertEqual(self.answers(out, 'get'), [['1', '7'], ['1', '3'], ['1', '9']])
+        self.assertEqual(self.answers(out, 'loads'), [['1', '1']])
+        self.assertEqual(self.state()['save_time'], 1800)
+        self.assertEqual(sum('the mod state follows' in line for line in out), 2)
+
+    def menu_load(self, slot, time, time_first=True, gap=5):
+        # the in-game menu's Load: the Load screen reads every slot to list them and the chosen one again, the game
+        # data takes the save's time (before or after the request ends), the request ends, then the world files load
+        listing = [f'read {s}' for s in ('gamedataa', 'gamedata01', 'gamedata02', 'gamedata03')] + ['present 30']
+        took = [f'time {time}', f'present {gap}']
+        return [*listing, f'read {slot}', 'present 5', *(took if time_first else []), 'menuload',
+                *([] if time_first else ['present 5', *took]), 'present 10', 'world', 'present 10']
+
+    def test_a_save_loaded_from_the_menu_without_a_state_file_starts_empty(self):
+        self.run_script(f'set 1 {FLAG} 7', *self.save())
+        for time_first, gap in ((True, 5), (True, 200), (False, 5)):
+            # what the loaded save sets is then kept across a fast travel
+            out = self.run_script(*self.load(), *self.menu_load('gamedata03', 5000, time_first, gap), 'present 200',
+                                  f'get 1 {FLAG}', f'set 1 {FLAG} 3', 'time 5500', 'present 600', f'get 1 {FLAG}')
+            self.assertEqual(self.answers(out, 'get'), [['1', '0'], ['1', '3']], (time_first, gap))
+
+    def test_a_stale_state_file_loaded_from_the_menu_starts_empty(self):
+        # the slot's state file is from an older save in that slot: its save time never matches the loaded save's
+        self.run_script(f'set 1 {FLAG} 4', *self.save('gamedata03', 4000))
+        self.run_script(f'set 1 {FLAG} 7', *self.save())
+        for time_first, gap in ((True, 5), (True, 200), (False, 5)):
+            out = self.run_script(*self.load(), *self.menu_load('gamedata03', 5000, time_first, gap), 'present 200',
+                                  f'get 1 {FLAG}')
+            self.assertEqual(self.answers(out, 'get'), [['1', '0']], (time_first, gap))
+
+    def test_a_save_loaded_from_the_menu_keeps_its_state_across_a_fast_travel(self):
+        self.run_script(f'set 1 {FLAG} 5', *self.save('gamedata02', 2000))
+        self.run_script(f'set 1 {FLAG} 7', *self.save('gamedata01', 1000))
+        for time_first, gap in ((True, 5), (True, 200), (False, 5)):
+            out = self.run_script(*self.load(), *self.menu_load('gamedata02', 2000, time_first, gap), f'get 1 {FLAG}',
+                                  'time 2500', 'present 600', f'get 1 {FLAG}')
+            self.assertEqual(self.answers(out, 'get'), [['1', '5'], ['1', '5']], (time_first, gap))
+
+    def test_loading_the_held_save_again_from_the_menu_drops_unsaved_values(self):
+        self.run_script(f'set 1 {FLAG} 7', *self.save())
+        for time_first in (True, False):
+            out = self.run_script(*self.load(), f'set 1 {FLAG} 9', *self.menu_load('gamedata01', 1000, time_first),
+                                  'present 10', f'get 1 {FLAG}', 'time 1500', 'present 600', f'get 1 {FLAG}')
+            self.assertEqual(self.answers(out, 'get'), [['1', '7'], ['1', '7']], time_first)
+            # the same after a fast travel since the save (the game data then holds a newer time than the file)
+            out = self.run_script(*self.load(), f'set 1 {FLAG} 9', 'time 1500', 'present 600',
+                                  *self.menu_load('gamedata01', 1000, time_first), 'present 10', f'get 1 {FLAG}')
+            self.assertEqual(self.answers(out, 'get'), [['1', '7']], time_first)
+
+    def test_loading_the_held_save_without_a_state_file_from_the_menu_starts_empty(self):
+        self.run_script(*self.save())   # nothing of any mod: no state file
+        out = self.run_script(*self.load(), f'set 1 {FLAG} 9', *self.menu_load('gamedata01', 1000), f'get 1 {FLAG}')
+        self.assertEqual(self.answers(out, 'get'), [['1', '0']])
+
+    def test_a_cancelled_menu_load_then_a_fast_travel_keeps_the_state(self):
+        self.run_script(f'set 1 {FLAG} 7', *self.save())
+        listing = [f'read {s}' for s in ('gamedataa', 'gamedata01', 'gamedata02', 'gamedata03')]
+        out = self.run_script(*self.load(), f'set 1 {FLAG} 9', *listing, 'present 300', 'time 1500', 'present 600',
+                              f'get 1 {FLAG}')
+        self.assertEqual(self.answers(out, 'get'), [['1', '9']])
+
+    def test_a_fast_travel_after_the_save_screen_keeps_the_state(self):
+        # the save screen reads every slot whole; a fast travel after it is still the same play
+        self.run_script(f'set 1 {FLAG} 5', *self.save('gamedata02', 2000))
+        self.run_script(f'set 1 {FLAG} 7', *self.save('gamedata01', 1000))
+        out = self.run_script(*self.load(), f'set 1 {FLAG} 9', 'read gamedata01', 'read gamedata02', 'present 1000',
+                              'time 1500', 'present 600', f'get 1 {FLAG}')
+        self.assertEqual(self.answers(out, 'get'), [['1', '9']])
 
     def test_a_save_in_progress_is_not_a_new_game(self):
         self.run_script(f'set 1 {FLAG} 7', *self.save())
@@ -498,6 +774,47 @@ class ModState(unittest.TestCase):
         self.assertIn('mods: low (low, version -): 0 flag(s) and reward(s) in the mod state, 3 region(s)',
                       '\n'.join(out))
         self.assertEqual([x for x in rec if x.startswith('region')], ['region - 24 low #24'])
+
+    def test_region_places_in_priority_and_mod_json_order(self):
+        # after/before ride with every region the mod keeps, a region under 24 included, in mod.json order; a region
+        # that moved keeps its place under its new number
+        self.mod('low', {'id': 'low', 'regions': [{'name': 'cove', 'id': 20, 'before': 'primordia'},
+                                                  {'name': 'isle', 'id': 24, 'after': 'cove'}, 25,
+                                                  {'name': 'cape', 'id': 30, 'after': 'isle/isle'}]})
+        self.enable('isle', 'low')
+        out, _ = self.handed('places')
+        self.assertEqual([x for x in out if x.startswith('place ')],
+                         ['place 24 isle #24 - -', 'place 20 low cove before primordia', 'place 26 low isle after cove',
+                          'place 25 low #25 - -', 'place 30 low cape after isle/isle'])
+
+    def test_a_mods_folder_by_its_mod_json_id(self):
+        # an id mod.json renames is found under its folder; the folder's own name, an unknown id and a mod that is off
+        # are not
+        self.mod('reef-v2', {'id': 'coral', 'flags': [{'name': 'seen', 'type': 1}]})
+        self.mod('off', {'id': 'off'})
+        self.enable('isle', 'reef-v2', 'reef')
+        out, _ = self.handed('folder isle', 'folder coral', 'folder reef-v2', 'folder off', 'folder nobody')
+        self.assertEqual(self.answers(out, 'folder'), [['1', 'isle'], ['1', 'reef-v2'], ['0', '-'], ['0', '-'], ['0', '-']])
+
+    def test_a_bad_place_is_left_out_and_the_mod_kept(self):
+        # after/before is a hint for the lists: a value that can't be a name is logged and left out, never the file
+        self.mod('odd', {'id': 'odd', 'regions': [{'name': 'a', 'id': 30, 'after': None},
+                                                  {'name': 'b', 'id': 31, 'before': 'x' * 160},
+                                                  {'name': 'c', 'id': 32, 'after': 'say "hi"'},
+                                                  {'name': 'd', 'id': 33, 'after': ' cauldros'},
+                                                  {'name': 'e', 'id': 34, 'after': ''},
+                                                  {'name': 'f', 'id': 35, 'after': 'oblivia', 'before': 5}],
+                         'flags': [{'name': 'seen', 'type': 1}]})
+        self.enable('odd')
+        out, rec = self.handed('places')
+        text = '\n'.join(out)
+        self.assertNotIn('odd/mod.json: not readable', text)
+        self.assertEqual(len([x for x in rec if x.startswith('region ')]), 6)   # every name got its number
+        self.assertEqual(len([x for x in rec if x.startswith('flag ')]), 1)
+        self.assertEqual(text.count('odd/mod.json: a region\'s "'), 5)
+        self.assertEqual([x for x in out if x.startswith('place ')],
+                         ['place 30 odd a - -', 'place 31 odd b - -', 'place 32 odd c - -', 'place 33 odd d - -',
+                          'place 34 odd e - -', 'place 35 odd f after oblivia'])
 
     def test_a_renamed_name_takes_its_number_back(self):
         self.mod('ren', {'id': 'ren', 'regions': [30]})

@@ -26,11 +26,12 @@
 #include "host.h"
 #include "nvn_api.h"
 #include "nvn_hmap.h"
+#include "scene_camera.h"
 #include "test_hooks.h"
 #include "vk.h"
 #include "appendage_glyph.h"
 #include "vk_exec.h"
-#include "vk_dlss.h"
+#include "vk_upscale.h"
 #include "platform/platform.h"
 
 #define MAX_BINDINGS 128
@@ -105,7 +106,7 @@ static struct {
     // dyn: the state vk_pipeline_set_dynamic(_delta) last recorded. dyn_valid is not cleared by a pipeline bind (dynamic
     // state stays, vk_pipeline.c set_dynamic). The delta records only the commands whose values differ from dyn, so dyn
     // must be what the command buffer really holds: every path that records commands of its own into it (a pipeline,
-    // descriptors, dynamic state: vk_ao.c, vk_bokeh.c, vk_dlss.c, the motion pass, a command buffer split in
+    // descriptors, dynamic state: vk_ao.c, vk_bokeh.c, vk_upscale.c, the motion pass, a command buffer split in
     // vk_exec.c) must call vk_exec_draw_new_cb after them. A path that does not leaves the next draws with the wrong
     // state and no validation error.
     VkPipeState dyn;
@@ -1850,7 +1851,7 @@ static VkViewport draw_viewport(VkExec *ex) {
     if (w < 1) w = 1;
     if (h < 1) h = 1;
     VkViewport v = {x, y + h, w, -h, ex->depth_range[0], ex->depth_range[1]};   // the y flip: negative height
-    vk_dlss_viewport(&v);   // the scene's draws move by the DLSS jitter
+    vk_upscale_viewport(&v);   // the scene's draws move by the temporal upscaler's jitter
     return v;
 }
 
@@ -2141,16 +2142,17 @@ static int rain_droplets_hidden(VkExec *ex) {
 // interface, except the one draw that brings the 3D scene into that image. Which draw that is depends on the path the
 // scene takes (2.0.0, measured at 2560x1440, 2026-12-01):
 // - Render scale "game", 50 or 75: the game's FXAA, which also scales the scene up, draws into the window image in a
-//   pass of its own (vk_dlss.c, "where DLSS runs"). With DLSS on, DLSS has already written the image and skips it.
+//   pass of its own (vk_upscale.c, "where the upscaler runs"). With DLSS on, DLSS has already written the image and
+//   skips it.
 // - Render scale 100 (the "scenefull" patch, resolution.c scene_scale): FXAA (or DLSS) writes an image of its own, and
 //   a plain full-screen copy then draws it into the window image as the first draw of the interface's pass.
 //   (Measured with a log of the draws hide UI skipped, on a field view.)
 // In both cases it is the frame's first draw into a window image. It is recognized by its program's guest code, as
 // fx_program does, and kept only as that first draw, so an interface draw that shares one of the programs is still
 // skipped. A frame counts from the present (vk_backend.c present_image calls vk_exec_hide_ui_frame), which runs in the
-// order the draws are prepared, with or without the replay thread, as vk_dlss_frame does. A miss (another game version)
-// skips the scene too, as before: the hidden picture is black, except where DLSS writes the window image itself (DLSS on,
-// render scale game, 50 or 75, no supersampling).
+// order the draws are prepared, with or without the replay thread, as vk_upscale_frame does. A miss (another game
+// version) skips the scene too, as before: the hidden picture is black, except where DLSS writes the window image
+// itself (DLSS on, render scale game, 50 or 75, no supersampling).
 static const struct { uint64_t fs; uint32_t len; uint64_t vs; } HIDE_UI_SCENE[] = {
     {0xa48df9b30bd5f4e7ull, 1792, 0x8759c749c4ff093bull},   // FXAA and the scaling
     {0x6e1de8851041584full, 256, FX_BLOOM_VS},              // the copy at render scale 100
@@ -2354,7 +2356,7 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart, uint32
             }
         }
     }
-    if (vk_dlss_skip_draw(ex)) return 0;   // the game's FXAA scaling, whose target DLSS wrote (vk_dlss.c)
+    if (vk_upscale_skip_draw(ex)) return 0;   // the game's FXAA scaling, whose target the upscaler wrote (vk_upscale.c)
     draw_barrier_prepare(ex, vs, fs);
     uint32_t fb_reads;
     int fb_war;
@@ -2443,9 +2445,10 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart, uint32
         B.st = s, B.st_valid = 1;
     }
     vk_bokeh_draw(ex);         // the scene projection, while far bokeh is on (vk_bokeh.c)
-    if (TEST_HOOKS_ON())       // the camera for the test hooks (world_probe.c)
-        world_probe_note_draw(ex->ubo[0][0].addr, ex->ubo[0][0].size, __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED));
-    vk_dlss_draw(ex, count);   // the scene camera and the jitter (vk_dlss.c)
+    if (__atomic_load_n(&scene_camera_on, __ATOMIC_RELAXED))   // the scene camera, once asked for (scene_camera.c)
+        scene_camera_note_draw(ex->ubo[0][0].addr, ex->ubo[0][0].size,
+                               __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED));
+    vk_upscale_draw(ex, count);   // the scene camera and the jitter (vk_upscale.c)
     vk_mvsurvey_draw(ex);
     vk_mvprev_draw(ex);
     record_fixed(ex);
@@ -2495,9 +2498,9 @@ static struct {
     uint64_t e_draws, e_pipe, e_dyn, e_push, e_pushw, e_sets, e_vb, e_setw, e_setreuse;   // emitted commands (summary)
 } MO;
 // XCX's banks (measured at the DLSS point in New Los Angeles, two frames apart, every scene draw): c3 is the scene
-// camera (vk_dlss.c), c4 an object's own block (about 270 blocks a frame) and c5 a group's (about 20); c4 and c5 sit
+// camera (vk_upscale.c), c4 an object's own block (about 270 blocks a frame) and c5 a group's (about 20); c4 and c5 sit
 // in two copies 0x100 apart that take turns, the other copy holding last frame's, as TotK's object and bone blocks do.
-#define MO_CAM 3                          // the camera bank: last frame's comes from vk_dlss_prev_camera
+#define MO_CAM 3                          // the camera bank: last frame's comes from vk_upscale_prev_camera
 #define MO_OBJ (1u << 4 | 1u << 5)        // a position that reads one of these may move on its own
 #define MO_SB (1u << 20)                  // the position reads a storage buffer (translator patch 0010, StorageBank)
 #define MO_UBANKS 0x1fff8u                // the user uniform banks c3..c16
@@ -2765,7 +2768,10 @@ static int mo_desc(VkExec *ex, const VkPipeInfo *info, MoDraw *q) {
         uint32_t i1 = i0, k1 = k0;
         while (i1 < info->n_bindings && (n_sets == 1 || info->bindings[i1].set == s))
             k1 += info->bindings[i1].count ? info->bindings[i1].count : 1, i1++;
-        if (i1 > i0 && !(s ? info->push1 : info->push)) {
+        // under the validation layer, when set 0 is pushed, an empty set 1 still gets a set: mo_emit binds it before
+        // that push under a new layout (bind_resources' set1_first)
+        int val_dummy = s == 1 && n_sets == 2 && info->push && vk_ctx()->validation;
+        if ((i1 > i0 || val_dummy) && !(s ? info->push1 : info->push)) {
             VkDescriptorSetLayout sl = s ? info->set_layout1 : info->set_layout;
             if (MQ.aset[s] && MQ.aset_layout[s] == sl && MQ.aset_n[s] == k1 - k0 &&
                 !memcmp(MQ.aset_d[s], d + k0, (k1 - k0) * sizeof *d)) {
@@ -2776,7 +2782,7 @@ static int mo_desc(VkExec *ex, const VkPipeInfo *info, MoDraw *q) {
                 VkDescriptorSet set = alloc_set(ex, sl);
                 for (uint32_t i = i0, k = k0; i < i1; k += info->bindings[i].count ? info->bindings[i].count : 1, i++)
                     w[i - i0] = mo_write(&info->bindings[i], d + k), w[i - i0].dstSet = set;
-                vkUpdateDescriptorSets(vk_ctx()->device, i1 - i0, w, 0, NULL);
+                if (i1 > i0) vkUpdateDescriptorSets(vk_ctx()->device, i1 - i0, w, 0, NULL);
                 q->set[s] = MQ.aset[s] = set, MQ.aset_layout[s] = sl, MQ.aset_n[s] = k1 - k0;
                 memcpy(MQ.aset_d[s], d + k0, (k1 - k0) * sizeof *d);
                 MO.e_setw++;
@@ -2837,11 +2843,20 @@ static void mo_emit(VkCommandBuffer cb) {
         if (!p || memcmp(q->bias, p->bias, sizeof q->bias)) vkCmdSetDepthBias(cb, q->bias[0], q->bias[1], q->bias[2]);
         uint32_t n_sets = info->n_sets ? info->n_sets : 1;
         const VkDescSlot *d = MQ.desc + q->desc;
-        for (uint32_t s = 0, i0 = 0, k0 = 0; s < n_sets && s < 2; s++) {
-            uint32_t i1 = i0, k1 = k0;
-            while (i1 < info->n_bindings && (n_sets == 1 || info->bindings[i1].set == s))
+        uint32_t rb[3] = {0, 0, 0}, rk[3] = {0, 0, 0};   // set s: bindings [rb[s], rb[s + 1]), descriptors from rk[s]
+        for (uint32_t s = 0; s < 2; s++) {
+            uint32_t i1 = rb[s], k1 = rk[s];
+            while (s < n_sets && i1 < info->n_bindings && (n_sets == 1 || info->bindings[i1].set == s))
                 k1 += info->bindings[i1].count ? info->bindings[i1].count : 1, i1++;
-            if (i1 > i0) {
+            rb[s + 1] = i1, rk[s + 1] = k1;
+        }
+        // Under the validation layer, set 1 goes first when a push set 0 comes under another layout, so the layer
+        // drops its push set (bind_resources' set1_first comment; mo_desc gives an empty set 1 a set for this). The
+        // fragment-stage push (set 1 pushed, set 0 bound) is left as it is.
+        int val_first = n_sets == 2 && info->push && lay[0] != info->layout && q->set[1] && vk_ctx()->validation;
+        for (uint32_t j = 0; j < n_sets && j < 2; j++) {
+            uint32_t s = val_first ? 1 - j : j, i0 = rb[s], i1 = rb[s + 1], k0 = rk[s];
+            if (i1 > i0 || (s == 1 && q->set[1] && !info->push1)) {
                 if (s ? info->push1 : info->push) {
                     // the bindings that differ from the last push of this layout and pipeline (all after another)
                     int same = lay[s] == info->layout && pinfo[s] == info && pdesc[s] >= 0;
@@ -2856,12 +2871,11 @@ static void mo_emit(VkCommandBuffer cb) {
                     if (nw) rec_push(vk_pipeline_push_fn(), cb, VK_PIPELINE_BIND_POINT_GRAPHICS, info->layout, s, nw, w);
                     MO.e_push += nw != 0, MO.e_pushw += nw;
                     lay[s] = info->layout, pinfo[s] = info, pdesc[s] = (int)q->desc, bound[s] = VK_NULL_HANDLE;
-                } else if (q->set[s] != bound[s] || lay[s] != info->layout) {
+                } else if (q->set[s] != bound[s] || lay[s] != info->layout || val_first) {
                     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, info->layout, s, 1, &q->set[s], 0, NULL);
                     bound[s] = q->set[s], lay[s] = info->layout, pinfo[s] = info, pdesc[s] = -1, MO.e_sets++;
                 }
             }
-            i0 = i1, k0 = k1;
         }
         if (q->vb != vb) {
             const MoVb *v = &MQ.vb[q->vb];
@@ -3008,7 +3022,7 @@ static int mo_prev_cached(int index, const p_bind_buf *u, VkDescriptorBufferInfo
 static void mvobj_draw_(VkExec *ex, const p_draw_idx *d, VkBuffer ib, VkDeviceSize ib_off, uint64_t t0) {
     mvobj_banks(ex);
     const VkExecTarget *z = &ex->depth;
-    if (!vk_dlss_scene_draw(ex) || B.st.samples > 1 || B.st.raster_discard) return;
+    if (!vk_upscale_scene_draw(ex) || B.st.samples > 1 || B.st.raster_discard) return;
     // solid geometry only, which tests and writes the scene depth: effects, particles and screen quads write none, and
     // drawn again they would put their motion on the surfaces behind them (DLSS takes those from the surface)
     if (!B.st.ds.dt || !B.st.ds.dw) return;
@@ -3103,7 +3117,7 @@ static void mvobj_draw_(VkExec *ex, const p_draw_idx *d, VkBuffer ib, VkDeviceSi
     // last frame's camera and blocks; held still when none of the position's blocks changed (most of the scenery)
     VkDescriptorBufferInfo cam, prevb[17];
     float jit[2];
-    if (!vk_dlss_prev_camera(&cam, jit)) {
+    if (!vk_upscale_prev_camera(&cam, jit)) {
         MO.nodata++, MO.why[0]++;
         return;
     }

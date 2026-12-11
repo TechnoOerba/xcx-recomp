@@ -2,7 +2,7 @@
 // Rows: runtime/cfg_rows/README.md.
 CFG_ROW("RENDER_SCALE", "graphics", "game", "game|50|67|75|100", RESTART)
 CFG_ROW("ANISO", "graphics", "0", "0|2|4|8|16", LIVE)
-CFG_ROW("UPSCALER", "graphics", "fsr", "fsr|bilinear|dlss", LIVE)
+CFG_ROW("UPSCALER", "graphics", "fsr", "fsr|bilinear|dlss|fsr4", LIVE)
 CFG_ROW("SHARPNESS", "graphics", "80", "0..100", LIVE)
 CFG_ROW("GRASS_DISTANCE", "graphics", "1", "1|1.5|2|3", LIVE)
 CFG_ROW("OBJECT_LOD_RANGE", "graphics", "0", "0|10|20|30|50|75|100|150|200|300|500|750|1000", LIVE)

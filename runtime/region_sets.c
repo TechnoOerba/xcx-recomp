@@ -12,6 +12,7 @@
 // their first row matches and where the row is; the field object code's calls of the row lookup (main+0x36ca00) get it
 // from region_set_found. That lookup's other callers (the field's script, effects, sounds) are not told of it.
 #include "region_sets.h"
+#include "bdat_merge.h"
 #include "host.h"
 #include "romfs_mods.h"
 #include <stdio.h>
@@ -27,11 +28,12 @@
 
 // The kinds a mod's set can hold and where a row names their file. Enemies need tables of their own and pools sized
 // from the game's rows (main+0x37f530), so they are not among them.
-static const struct { uint16_t at; const char *file; } KINDS[] = {
-    {132, "arrangement_itempopdata.gimk"},
-    {212, "arrangement_locationdata.gimk"},
-    {340, "arrangement_sepopdata.gimk"},
-    {468, "arrangement_tboxpopdata.gimk"},
+// magic: its label section's, for the empty base a mod's JSON records go on when no mod ships the file whole.
+static const struct { uint16_t at; const char *file; char magic[5]; } KINDS[] = {
+    {132, "arrangement_itempopdata.gimk", "GMIP"},
+    {212, "arrangement_locationdata.gimk", "GMLD"},
+    {340, "arrangement_sepopdata.gimk", "SEPO"},
+    {468, "arrangement_tboxpopdata.gimk", "TBOX"},
 };
 
 static uint16_t set_number[256];         // region id -> its set's number, 0: none
@@ -81,10 +83,27 @@ void region_set_add(uint32_t id, uint32_t set) {
     else rt_log("regions: region %u shares region %u's field objects, gimmick/%u", id, first, set);
 }
 
+// The empty base of a set's placement file (gimmick/<set>/arrangement_<kind>.gimk, a set some region names, one of the
+// kinds above): the game has no copy, so a mod's JSON records for it are combined onto this
+// (bdat_merge_add_gimk_base). NULL for any other key.
+uint8_t *region_sets_gimk_base(const char *key, size_t *n) {
+    if (!key || !__atomic_load_n(&any_set, __ATOMIC_ACQUIRE) || strncmp(key, "gimmick/", 8)) return NULL;
+    uint32_t set = 0;
+    const char *p = key + 8;
+    for (; *p >= '0' && *p <= '9' && set <= SET_LAST; p++) set = set * 10 + (uint32_t)(*p - '0');
+    if (*p != '/' || set < SET_FIRST || set > SET_LAST || p - key != 13) return NULL;
+    int named = 0;
+    for (uint32_t i = 1; i < 256 && !named; i++) named = set_number[i] == set;
+    for (size_t k = 0; named && k < sizeof KINDS / sizeof *KINDS; k++)
+        if (!strcmp(p + 1, KINDS[k].file)) return bdat_gimk_empty(KINDS[k].magic, n);
+    return NULL;
+}
+
 void region_sets_publish(void) {
     int any = 0;
     for (uint32_t i = 1; i < 256; i++) any |= set_row[i] != NULL;
     __atomic_store_n(&any_set, any, __ATOMIC_RELEASE);
+    if (any) bdat_merge_add_gimk_base(region_sets_gimk_base);
 }
 
 uint32_t region_set_of(uint32_t id) {

@@ -26,9 +26,15 @@ int bdat_merge_serve(const char *mount, const char *key, const BdatModFiles *mod
     return 0;
 }
 
+int bdat_merge_serve_whole(const char *mount, const char *key, const BdatModFiles *mods, int n, char *out,
+                           size_t cap) {   // nor placement files
+    (void)mount; (void)key; (void)mods; (void)n; (void)out; (void)cap;
+    return 0;
+}
 // No mod.json hand-out here (runtime/mod_ids.c): no mod's numbers move.
-int mod_ids_moved(const char *mod) {
+int mod_ids_moved(const char *mod, uint32_t kinds) {
     (void)mod;
+    (void)kinds;
     return 0;
 }
 // nor a merge made ahead for the next start
@@ -54,6 +60,12 @@ void cfg_set(const char *name, const char *value) { (void)name; (void)value; }
 int cfg_save(void) { return 1; }
 
 const char *romfs_mount_name(void) { return "rom"; }
+// simulated online's own text file (sim_text.c): not one this test looks up
+int sim_text_wanted(const char *key) { (void)key; return 0; }
+int sim_text_serve(const char *key, const char *mount, const char *base, char *out, size_t cap) {
+    (void)key; (void)mount; (void)base; (void)out; (void)cap;
+    return 0;
+}
 int map_overlay_claims(const char *key) { (void)key; return 0; }   // no map pieces in this test
 void file_patch_forget(void) {}
 int file_patch_serve(const char *key, const char *patch_host, const char *mod, int lower, char *out, size_t cap) {

@@ -29,6 +29,8 @@ static uint64_t stack_lo, stack_hi;   // the guest stack is not reported as read
 uint32_t mem_query(uint64_t p, RtMemoryInfo *i) {
     if (p >= stack_lo && p < stack_hi) return 1;
     i->base = p & ~0xfffull; i->size = 0x1000 - (p & 0xfff) + (p & ~0xfffull) - i->base + 0x100000; i->perm = 3; return 0; }
+static int menu_loads;
+void mod_state_menu_load(void) { menu_loads++; }
 void *mem_kernel_alloc(uint64_t n, uint64_t align) { (void)align; assert(n == 0x70); allocs++; return aligned_alloc(16, 0x1000); }
 
 // ---- recorded guest calls
@@ -126,7 +128,7 @@ int main(void) {
 
     ncalls = 0; ended_answer = 1; ST32(RESULT_WORD, (uint32_t)-1);   // ended and cancelled: the answer passes, no script
     c = cpu(real + 1, 4);
-    assert(rt_load_menu_handler(&c) && c.x[0] == 1 && ncalls == 1);
+    assert(rt_load_menu_handler(&c) && c.x[0] == 1 && ncalls == 1 && !menu_loads);
 
     ncalls = 0; ended_answer = 1; ST32(RESULT_WORD, 4);              // ended again with no request of ours pending: no script
     c = cpu(real + 1, 4);
@@ -136,9 +138,9 @@ int main(void) {
     ncalls = 0; ended_answer = 1; ST32(RESULT_WORD, 4);
     c = cpu(real + 1, 4);
     assert(rt_load_menu_handler(&c) && c.x[0] == 1 && c.x[30] == 0x1234 && ncalls == 2);
-    assert(calls[1].fn == RUN_SCRIPT && calls[1].n == 1 && calls[1].a0 == SCRIPT_NAME);
+    assert(calls[1].fn == RUN_SCRIPT && calls[1].n == 1 && calls[1].a0 == SCRIPT_NAME && menu_loads == 1);   // the mod state told
     ncalls = 0; c = cpu(real + 1, 4);                                  // and only once
-    assert(rt_load_menu_handler(&c) && ncalls == 1);
+    assert(rt_load_menu_handler(&c) && ncalls == 1 && menu_loads == 1);
 
     ncalls = 0; ST64(manager_var, 0);                                  // no scene manager: no request, the row answers "chosen"
     c = cpu(real + 1, 6);

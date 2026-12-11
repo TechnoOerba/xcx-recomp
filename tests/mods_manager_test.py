@@ -5,6 +5,7 @@
 import hashlib
 import io
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -26,7 +27,14 @@ HAND_PLACED = ('Unburger Patch/romfs/bdat/a.bdat',
                '0100453019AA8000/romfs/d.bin',
                'romfs/e.bin',
                'Loader Mod/Loader Mod/romfs/mod/f.bin',
-               'good/romfs/g.bin')
+               'good/romfs/g.bin',
+               # what the game reads from the mod's own folder, beside the romfs folder: moved to mods/<id>/ with it
+               'Uncensor/atmosphere/contents/0100453019AA8000/mod.json',
+               'Loader Mod/Loader Mod/Mod.JSON', 'Loader Mod/Loader Mod/Cheats/EC4ED46BBC4A9EBB.txt',   # any case
+               'Loader Mod/Loader Mod/Minimap/1_2.dds', 'Loader Mod/Loader Mod/Collectopedia/items/a.dds',
+               'atmosphere/contents/0100453019AA8000/mod.json', 'good/mod.json',
+               # a name already at the top stays; the one beside the romfs folder is left where it was
+               'Keep Top/mod.json', 'Keep Top/Keep Top/romfs/k.bin', 'Keep Top/Keep Top/mod.json')
 NOT_MODS = ('Readme Only/readme.txt', 'Two/a/romfs/x', 'Two/b/romfs/y', 'Other/0100000000010000/romfs/z',
             'Lua Mod/mod.ini', 'mod.zip', '.install-x/romfs/q',
             # folders of cheats only (runtime/cheats.c reads them for the Cheats tab): no note in either mods manager
@@ -119,25 +127,70 @@ class ModsTest(unittest.TestCase):
     def test_hand_placed_layouts(self):
         # #125: folders unpacked into mods/ as they come are moved to mods/<id>/romfs
         self.put(*HAND_PLACED)
+        (self.dest / 'mods' / 'Keep Top' / 'mod.json').write_bytes(b'top')
         notes = []
         have = {m['id']: m for m in mods.installed(self.dest, notes)}
-        self.assertEqual(sorted(have), ['good', 'loader-mod', 'romfs-mod', 'romfs-mod-2', 'romfs-mod-3',
+        self.assertEqual(sorted(have), ['good', 'keep-top', 'loader-mod', 'romfs-mod', 'romfs-mod-2', 'romfs-mod-3',
                                         'unburger-patch', 'uncensor'])
         self.assertEqual(self.files('unburger-patch'), ['bdat/a.bdat'])
         self.assertEqual(self.files('uncensor'), ['chr/b.wimdo'])
         self.assertEqual(self.files('loader-mod'), ['f.bin'])
         self.assertEqual(sorted(f for m in ('romfs-mod', 'romfs-mod-2', 'romfs-mod-3') for f in self.files(m)),
                          ['c.bin', 'd.bin', 'e.bin'])
+        mods_dir = self.dest / 'mods'
+        for rel in ('uncensor/mod.json', 'loader-mod/mod.json', 'loader-mod/cheats/EC4ED46BBC4A9EBB.txt',
+                    'loader-mod/minimap/1_2.dds', 'loader-mod/collectopedia/items/a.dds', 'romfs-mod-2/mod.json',
+                    'good/mod.json'):
+            self.assertTrue((mods_dir / rel).is_file(), rel)
+        self.assertFalse((mods_dir / 'loader-mod' / 'Loader Mod' / 'mod.json').exists())
+        self.assertEqual((mods_dir / 'keep-top' / 'mod.json').read_bytes(), b'top')
+        self.assertTrue((mods_dir / 'keep-top' / 'Keep Top' / 'mod.json').is_file())
+        self.assertLessEqual({'cheats', 'collectopedia', 'minimap', 'mod.json'},
+                             {q.name for q in (mods_dir / 'loader-mod').iterdir()})
         self.assertEqual(have['unburger-patch']['name'], 'Unburger Patch')
         self.assertFalse(have['unburger-patch']['enabled'])
         self.assertEqual(sorted(p['folder'] for i, p in notes if i == 'mods.moved'),
-                         ['0100453019AA8000', 'Loader Mod', 'Unburger Patch', 'Uncensor', 'atmosphere', 'romfs'])
+                         ['0100453019AA8000', 'Keep Top', 'Loader Mod', 'Unburger Patch', 'Uncensor', 'atmosphere',
+                          'romfs'])
         # the next listing finds nothing to move, and the moved mod switches like any other
         again = []
         mods.installed(self.dest, again)
         self.assertEqual(again, [])
         mods.set_enabled(self.dest, 'unburger-patch', True)
         self.assertEqual((self.dest / 'mods' / 'romfs-enabled.txt').read_text(), 'unburger-patch\n')
+
+    def test_root_lists_agree(self):
+        # what the game reads from a mod's own folder: one list in Setup, the same one in the game's normalise and zip
+        text = (ROOT / 'runtime' / 'mod_zip.h').read_text(encoding='utf-8')
+        body = re.search(r'MOD_ROOT\[\] = \{(.*?)\};', text, re.S).group(1)
+        self.assertEqual(tuple(re.findall(r'"([^"]*)"', body)), mods.mod_layout.MOD_ROOT)
+
+    def test_failed_lift_is_retried(self):
+        # mod.json can't be moved (held open): the folder stays as it was, the note says so, and the next listing
+        # moves it all, under the folder's name
+        self.put('Region Mod/v2/romfs/bdat/a.bdat', 'Region Mod/v2/mod.json')
+        real = os.replace
+
+        def held(src, dst):
+            if Path(src).name == 'mod.json':
+                raise PermissionError(32, 'in use', str(src))
+            return real(src, dst)
+        mods.os.replace = held
+        try:
+            notes = []
+            mods.installed(self.dest, notes)
+        finally:
+            mods.os.replace = real
+        self.assertEqual([i for i, _ in notes], ['mods.skip_move_failed'])
+        self.assertTrue((self.dest / 'mods' / 'Region Mod' / 'v2' / 'romfs' / 'bdat' / 'a.bdat').is_file())
+        self.assertFalse((self.dest / 'mods' / 'region-mod').exists())
+        notes = []
+        rows = mods.installed(self.dest, notes)
+        self.assertEqual([(m['id'], m['name']) for m in rows], [('region-mod', 'Region Mod')])   # the name is kept
+        self.assertEqual([i for i, _ in notes], ['mods.moved'])
+        folder = self.dest / 'mods' / 'region-mod'
+        self.assertTrue((folder / 'mod.json').is_file())
+        self.assertEqual(self.files('region-mod'), ['bdat/a.bdat'])
 
     def test_hand_placed_skips(self):
         self.put(*NOT_MODS)

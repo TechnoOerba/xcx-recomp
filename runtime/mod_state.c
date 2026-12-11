@@ -16,6 +16,10 @@
 //       "flags":   [ { "name": "discovered/ashen-reef", "type": 1, "id": 49153 }, ... ],
 //       "rewards": [ { "name": "ashen-reef/5", "index": 32788 }, ... ] }
 //   An id in the mods' range that no enabled mod declares is kept under the owner "_undeclared".
+// - The Collectopedia: its "registered" and "reward paid" flags are 8555 + a collectible row and 8855 + a reward row,
+//   ranges that touch, so a mod's rows past the game's (300 collectibles, 115 rewards) get flags here instead
+//   (mod_collect_flag, mod_collect_reward_flag), named by the mod's "rows" of ITM_CollectList and collepediareward:
+//   "collect/<name>" and "collect-reward/<name>" among its flags.
 // - The file: <save>/mods/state-<slot>.json, one per save slot (gamedata01, ..., gamedataa), written into the save's
 //   working copy right before each Commit for every slot the game wrote since the last one (fs_host.c), so it is
 //   committed, backed up and copied with the save files themselves. It records the save's own time (the game data
@@ -64,7 +68,11 @@
 #define MAX_FEATURES 8      // features per mod in mod.json
 #define MAX_OWNERS 8        // runtime owners (mod_state_owner)
 
-enum { K_FLAG, K_REWARD, K_VALUE };
+// K_COLLECT / K_COLLECT_REWARD: a mod's ITM_CollectList / collepediareward row (Decl.id = the row), whose
+// Collectopedia flag is kept here under the owner's flags (mod_collect_flag)
+enum { K_FLAG, K_REWARD, K_VALUE, K_COLLECT, K_COLLECT_REWARD };
+#define TABLE_COLLECT 0xF18610CAu          // ITM_CollectList (murmur3 of the name)
+#define TABLE_COLLECT_REWARD 0x8EDE4A54u   // collepediareward
 typedef struct { char owner[64], name[96]; uint8_t kind; uint32_t type, id; } Decl;   // a mod.json entry
 typedef struct {
     char id[64], version[32], features[MAX_FEATURES][64];
@@ -107,12 +115,19 @@ static uint32_t differ_gen;
 static int held;                // the state is the one of the save the game holds
 static int pending_title;       // the slot was read at the title screen (a load), not in the world (the save screen)
 static uint32_t applied_world;  // romfs_mods_world_loads() when a slot's state was last applied
+static uint32_t stamp_world;    // the world load stamp belongs to (stamp_world_now() when it was taken)
+// The slot read last, what became of it, and the stamp when it was read: the save a Load from the in-game menu loads
+static char last_read[MOD_STATE_SLOT_MAX];
+static enum { READ_WAITING, READ_NO_FILE, READ_APPLIED, READ_HELD } read_outcome;
+static uint32_t read_stamp;
+static int force_apply;         // apply the pending slot even when it is the save held (the menu loads it again)
 static int sample_outside;      // the last sample was outside mod land, at sample_pos
 static float sample_pos[3];
 static char save_dir[1100];
 static char runtime_owners[MAX_OWNERS][64];   // mod_state_owner: sections always read, whatever mods are on
 static int nruntime_owners;
 static uint32_t loads;          // bumped whenever the state is replaced (mod_state_loads)
+static uint32_t switches;       // bumped when the enabled mods change (mod_state_switches)
 static _Thread_local uint32_t cur_reward;   // the mod reward row this thread's grant tested last (0: a game row)
 
 static int enabled(void) {
@@ -123,6 +138,12 @@ static int enabled(void) {
         __atomic_store_n(&off, o, __ATOMIC_RELAXED);
     }
     return !o;
+}
+
+// The world load a stamp taken now belongs to: the current one in the world; at the title, the one about to load.
+static uint32_t stamp_world_now(void) {
+    uint32_t s = romfs_mods_scene();
+    return (s >> 1) + (s & 1);
 }
 
 static void *grow(void *p, int *cap, int need, size_t size) {
@@ -329,10 +350,24 @@ static int add_decl(ModManifest *m, int *cap, const ModIdDecl *d, const char *fo
     return 1;
 }
 
+// A region's place in the lists (its "after"/"before"), kept for every region the manifest keeps, in mod.json order.
+static void add_place(ModManifest *m, const char *name, const char *spot, int before, uint32_t fixed) {
+    if (m->nplaces >= MOD_MANIFEST_REGIONS) return;   // the regions themselves are capped at the same count
+    if (!m->places && !(m->places = malloc(MOD_MANIFEST_REGIONS * sizeof *m->places))) return;
+    ModIdPlace *p = &m->places[m->nplaces++];
+    snprintf(p->name, sizeof p->name, "%s", name);
+    snprintf(p->spot, sizeof p->spot, "%s", spot);
+    p->fixed = fixed;
+    p->before = (uint8_t)before;
+}
+
 void mod_manifest_free(ModManifest *m) {
     free(m->decls);
     m->decls = NULL;
     m->n = 0;
+    free(m->places);
+    m->places = NULL;
+    m->nplaces = 0;
 }
 
 int mod_manifest_read(const char *folder, ModManifest *m) {
@@ -374,6 +409,8 @@ int mod_manifest_read(const char *folder, ModManifest *m) {
                 ModIdDecl d;
                 memset(&d, 0, sizeof d);
                 d.kind = (uint8_t)kind;
+                char spot[MOD_ID_SPOT] = "";   // a region's "after"/"before" (add_place)
+                int spot_before = 0;
                 int has_table = 0;
                 jws(&j);
                 if (kind == BDAT_ID_REGION && j.p < j.end && *j.p != '{') {   // an old file: the region's number only
@@ -387,6 +424,28 @@ int mod_manifest_read(const char *folder, ModManifest *m) {
                         if (jeq(k2, kn2, "name") && jstr(&j, &s, &n)) {
                             bad_name |= !plain(s, n) || s[0] == ' ' || s[n - 1] == ' ';   // the records file's rule
                             long_name |= !jcopy(d.name, sizeof d.name, s, n);
+                        } else if (kind == BDAT_ID_REGION && (jeq(k2, kn2, "after") || jeq(k2, kn2, "before"))) {
+                            // its neighbor in the panels' lists (runtime/region_order.c): a game region's key, a
+                            // region of this mod by name, or "<mod id>/<name>"; the last of after/before counts. Only
+                            // a hint for the lists: a value that can't be one is left out with a log line, and the
+                            // rest of the file is read as usual
+                            int is_before = jeq(k2, kn2, "before"), ok = 0;
+                            jws(&j);
+                            if (j.p < j.end && *j.p == '"') {
+                                // "" says no neighbor (the region goes at the end)
+                                ok = jstr(&j, &s, &n) && (!n || (plain(s, n) && s[0] != ' ' && s[n - 1] != ' ' &&
+                                                                 n < (int)sizeof spot));
+                                if (ok) {
+                                    jcopy(spot, sizeof spot, s, n);
+                                    spot_before = is_before;
+                                }
+                            } else {
+                                jskip(&j);   // a number, null, an object: not a name
+                            }
+                            if (!ok && !j.bad)
+                                rt_log("mods: %s/mod.json: a region's \"%s\" left out: not a name (a string of at "
+                                       "most %d bytes without quotes, backslashes or spaces at its ends)", folder,
+                                       is_before ? "before" : "after", MOD_ID_SPOT - 1);
                         } else if (kind == BDAT_ID_FLAG && jeq(k2, kn2, "type")) {
                             d.type = jnum(&j);
                         } else if (jeq(k2, kn2, kind == BDAT_ID_REWARD ? "index" : "id")) {
@@ -436,8 +495,10 @@ int mod_manifest_read(const char *folder, ModManifest *m) {
                 }
                 if (kind == BDAT_ID_REGION && d.has_local && d.local < 24) {
                     // a row of the game's region list without a hexagon table (docs/regions.md): the mod's as it is
-                    if (m->nfixed + nregions < MAX_REGIONS) m->fixed[m->nfixed++] = d.local;
-                    else rt_log("mods: %s/mod.json: region %u left out (%d regions at most)", folder, d.local,
+                    if (m->nfixed + nregions < MAX_REGIONS) {
+                        m->fixed[m->nfixed++] = d.local;
+                        add_place(m, d.name, spot, spot_before, d.local);
+                    } else rt_log("mods: %s/mod.json: region %u left out (%d regions at most)", folder, d.local,
                                 MAX_REGIONS);
                     continue;
                 }
@@ -455,7 +516,10 @@ int mod_manifest_read(const char *folder, ModManifest *m) {
                     continue;
                 }
                 nregions += kind == BDAT_ID_REGION;
+                int had = m->n;
                 add_decl(m, &cap, &d, folder);
+                if (kind == BDAT_ID_REGION && m->n == had + 1 && m->n <= MOD_ID_DECLS)
+                    add_place(m, d.name, spot, spot_before, UINT32_MAX);
             } while (!j.bad && jlit(&j, ','));
             if (!j.bad && !jlit(&j, ']')) j.bad = 1;
         } else {
@@ -496,7 +560,38 @@ static void read_manifest(const char *folder) {
     for (int i = 0; i < mf.n; i++) {
         const ModIdDecl *e = &mf.decls[i];
         uint32_t num;
+        if (e->kind == BDAT_ID_ROW && (e->table == TABLE_COLLECT || e->table == TABLE_COLLECT_REWARD)) {
+            // a collectible or a Collectopedia reward of the mod's: its flag lives here, by the row's name
+            int reward = e->table == TABLE_COLLECT_REWARD;
+            if (!mod_ids_number(m.id, BDAT_ID_ROW, e->name, &num)) {
+                rt_log("mods: %s's row \"%s\" was given no number: its Collectopedia marks are kept by number under "
+                       "_undeclared", m.id, e->name);
+                continue;
+            }
+            // a game row keeps the game's flags; row numbers are 16-bit, so the second test only guards the id's room
+            if (num <= (reward ? MOD_COLLECT_GAME_REWARDS : MOD_COLLECT_GAME_ROWS) || num > 0xffff) continue;
+            Decl d = {{0}, {0}, (uint8_t)(reward ? K_COLLECT_REWARD : K_COLLECT), 0, num};
+            snprintf(d.owner, sizeof d.owner, "%s", m.id);
+            if (snprintf(d.name, sizeof d.name, "%s/%s", reward ? "collect-reward" : "collect", e->name) >=
+                (int)sizeof d.name) {
+                rt_log("mods: %s's row \"%s\": its name is too long for its Collectopedia marks' names; they are "
+                       "kept by number under _undeclared", m.id, e->name);
+                continue;
+            }
+            decls = grow(decls, &capdecls, ndecls + 1, sizeof *decls);
+            decls[ndecls++] = d;
+            continue;
+        }
         if (e->kind == BDAT_ID_ROW || e->kind == BDAT_ID_SITE) continue;   // the merge's alone
+        if (e->kind != BDAT_ID_REGION &&
+            (!strncmp(e->name, "collect/", 8) || !strncmp(e->name, "collect-reward/", 15))) {
+            // the names of the Collectopedia marks of the mod's rows (above): a flag or reward of that name would share
+            // their stored value
+            rt_log("mods: %s's %s \"%s\" is not kept by its name (names starting with collect/ and collect-reward/ "
+                   "are the Collectopedia marks' own): its values are kept by number under _undeclared", m.id,
+                   bdat_id_kind_name(e->kind), e->name);
+            continue;
+        }
         if (!mod_ids_number(m.id, e->kind, e->name, &num)) {
             rt_log("mods: %s's %s \"%s\" left out: it was given no number", m.id, bdat_id_kind_name(e->kind), e->name);
             continue;
@@ -585,6 +680,19 @@ static void val_set(const char *owner, const char *name, int runtime, uint32_t v
 
 // The (owner, name) of a mod id: its declaration, or "_undeclared" with the number, so nothing a mod sets is lost.
 static void name_of(uint8_t kind, uint32_t type, uint32_t id, char owner[64], char name[96]) {
+    if (kind == K_FLAG && id >= MOD_COLLECT_FLAG(0) && id < MOD_COLLECT_SET) {   // a mod row's Collectopedia mark
+        int reward = id >= MOD_COLLECT_REWARD(0);
+        uint32_t row = id - (reward ? MOD_COLLECT_REWARD(0) : MOD_COLLECT_FLAG(0));
+        const Decl *d = decl_of(reward ? K_COLLECT_REWARD : K_COLLECT, 0, row);
+        if (d) {
+            snprintf(owner, 64, "%s", d->owner);
+            snprintf(name, 96, "%s", d->name);
+        } else {
+            snprintf(owner, 64, "_undeclared");
+            snprintf(name, 96, "%s/%u", reward ? "collect-reward" : "collect", row);
+        }
+        return;
+    }
     const Decl *d = decl_of(kind, type, id);
     if (d) {
         snprintf(owner, 64, "%s", d->owner);
@@ -633,6 +741,10 @@ static int active(void) { return nmods || nvals || nraws; }
 int mod_flag_get(Cpu *c) {
     uint32_t id = (uint32_t)c->x[1];
     if (!MOD_IS_FLAG(id) || !enabled()) return 0;
+    if (id == MOD_COLLECT_SET) {   // a mod's Collectopedia row at the game's checks over its own rows: set
+        c->x[0] = 1;
+        return 1;
+    }
     char owner[64], name[96];
     plat_mutex_lock(&lock);
     init_once();
@@ -646,15 +758,87 @@ int mod_flag_get(Cpu *c) {
 int mod_flag_set(Cpu *c) {
     uint32_t id = (uint32_t)c->x[1];
     if (!MOD_IS_FLAG(id) || !enabled()) return 0;
+    if (id == MOD_COLLECT_SET) {   // only the game's checks over all rows form it, and they only test: nothing to keep
+        c->x[8] = 1;
+        return 1;
+    }
     char owner[64], name[96];
     plat_mutex_lock(&lock);
     init_once();
     name_of(K_FLAG, (uint32_t)c->x[0], id, owner, name);
     Value *v = val_of(owner, name, 0);
-    c->x[8] = v ? v->value : 0;   // the game's function leaves the old value in x8
+    uint32_t old = v ? v->value : 0;
+    c->x[8] = old;   // the game's function leaves the old value in x8
     val_set(owner, name, 0, (uint32_t)c->x[2]);
     plat_mutex_unlock(&lock);
+    if (id >= MOD_COLLECT_FLAG(0) && id < MOD_COLLECT_SET && old != (uint32_t)c->x[2])   // a mod row's Collectopedia mark: rare, worth a line
+        rt_log("mods: Collectopedia mark %s/%s = %u (kept in the mod state)", owner, name, (unsigned)(uint32_t)c->x[2]);
     return 1;
+}
+
+// The Collectopedia's flag ids as the game formed them (base + row): a mod row's moves past 0xFFFF, where only the
+// flag hooks above answer. With the mod state off they stay as the game made them, as without this file.
+uint64_t mod_collect_flag(uint64_t id) {
+    uint32_t v = (uint32_t)id;
+    if (v <= MOD_COLLECT_BASE + MOD_COLLECT_GAME_ROWS || v - MOD_COLLECT_BASE > 0xffff || !enabled()) return id;
+    return MOD_COLLECT_FLAG(v - MOD_COLLECT_BASE);
+}
+uint64_t mod_collect_flag_game_only(uint64_t id) {
+    uint64_t v = mod_collect_flag(id);
+    return v == id ? id : MOD_COLLECT_SET;
+}
+uint64_t mod_collect_reward_flag_game_only(uint64_t id) {
+    uint64_t v = mod_collect_reward_flag(id);
+    return v == id ? id : MOD_COLLECT_SET;
+}
+uint64_t mod_collect_reward_flag(uint64_t id) {
+    uint32_t v = (uint32_t)id;
+    if (v <= MOD_COLLECT_REWARD_BASE + MOD_COLLECT_GAME_REWARDS || v - MOD_COLLECT_REWARD_BASE > 0xffff || !enabled())
+        return id;
+    return MOD_COLLECT_REWARD(v - MOD_COLLECT_REWARD_BASE);
+}
+
+static int collect_row_cmp(const void *a, const void *b) {
+    const ModCollectRow *x = a, *y = b;
+    int c = strcmp(x->owner, y->owner);
+    return c ? c : strcmp(x->name, y->name);
+}
+
+int mod_collect_rows(ModCollectRow *out, int cap) {
+    if (!enabled()) return 0;
+    int n = 0, total = 0;
+    plat_mutex_lock(&lock);
+    init_once();
+    for (int i = 0; i < ndecls; i++) {
+        if (decls[i].kind != K_COLLECT) continue;
+        total++;
+        if (!out || n >= cap) continue;
+        ModCollectRow *r = &out[n++];
+        memset(r, 0, sizeof *r);
+        snprintf(r->owner, sizeof r->owner, "%s", decls[i].owner);
+        snprintf(r->name, sizeof r->name, "%s", decls[i].name + strlen("collect/"));
+        r->row = decls[i].id;
+    }
+    if (n) {
+        // the held values, in one pass over the stored values: a row found by (owner, name) in the sorted rows
+        static const char *const prefix[3] = {MOD_COLLECT_HELD, MOD_COLLECT_HELD_B, MOD_COLLECT_HELD_C};
+        qsort(out, (size_t)n, sizeof *out, collect_row_cmp);
+        for (int i = 0; i < nvals; i++) {
+            if (!vals[i].runtime || strncmp(vals[i].name, "held", 4)) continue;
+            for (int k = 0; k < 3; k++) {
+                size_t pl = strlen(prefix[k]);
+                if (strncmp(vals[i].name, prefix[k], pl)) continue;
+                ModCollectRow key;
+                snprintf(key.owner, sizeof key.owner, "%s", vals[i].owner);
+                snprintf(key.name, sizeof key.name, "%s", vals[i].name + pl);
+                ModCollectRow *r = bsearch(&key, out, (size_t)n, sizeof *out, collect_row_cmp);
+                if (r) r->held[k] = vals[i].value;
+                break;
+            }
+        }
+    }
+    plat_mutex_unlock(&lock);
+    return out ? n : total;
 }
 
 void mod_reward_begin(void) { cur_reward = 0; }
@@ -845,6 +1029,7 @@ void mod_state_before_commit(const char *work_root) {
     }
     have_player = 1;
     stamp = t;
+    stamp_world = stamp_world_now();
     held = 1;
     differ_since = 0;
     // The texts under the lock, the files after it. Written plainly (no flush): this is the working copy, which the
@@ -986,38 +1171,48 @@ static int read_state(const char *path, uint32_t g) {
 // A slot the game read: its state file is applied once the game data holds the file's save time (the load has
 // filled it). Reading a slot without loading it (or a file from an older save in that slot) never matches, and the
 // candidate is dropped after LOAD_WAIT_MS.
+static void know_pending(void) {   // the pending slot's file save time, read once per load
+    if (pending_known) return;
+    char path[1300];
+    snprintf(path, sizeof path, "%s/mods/state-%s.json", save_dir, pending);
+    pending_known = 1;
+    pending_want = 0;
+    uint64_t size;
+    char *text = save_dir[0] && plat_file_exists(path) ? checked_text(path, &size, &pending_want) : NULL;
+    if (!text) pending_want = 0;
+    free(text);
+}
+
 static void apply_pending(uint64_t gd) {
     uint32_t now = LD32(gd + GD_SAVE_TIME);
     char path[1300];
     snprintf(path, sizeof path, "%s/mods/state-%s.json", save_dir, pending);
-    if (!pending_known) {   // the file's save time, read once per load
-        pending_known = 1;
-        pending_want = 0;
-        uint64_t size;
-        char *text = save_dir[0] && plat_file_exists(path) ? checked_text(path, &size, &pending_want) : NULL;
-        if (!text) pending_want = 0;
-        free(text);
-    }
+    know_pending();
     if (!pending_want) {   // no usable file: nothing to wait for (a save without one starts empty, below)
         pending[0] = 0;
+        read_outcome = READ_NO_FILE;
         return;
     }
     if (now != pending_want) {
         if (plat_now_ms() >= load_until) pending[0] = 0;
         return;
     }
-    if (held && now == stamp && !(pending_title && romfs_mods_world_loads() != applied_world)) {
+    if (held && now == stamp && !force_apply && !(pending_title && romfs_mods_world_loads() != applied_world)) {
         // The save the game already holds: read in the world (its save screen lists the slots by reading them whole),
         // or read again while the same load is still at the title. The state in memory is the newer; nothing to load.
         pending[0] = 0;
+        read_outcome = READ_HELD;
         return;
     }
     held = 1;
+    read_outcome = READ_APPLIED;
+    force_apply = 0;
     applied_world = romfs_mods_world_loads();
     int ok = read_state(path, load_gen);
     if (!ok) clear_state(load_gen);
     loads++;
     stamp = now;
+    stamp_world = stamp_world_now();
     differ_since = 0;
     int nmod = 0;
     for (int i = 0; i < nvals; i++) nmod += strcmp(vals[i].owner, "_undeclared") != 0;
@@ -1091,6 +1286,7 @@ static void follow_enabled_list(char *list) {
         i--;
     }
     loads++;   // a feature may have come or gone with its values
+    switches++;
     rt_log("mods: the enabled mods changed: %d with a mod.json", nmods);
 }
 
@@ -1104,6 +1300,10 @@ void mod_state_save_read(const char *name) {
     if (!mod_state_slot_file(name) || !enabled()) return;
     plat_mutex_lock(&lock);
     snprintf(pending, sizeof pending, "%s", name);
+    snprintf(last_read, sizeof last_read, "%s", name);
+    read_outcome = READ_WAITING;
+    read_stamp = stamp;
+    force_apply = 0;
     pending_title = romfs_mods_at_title();
     pending_known = 0;
     load_until = plat_now_ms() + LOAD_WAIT_MS;
@@ -1111,6 +1311,48 @@ void mod_state_save_read(const char *name) {
     int log = active();
     plat_mutex_unlock(&lock);
     if (log) rt_log("mods: %s read to its end (its mod state applies when the game holds that save's time)", name);
+}
+
+void mod_state_menu_load(void) {
+    // The world loads again, as after the title: until its files load, a moved save time is not followed, and
+    // simulated online (runtime/sim_online.c, sim_online_poll) leaves its squad, with mod state off too.
+    romfs_mods_load_started();
+    if (!enabled()) return;
+    plat_mutex_lock(&lock);
+    // The save loaded is the slot the Load screen read last (it reads the chosen slot again after listing them all).
+    if (read_outcome == READ_WAITING && pending[0]) {   // (pending is then the slot read last)
+        know_pending();
+        if (!pending_want) pending[0] = 0, read_outcome = READ_NO_FILE;
+    }
+    int had = active(), cleared = 0;
+    if (read_outcome == READ_NO_FILE) {   // a save without a state file: the state starts empty now
+        clear_state(load_gen);
+        loads++;
+        uint64_t gd = LD64(GAMEDATA_PTR);
+        if (gd) stamp = LD32(gd + GD_SAVE_TIME);
+        held = 1;
+        stamp_world = stamp_world_now();
+        differ_since = 0;
+        cleared = had;
+    } else if (read_outcome == READ_APPLIED) {
+        // its state was applied while the Load screen was up: it belongs to the new world
+        stamp_world = stamp_world_now();
+    } else if (read_outcome == READ_HELD) {
+        // the save held, loaded again: its file is applied again, as the game drops what wasn't saved
+        snprintf(pending, sizeof pending, "%s", last_read);
+        pending_known = 0;
+        pending_title = 0;
+        force_apply = 1;
+        load_until = plat_now_ms() + LOAD_WAIT_MS;
+    } else if (stamp != read_stamp) {
+        // still waiting for the save's time: a time followed since the read was the loaded save's, not a fast travel
+        stamp = read_stamp;
+        differ_since = 0;
+    }
+    char slot[MOD_STATE_SLOT_MAX];
+    snprintf(slot, sizeof slot, "%s", last_read);
+    plat_mutex_unlock(&lock);
+    if (cleared) rt_log("mods: %s loaded from the in-game menu without a mod state file: the mod state starts empty", slot);
 }
 
 void mod_state_update(void) {
@@ -1153,7 +1395,8 @@ void mod_state_update(void) {
         // A save time that differs with no save behind it: the game holds a save this state isn't for (one loaded
         // without a mod state file, or a New Game). After NEW_GAME_MS of that, without a save being
         // written, the state starts empty; what the game set since the load began (or since the difference began)
-        // stays. A save the game is writing ends the difference at its Commit.
+        // stays. A save the game is writing ends the difference at its Commit. Another save is only reached through
+        // the title screen: in the world with no title since, the difference is the game's own (a fast travel).
         uint32_t now = LD32(gd + GD_SAVE_TIME);
         // (a load at the title whose file waits for the game data to hold its save time holds this off: a slow load
         // must not clear the state the file then brings)
@@ -1162,6 +1405,14 @@ void mod_state_update(void) {
         } else if (!differ_since) {
             differ_since = now_ms ? now_ms : 1;
             differ_gen = now_ms < load_until ? load_gen : ++gen;
+        } else if (now_ms - differ_since >= NEW_GAME_MS && held && romfs_mods_scene() == stamp_world * 2) {
+            // In the world, with no title screen since the state became this save's: the game moved its own save time
+            // (a fast travel re-stamps it). The same play goes on: the state follows the new time and keeps its values.
+            static int said;
+            if (active() && said++ < 4)
+                rt_log("mods: the save time moved in the world (%u -> %u): the mod state follows", stamp, now);
+            stamp = now;
+            differ_since = 0;
         } else if (now_ms - differ_since >= NEW_GAME_MS) {
             int had = active();
             clear_state(differ_gen);
@@ -1169,6 +1420,7 @@ void mod_state_update(void) {
             if (had) rt_log("mods: the game holds another save (time %u, the state was for %u): the mod state starts empty", now,
                    stamp);
             stamp = now;
+            stamp_world = stamp_world_now();
             held = 1;
             differ_since = 0;
         }
@@ -1329,6 +1581,13 @@ void mod_state_set_value(const char *owner, const char *name, uint32_t v) {
 uint32_t mod_state_loads(void) {
     plat_mutex_lock(&lock);
     uint32_t n = loads;
+    plat_mutex_unlock(&lock);
+    return n;
+}
+
+uint32_t mod_state_switches(void) {
+    plat_mutex_lock(&lock);
+    uint32_t n = switches;
     plat_mutex_unlock(&lock);
     return n;
 }

@@ -1673,6 +1673,34 @@ int plat_fs_list(const char *dir, int (*cb)(const char *name, int kind, uint64_t
     return PLAT_FS_OK;
 }
 
+int plat_fs_list_stat(const char *dir, int (*cb)(const char *name, int kind, uint64_t size, int64_t mtime_ns, void *ctx),
+                      void *ctx) {
+    wchar_t wd[WPATH], pat[WPATH + 4];
+    if (!widen(dir, wd, WPATH)) return PLAT_FS_ERROR;
+    swprintf(pat, WPATH + 4, L"%ls\\*", wd);
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileExW(pat, FindExInfoBasic, &fd, FindExSearchNameMatch, NULL, FIND_FIRST_EX_LARGE_FETCH);
+    if (h == INVALID_HANDLE_VALUE) return fs_err(GetLastError());
+    do {
+        if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
+        char name[1024];
+        if (!WideCharToMultiByte(CP_UTF8, 0, fd.cFileName, -1, name, sizeof name, NULL, NULL)) continue;
+        DWORD a = fd.dwFileAttributes;
+        int kind = a & FILE_ATTRIBUTE_REPARSE_POINT ? PLAT_FS_LINK : a & FILE_ATTRIBUTE_DIRECTORY ? PLAT_FS_DIR
+                                                                                                   : PLAT_FS_FILE;
+        int64_t t = (int64_t)(((uint64_t)fd.ftLastWriteTime.dwHighDateTime << 32) | fd.ftLastWriteTime.dwLowDateTime) * 100;
+        if (!cb(name, kind, kind == PLAT_FS_FILE ? (uint64_t)fd.nFileSizeHigh << 32 | fd.nFileSizeLow : 0, t, ctx)) {
+            FindClose(h);
+            return PLAT_FS_OK;
+        }
+    } while (FindNextFileW(h, &fd));
+    DWORD e = GetLastError();
+    FindClose(h);
+    return e == ERROR_NO_MORE_FILES ? PLAT_FS_OK : fs_err(e);
+}
+
+int64_t plat_open_files_max(void) { return 0; }   // handles: no per-process limit a mod's files come near
+
 static PlatFile *fs_open(const char *path, DWORD access, DWORD share, DWORD how, int *err) {
     wchar_t w[WPATH];
     if (!widen(path, w, WPATH)) {
@@ -1920,6 +1948,7 @@ void *plat_lib_open(const char *name) {
 }
 
 void *plat_lib_sym(void *lib, const char *name) { return lib ? (void *)GetProcAddress((HMODULE)lib, name) : NULL; }
+void plat_lib_close(void *lib) { if (lib) FreeLibrary((HMODULE)lib); }
 
 // ---- machine load: GetSystemTimes for the CPU, PDH (pdh.dll, loaded on first use) for the thermal zones and the GPU
 // engine and adapter memory counters that Task Manager reads.

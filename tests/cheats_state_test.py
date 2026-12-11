@@ -171,6 +171,43 @@ class CheatsState(unittest.TestCase):
         # what a build that missed the line behind the BOM left after the cheat was switched on again in the menu
         self.assertEqual(self.lines(BOM + b'Built-in\tA\nmod\tB\nBuilt-in\tA\n'), ['Built-in|A', 'mod|B'])
 
+    def test_session_mark_is_read(self):
+        # "\tsession" after the name: on until the next start only; the reading keeps it apart from the name
+        self.assertEqual(self.lines(b'Built-in\tA\tsession\nmod\tB\n'), ['Built-in|A|session', 'mod|B'])
+        # two copies of a line, one without the mark: the cheat stays on for good
+        self.assertEqual(self.lines(b'mod\tB\tsession\nmod\tB\n'), ['mod|B'])
+        # a cheat named "session" is a name: the mark needs a name before it
+        self.assertEqual(self.lines(b'mod\tsession\n'), ['mod|session'])
+
+    def test_session_cheats_are_off_at_the_next_start(self):
+        # D is marked, A is on for good: the next start drops D's line, and A's stays
+        out, left = self.clash(b'test\tA\ntest\tD\tsession\n', kinds=('on', 'marked'))
+        self.assertEqual(out, ['on A', 'marked'])
+        self.assertEqual(left, ['test\tA'])
+
+    def test_marking_and_unmarking(self):
+        out, left = self.clash(b'test\tA\n', '+D', '*D', '*mod:Y', kinds=('on', 'marked'))
+        # mod:Y is off, so it takes no mark
+        self.assertEqual(out, ['on A', 'marked', 'on A D', 'marked', 'on A D', 'marked D', 'on A D', 'marked D'])
+        self.assertEqual(left, ['test\tA', 'test\tD\tsession'])
+        # the mark comes off, and switching a marked cheat off and on again leaves it on for good
+        out, left = self.clash(b'test\tA\tsession\ntest\tD\n', '*D', '=D', '*D', '-D', '+D', kinds=('marked',))
+        self.assertEqual(out, ['marked', 'marked D', 'marked', 'marked D', 'marked', 'marked'])
+        self.assertEqual(left, ['test\tD'])
+
+    def test_a_clash_takes_the_mark_with_the_cheat(self):
+        # switching B on switches A off (they clash): A's line goes, mark and all
+        out, left = self.clash(b'test\tA\n', '*A', '+B', kinds=('on', 'marked'))
+        self.assertEqual(out, ['on A', 'marked', 'on A', 'marked A', 'on B', 'marked'])
+        self.assertEqual(left, ['test\tB'])
+
+    def test_turn_all_off(self):
+        out, left = self.clash(b'test\tA\ntest\tD\nmod\tX#2\n', '*D', '#', '!', '#', '!',
+                               kinds=('count', 'off', 'all', 'sets'))
+        self.assertEqual(out, ['all A D mod:X#2', 'sets A D mod:X#2', 'all A D mod:X#2', 'sets A D mod:X#2', 'count 3',
+                               'off 3', 'all', 'sets', 'count 0', 'off 0', 'all', 'sets'])
+        self.assertEqual(left, [])
+
     def test_bom_alone_and_empty(self):
         self.assertEqual(self.lines(BOM), [])
         self.assertEqual(self.lines(b''), [])

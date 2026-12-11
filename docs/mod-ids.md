@@ -38,7 +38,8 @@ ones it was given, wherever its tables hold them; the game only ever sees the gi
   game's region list a mod takes over, [regions.md](regions.md)) is the mod's land as it is: never handed out or moved.
   Ids 80, 90 and 100 are never handed out: the game's zone table (`gimmick/world_info.bin`) keys story versions of its
   zones by them, so a region with one of those ids would load that version's placement files. A region whose own id is
-  one of them moves.
+  one of them moves. `"after"` or `"before"` (optional) places it in the map's lists next to a game region or another
+  region ([regions.md](regions.md), "Placing a region in the lists").
 - **Flags** (0xC000 to 0xFFFE) and **rewards** (0x8000 to 0xFFFF): `id` / `index` is optional. Without one, the name
   is used only through `@flag:` / `@reward:` cells (below). The hand-out gives flags from 0xC000 to 0xFDFF: 0xFE00 to
   0xFEFF are the mod regions' own discovery flags (0xFE00 + the region id, [regions.md](regions.md)).
@@ -74,8 +75,8 @@ new table of the mod ([bdat-merge.md](bdat-merge.md), "New tables"). A name the 
 - A name keeps the number it was given at an earlier start for as long as no other mod holds it, also while its mod
   is off. So the numbers stay the same from one start to the next, a save made with a mod finds its regions where they
   were, and adding a new mod never moves another mod's numbers. One exception: a region's own number (the one its
-  mod's files use) held by a mod that is off goes to the mod that is on, since files other than data tables (the world
-  raster) keep a mod's own region ids; the mod that is off moves when it comes back.
+  mod's files use) held by a mod that is off goes to the mod that is on, since files other than data tables and the world
+  raster (the zone table, placement files) keep a mod's own region ids; the mod that is off moves when it comes back.
 - Then every name whose own number is free keeps it, and the rest get the first free number of their kind. Both go in
   Mod priority order among names new to the records: of two mods that picked the same numbers, the lower one moves. A
   name already recorded keeps its number whatever the priority, so a mod turned on later than another moves even when
@@ -100,7 +101,8 @@ Before anything is compared, in each mod's copy of each data table:
 - the mod's own (local) numbers get the given ones, in the cells known to hold that kind, and only where the mod's
   copy differs from the game's (the game's own values are never touched):
   - regions: columns named `zone` or `ZoneID` in any table, and the region columns of `FLD_WeatherRefer`,
-    `MNU_ZoneNameConvert`, `MNU_MapZoneInfo` and the location menu rows; the region-named new tables
+    `MNU_ZoneNameConvert`, `MNU_MapZoneInfo`, the location menu rows, `ITM_CollectList` and `collepediareward`; the
+    region-named new tables
     (`SEG_TerminalZone<id>`, `MNU_SegMapInfoZone<id>`, `SEG_ProbeListZone<id>`, `FLD_RegionSet<id>`) are renamed with
     the region;
   - flags: every 16- or 32-bit unsigned cell;
@@ -162,10 +164,15 @@ exact, a local number only where the census knows the column.
   has a caveat line.
 - When a moved mod's table can't be served moved (the merge fails), the game reads that mod's own numbers there while
   the mod state uses the numbers given; the log says so.
-- Only data tables are rewritten. Other files that hold these numbers, as a whole copy or a file patch (`.xpatch`,
-  [file-patches.md](file-patches.md)), are used as the mod has them (the world raster `zone/zone0001.atr`, whose cells
-  hold region ids; the zone table `gimmick/world_info.bin`; a zone's placement files; map files, whole or as pieces): a moved region's
-  cells in a mod's own raster keep its old id, and two mods with the same such file still clash by priority.
+- Only data tables and the world raster are rewritten. The raster `zone/zone0001.atr`, whose cells hold region ids, is
+  painted with the numbers given: a mod's paint files and whole copy name its regions by name or by their own numbers
+  ([region-paint.md](region-paint.md)). Other files that hold these numbers, as a whole copy or a file patch (`.xpatch`,
+  [file-patches.md](file-patches.md)), are used as the mod has them (the zone table `gimmick/world_info.bin`; map
+  files, whole or as pieces; a patch of the raster): a moved region keeps its old id there, and two mods with the same
+  such file still clash by priority. A zone's placement files are combined label by label
+  ([placement-files.md](placement-files.md)), the numbers in a whole copy kept as they are (a patch of a placement file
+  that is not combined is used as it is, its numbers too); a spawn group written as JSON names a mod's enemy row as
+  `"@row:<name>"`.
 - One `mod.json` declares at most 4096 names, and the enabled mods' rows at most 252 tables; past either, the
   rest get no number, with a line. A row name is one name across tables (`@row:` names no table).
 - The records file is per profile (per game folder). A save copied to another computer with another records file may

@@ -28,7 +28,7 @@
 #include "nvn_api.h"
 #include "vk.h"
 #include "vk_exec.h"
-#include "vk_dlss.h"
+#include "vk_upscale.h"
 #include "platform/platform.h"
 #include "test_hooks.h"
 
@@ -114,7 +114,7 @@ static void present_image(const tex_t *t, const int crop[4], uint64_t at_ns, uin
                           uint64_t value) {
     static volatile int32_t n_skipped;
     vk_exec_frame_log(t, frame);
-    vk_dlss_frame();
+    vk_upscale_frame();
     vk_exec_hide_ui_frame();
     vk_ao_frame();
     vk_bokeh_frame();

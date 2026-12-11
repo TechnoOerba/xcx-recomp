@@ -24,6 +24,8 @@
 //   fix <file> <at> <u16|u32> <table> <entry> <recorded>   inside <file> (its unpacked bytes for an xbc1 zlib chunk),
 //                                                          at byte <at>, the index of an entry; recorded: the number
 //                                                          the file holds now
+//   grow winvhe grid 0 <cols> <rows>                       navmesh grid 0 as big as this (see "Growing the navmesh
+//                                                          grid"); the mod's cells0 entries are numbered in it
 // <hd> is wismhd or winvhe; <entry> is a number (the game's entries) or +<name> (the mod's added ones). Numbers are
 // decimal; files are plain paths inside the pieces folder, found case-insensitively like every mod file.
 //
@@ -47,7 +49,21 @@
 //
 // Adding: a table that grows is copied whole to the end of the header with its new entries and its count and offset
 // words repointed (the game's copy stays in place, unused). The three texture tables grow together: an add to
-// "texture" adds the same entry to texture2 and texture3. The navmesh grids and their cell tables don't grow.
+// "texture" adds the same entry to texture2 and texture3.
+//
+// Growing the navmesh grid: enemies path, and a map jump finishes loading, only where a cell of a navmesh grid names a
+// tile. Grid 0 covers 81 x 81 cells of 300 m from (-12 km, -12 km); a mod with land past it grows the grid east and
+// south with a grow line. The built grid has the most columns and the most rows any used mod asks for (none fewer than
+// the game's, at most 255 x 255, our own cap that keeps a cell's number under 0xffff):
+// its cell table goes to the header's end, each of the game's cells at its own column and row and the new ones 0 (no
+// navmesh), and the grid entry's size and far corner follow. Grid 0's two long-range tables (header words 6/7 list them
+// per grid) hold a u16 per cell too: each is copied whole to the end with that array rebuilt the same way (new cells 0,
+// no long-range entry) and its other arrays as they are. A mod's cells0 entry N is (N % cols, N / cols) of the grid
+// its grow line names, or of the game's grid without one, so mods that ask for different sizes still name the same
+// cells. Grids 1 and 2 (small ones of their own) don't grow. In the game's grid a cell has a long-range entry exactly
+// when it has a tile; a mod's tile in a new cell has none, a pairing the game's own data never has (what the long-range
+// entries are for is not traced). Grid 0's size, tile, corners and cell table belong to one mod, as an entry does: the
+// lower mod's grow line (with its cells0 lines) or its lines setting them are left out (nav_owner).
 //
 // Collision: a region's collision is map/mapcoli/<name>.wihkar, a '1RAS' archive whose first entry is a Havok
 // tagfile (sections SDKV, DATA, TYPE, INDX: the data as a memory image, its items (type, offset, count) and patch
@@ -55,9 +71,12 @@
 // one that reshapes land changes the game's; its pieces name them with
 //   made-from mapcoli/<name> <size> <xxh64>                the game's collision file they were made against
 //   bodies mapcoli/<name> <file> <size>                    the bodies the mod adds to it or changes in it
-// <file> (written by tools/map_pieces.py from the mod's whole collision file): 'XCXB', 2, then u32s: the body array's
-// item, its element size, the added bodies' count, the new items' count, the pointer fields' count, the tail's size,
-// the changed game bodies' count; then the added body records, the changed game bodies' numbers and their records,
+// <file> (written by tools/map_pieces.py from the mod's whole collision file): 'XCXB', 2 or 3, then u32s: the body
+// array's item, its element size, the added bodies' count, the new items' count, the pointer fields' count, the tail's
+// size, the changed game bodies' count (version 3: and the size of their runs); then the added body records, the
+// changed game bodies' numbers and their records (version 3: per changed body the runs of bytes it changes, u32 count,
+// then u16 offset, u16 length and the bytes padded to 4, written over the player's own record at load, so no game
+// record is shipped),
 // the new items (type | flags << 24, region 0 or 1, offset, count), the pointer fields (patch type, region, offset,
 // item: bit 31 set for one of the file's new items), and the tail (the bodies' shapes, whose pointer fields name game
 // items or the file's new items). Region 0 is the added records, 1 the tail, 2 the changed game bodies' records (a
@@ -103,6 +122,8 @@
 #define MAX_COLI_FILE (256u << 20)  // a collision file, the game's or built
 #define COLI_NAME 33                // a collision file's name: 1 to 32 of [a-z0-9_]
 #define COLI_HEAD 36                // a bodies file's header
+#define NAV_GROW_MAX 255            // a grown navmesh grid's columns or rows (255 x 300 m = 76.5 km): our own cap,
+                                    // well past what a region needs, that keeps every cell's number under 0xffff
 
 enum { F_MAP, F_NAV, NFILE };
 static const char *const hd_name[NFILE] = {"wismhd", "winvhe"};
@@ -141,6 +162,7 @@ static const Table tables[] = {
 };
 #define NTABLE ((int)(sizeof tables / sizeof tables[0]))
 #define GRID_TABLE 18
+#define CELLS0_TABLE 19
 
 static uint32_t rd32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
 static uint64_t rd64(const uint8_t *p) { uint64_t v; memcpy(&v, p, 8); return v; }
@@ -302,6 +324,7 @@ static uint8_t *archive_file(const uint8_t *arh, uint64_t an, const char *key, u
 
 // ---- pieces
 enum { OP_SET, OP_CHUNK, OP_FIX };
+enum { PIECE_SHUT, PIECE_OPENING, PIECE_OPEN, PIECE_GONE };   // Piece.state
 typedef struct {
     uint8_t op, file, width, ref;     // ref: the value is the index of an entry (vtable, ventry) plus bias
     int16_t table, vtable;
@@ -316,7 +339,14 @@ typedef struct { int16_t table; char name[48]; uint32_t index; } Added;
 typedef struct {
     char name[200];                   // as pieces.txt names it
     char host[1400];                  // found (case-insensitively, as romfs_mods.c finds mod files)
-    PlatFile *f;                      // kept open (plat_file_open_shared) while the mod's pieces are used
+    PlatFile *f;                      // open (plat_file_open_shared) while the mod's pieces are used: at start when
+                                      // its bytes are looked at then (eager), else after the build (piece_file)
+    int state;                        // PIECE_*: f's state, for the loader threads' first reads (piece_file)
+    uint8_t eager;                    // a map chunk, a fix target or a bodies file: opened and checked at start
+    uint8_t tries;                    // opens that failed (piece_file gives up after PIECE_TRIES)
+    uint64_t retry_ns;                // after a failed open: no new try before this time (plat_now_ns)
+    uint64_t listed_size;             // its size and date in the folder's listing, for map_overlay_changed
+    int64_t listed_time;
     uint64_t len, un;                 // its length; an xbc1 chunk's unpacked size (0: not an xbc1 chunk)
     int64_t time;                     // its last write, for map_overlay_changed
     uint8_t xbc1, zlib, need_fix;     // an xbc1 chunk; of type 1 (zlib); its fix lines change it
@@ -337,6 +367,8 @@ typedef struct {
     uint32_t array, esize, count, nitems, nptrs, tail, nover;
     int over_kept;                    // changed game bodies it keeps (coli_build)
     const uint8_t *recs, *over_idx, *over_recs, *items, *ptrs, *tailp;
+    const uint8_t *runs;              // version 3: the changed bodies' runs (over_recs is built from them: over_buf)
+    uint8_t *over_buf;
 } ColiUse;
 typedef struct {
     char id[65];
@@ -355,10 +387,12 @@ typedef struct {
     int kept, lost;                   // entries
     int used;                         // its pieces are in the overlay
     char why[240];                    // left out: why
+    uint32_t grow_cols, grow_rows;    // its grow line: navmesh grid 0's size its cells0 entries are numbered in
+    uint8_t nav_lost;                 // nav_owner: lines of this mod left out over grid 0's built fields
 } Mod;
 
 // A segment of a served data file after the game's bytes.
-typedef struct { uint64_t off, len; PlatFile *f; const uint8_t *mem; } Seg;
+typedef struct { uint64_t off, len; Piece *x; const uint8_t *mem; } Seg;   // x: read through piece_file
 typedef struct {
     uint8_t *hd;
     uint64_t hd_n, game_n, game_at;   // game data size and its place in sts.ard
@@ -677,6 +711,19 @@ static int parse(Mod *m, char *text, const uint64_t *gn, const uint64_t *gh_hash
             made[f] = 1;
             continue;
         }
+        if (!strcmp(tok[0], "grow")) {
+            uint64_t c, r;
+            if (nt != 6 || strcmp(tok[1], "winvhe") || strcmp(tok[2], "grid") || !number(tok[4], &c) ||
+                !number(tok[5], &r))
+                BAD("grow winvhe grid 0 <cols> <rows>");
+            if (strcmp(tok[3], "0")) BAD("only navmesh grid 0 grows");
+            if (!c || !r || c > NAV_GROW_MAX || r > NAV_GROW_MAX) BAD("grid size: 1 to %d columns and rows", NAV_GROW_MAX);
+            if (m->grow_cols) BAD("a second grow line");
+            m->grow_cols = (uint32_t)c;
+            m->grow_rows = (uint32_t)r;
+            uses[F_NAV] = 1;
+            continue;
+        }
         if (!strcmp(tok[0], "add")) {
             int f = nt == 4 ? file_of(tok[1]) : -1, t = f >= 0 ? table_named(tok[2], f) : -1;
             if (t < 0 || !tables[t].grows) BAD("add <hd> <table> <name>: no such table, or one that can't grow");
@@ -719,6 +766,7 @@ static int parse(Mod *m, char *text, const uint64_t *gn, const uint64_t *gh_hash
                     *colon = 0;
                     int vt = table_named(tok[6] + 1, f);
                     if (vt < 0 || !entry_ref(m, vt, colon + 1, &o.ventry)) BAD("value: no entry %.48s", colon + 1);
+                    if (tables[vt].kind == K_CELLS) BAD("value: a navmesh cell's number is not a value a field holds");
                     o.vtable = (int16_t)vt;
                     o.ref = 1;
                     if (nt == 8 && (!number(tok[7], &o.value) || o.value > 0xffff)) BAD("bias %.20s (0 to 65535)", tok[7]);
@@ -732,6 +780,7 @@ static int parse(Mod *m, char *text, const uint64_t *gn, const uint64_t *gh_hash
             if (nt == 7)
                 for (int f = 0; f < NFILE && t < 0; f++) t = table_named(tok[4], f);
             if (t < 0) BAD("fix <file> <at> <u16|u32> <table> <entry> <recorded>");
+            if (tables[t].kind == K_CELLS) BAD("fix: a navmesh cell's number is not a value a file holds");
             o.op = OP_FIX;
             o.file = tables[t].file;
             o.vtable = (int16_t)t;
@@ -773,6 +822,49 @@ static uint64_t align_up(uint64_t v, uint64_t a) { return (v + a - 1) & ~(a - 1)
 // The index entry e of mod m names in table t.
 static uint32_t index_of(const Mod *m, int64_t e) { return e >= 0 ? (uint32_t)e : m->adds[-1 - e].index; }
 
+// A version 3 bodies file's changed-body runs (per changed body: u32 count, then per run u16 offset, u16 length, the
+// bytes, padded to 4): each run inside its record, in order, and the runs filling exactly their size.
+static int runs_ok(const uint8_t *p, uint64_t size, uint32_t nover, uint32_t esize) {
+    uint64_t at = 0;
+    for (uint32_t j = 0; j < nover; j++) {
+        if (at + 4 > size) return 0;
+        uint32_t n = rd32(p + at), last = 0;
+        at += 4;
+        for (uint32_t k = 0; k < n; k++) {
+            if (at + 4 > size) return 0;
+            uint32_t o = p[at] | p[at + 1] << 8, len = p[at + 2] | p[at + 3] << 8;
+            at += 4;
+            if (!len || o < last || o + len > esize || at + ((len + 3) & ~3u) > size) return 0;
+            at += (len + 3) & ~3u;
+            last = o + len;
+        }
+    }
+    return at == size;
+}
+
+// The changed records of a version 3 bodies file: the player's own record of each changed game body (from the game's
+// body array at boff) with the mod's runs written over it. 0 when out of memory.
+static int runs_apply(ColiUse *u, const uint8_t *game_data, uint64_t boff) {
+    if (!u->runs || u->over_buf) return 1;
+    uint8_t *buf = malloc((size_t)u->esize * u->nover + 1);   // + 1: never a 0-byte malloc
+    if (!buf) return 0;
+    const uint8_t *p = u->runs;
+    for (uint32_t j = 0; j < u->nover; j++) {
+        uint8_t *rec = buf + (uint64_t)u->esize * j;
+        memcpy(rec, game_data + boff + (uint64_t)u->esize * rd32(u->over_idx + 4ull * j), u->esize);
+        uint32_t n = rd32(p);
+        p += 4;
+        for (uint32_t k = 0; k < n; k++) {
+            uint32_t o = p[0] | p[1] << 8, len = p[2] | p[3] << 8;
+            memcpy(rec + o, p + 4, len);
+            p += 4 + ((len + 3) & ~3u);
+        }
+    }
+    u->over_buf = buf;
+    u->over_recs = buf;
+    return 1;
+}
+
 // Reads bodies file x of use u whole and checks that its parts are where its header says (see "Collision"); 0 with
 // m->why set.
 static int coli_bodies(Mod *m, ColiUse *u, const Piece *x) {
@@ -792,13 +884,14 @@ static int coli_bodies(Mod *m, ColiUse *u, const Piece *x) {
         snprintf(m->why, sizeof m->why, "%s: not a collision bodies file", x->name);
         return 0;
     }
-    if (rd32(r + 4) != 2) {
-        if (rd32(r + 4) < 2)
+    uint32_t ver = rd32(r + 4);
+    if (ver != 2 && ver != 3) {
+        if (ver < 2)
             snprintf(m->why, sizeof m->why,
                      "%s: made by an older tools/map_pieces.py (bodies version %u); make it again", x->name,
                      rd32(r + 4));
         else
-            snprintf(m->why, sizeof m->why, "%s: a newer bodies format (version %u); this build reads version 2",
+            snprintf(m->why, sizeof m->why, "%s: a newer bodies format (version %u); this build reads versions 2 and 3",
                      x->name, rd32(r + 4));
         return 0;
     }
@@ -809,8 +902,15 @@ static int coli_bodies(Mod *m, ColiUse *u, const Piece *x) {
     u->nptrs = rd32(r + 24);
     u->tail = rd32(r + 28);
     u->nover = rd32(r + 32);
+    uint64_t head = COLI_HEAD + 4ull * (ver == 3);
+    if (x->len < head) {
+        snprintf(m->why, sizeof m->why, "%s: not a collision bodies file", x->name);
+        return 0;
+    }
+    // version 2: each changed game body's whole record; 3: the runs of bytes it changes (their size in the header)
     uint64_t recs = (uint64_t)u->esize * u->count, orecs = (uint64_t)u->esize * u->nover;
-    if (COLI_HEAD + recs + 4ull * u->nover + orecs + 16ull * u->nitems + 16ull * u->nptrs + u->tail != x->len) {
+    uint64_t csize = ver == 3 ? rd32(r + 36) : orecs;
+    if (head + recs + 4ull * u->nover + csize + 16ull * u->nitems + 16ull * u->nptrs + u->tail != x->len) {
         snprintf(m->why, sizeof m->why, "%s: its counts don't add up to its length", x->name);
         return 0;
     }
@@ -819,10 +919,15 @@ static int coli_bodies(Mod *m, ColiUse *u, const Piece *x) {
         snprintf(m->why, sizeof m->why, "%s: its element size or count is out of range", x->name);
         return 0;
     }
-    u->recs = r + COLI_HEAD;
+    u->recs = r + head;
     u->over_idx = u->recs + recs;
-    u->over_recs = u->over_idx + 4ull * u->nover;
-    u->items = u->over_recs + orecs;
+    u->over_recs = ver == 3 ? NULL : u->over_idx + 4ull * u->nover;
+    u->runs = ver == 3 ? u->over_idx + 4ull * u->nover : NULL;
+    u->items = u->over_idx + 4ull * u->nover + csize;
+    if (u->runs && !runs_ok(u->runs, csize, u->nover, u->esize)) {
+        snprintf(m->why, sizeof m->why, "%s: a changed body run outside its record", x->name);
+        return 0;
+    }
     u->ptrs = u->items + 16ull * u->nitems;
     u->tailp = u->ptrs + 16ull * u->nptrs;
     int bad = 0;   // (each game body changed once: coli_check, against the game's body count)
@@ -845,43 +950,134 @@ static int coli_bodies(Mod *m, ColiUse *u, const Piece *x) {
     return 1;
 }
 
-// Finds, opens and checks every file the mod's lines name, before anything of the mod is used; 0 with m->why set.
+// A pieces folder listed once (plat_fs_list_stat), so a mod's pieces are found without a lookup per name and without
+// opening them. Sorted by name in any case; a name is found as find_ci finds it, its own case first.
+typedef struct { char name[260]; uint64_t size; int64_t time; int kind; } Listed;
+typedef struct { Listed *e; int n, cap, bad; } Listing;
+static int ci_cmp(const char *a, const char *b) {
+    for (;; a++, b++) {
+        int x = tolower((unsigned char)*a), y = tolower((unsigned char)*b);
+        if (x != y || !x) return x - y;
+    }
+}
+static int listed_order(const void *a, const void *b) { return ci_cmp(((const Listed *)a)->name, ((const Listed *)b)->name); }
+static int listed_one(const char *name, int kind, uint64_t size, int64_t time, void *ctx) {
+    Listing *l = ctx;
+    if (strlen(name) >= sizeof l->e[0].name) return 1;   // longer than a piece's name can be (safe_path)
+    Listed *q = grow(l->e, &l->cap, l->n, sizeof *q);
+    if (!q) {
+        l->bad = 1;
+        return 0;
+    }
+    l->e = q;
+    snprintf(q[l->n].name, sizeof q[l->n].name, "%s", name);
+    q[l->n].size = size;
+    q[l->n].time = time;
+    q[l->n].kind = kind;
+    l->n++;
+    return 1;
+}
+static int list_dir(const char *dir, Listing *l) {   // 0 when the folder can't be listed (l is then empty, bad set
+                                                     // when memory ran out)
+    memset(l, 0, sizeof *l);
+    if (plat_fs_list_stat(dir, listed_one, l) != PLAT_FS_OK || l->bad) {
+        int bad = l->bad;
+        free(l->e);
+        memset(l, 0, sizeof *l);
+        l->bad = bad;
+        return 0;
+    }
+    if (l->n) qsort(l->e, (size_t)l->n, sizeof *l->e, listed_order);
+    return 1;
+}
+static const Listed *listed(const Listing *l, const char *name) {
+    int lo = 0, hi = l->n;
+    while (lo < hi) {
+        int mid = (lo + hi) / 2;
+        if (ci_cmp(l->e[mid].name, name) < 0) lo = mid + 1;
+        else hi = mid;
+    }
+    const Listed *any = NULL;
+    for (int i = lo; i < l->n && !ci_cmp(l->e[i].name, name); i++) {
+        if (!strcmp(l->e[i].name, name)) return &l->e[i];
+        if (!any) any = &l->e[i];
+    }
+    return any;
+}
+
+// Finds every file the mod's lines name, before anything of the mod is used; 0 with m->why set. Each is found in the
+// folder's listing, and its size and last write come from plat_file_stat (the file's own record: a listing's entry can
+// lag on Windows). A file whose bytes are looked at now (a map chunk's xbc1 header, a fix target, a bodies file) is
+// opened and checked here; a navmesh tile is not opened here but after the build, in the background (piece_file): an
+// open can take ~100 ms on a PC whose file filter has gone cold, and a mod can have well over a thousand tiles. Every
+// piece of a used mod may be held open for the run, so the mods' pieces together stay within the process's open-file
+// limit, with OPEN_FILES_SPARE left for the rest of the game; a mod whose pieces would pass it is left out.
 // A chunk line of the map header names an xbc1 chunk whose unpacked size is the line's size; a navmesh tile file is
 // at least the line's size long; a fix line names a file a chunk line names, at a place inside its (unpacked) bytes;
 // a chunk that gets fixed is a zlib xbc1 chunk (the only kind this file unpacks) or a plain file.
+#define OPEN_FILES_SPARE 256
 static int check_files(Mod *m) {
-    for (int p = 0; p < m->npaths; p++) {
+    Listing l;
+    if (!list_dir(m->dir, &l)) {
+        snprintf(m->why, sizeof m->why, l.bad ? "out of memory listing its pieces folder"
+                                              : "its pieces folder can't be listed");
+        return 0;
+    }
+    for (int k = 0; k < m->nops; k++)
+        if (m->ops[k].op == OP_FIX || (m->ops[k].op == OP_CHUNK && m->ops[k].file == F_MAP))
+            m->paths[m->ops[k].path].eager = 1;
+    for (int c = 0; c < m->ncoli; c++)
+        if (m->coli[c].has) m->paths[m->coli[c].path].eager = 1;
+    int ok = 1;
+    for (int p = 0; p < m->npaths && ok; p++) {
         Piece *x = &m->paths[p];
-        int kind;
-        if (!find_ci(m->dir, x->name, x->host, sizeof x->host, &kind) || kind != PLAT_FS_FILE) {
+        const Listed *e = listed(&l, x->name);
+        ok = 0;
+        if (!e || e->kind != PLAT_FS_FILE) {
             snprintf(x->host, sizeof x->host, "%s/%s", m->dir, x->name);   // map_overlay_changed looks for it
             x->missing = 1;
             snprintf(m->why, sizeof m->why, "%s is missing or not a file", x->name);
-            return 0;
+            break;
         }
+        snprintf(x->host, sizeof x->host, "%s/%s", m->dir, e->name);
+        x->listed_size = e->size;
+        x->listed_time = e->time;
+        int64_t size = 0, time = 0;
+        if (!plat_file_stat(x->host, &size, &time) || size <= 0) {
+            snprintf(m->why, sizeof m->why, "%s is empty or can't be read", x->name);
+            break;
+        }
+        x->len = (uint64_t)size;
+        x->time = time;
+        ok = 1;
+        if (!x->eager) continue;
         if (!(x->f = plat_file_open_shared(x->host))) {
             snprintf(m->why, sizeof m->why, "%s can't be opened (too many open files?)", x->name);
-            return 0;
+            ok = 0;
+            break;
         }
+        x->state = PIECE_OPEN;
         PlatFileId id;
         uint8_t head[48];
-        int64_t size, time;
-        if (!plat_file_id(x->f, &id) || !id.size || !plat_file_stat(x->host, &size, &time)) {
+        if (!plat_file_id(x->f, &id) || !id.size) {
             snprintf(m->why, sizeof m->why, "%s is empty or can't be read", x->name);
-            return 0;
+            ok = 0;
+            break;
         }
         x->len = id.size;
-        x->time = time;
         if (x->len >= 48 && plat_file_pread(x->f, head, 48, 0) == 48 && !memcmp(head, "xbc1", 4)) {
             if (48ull + rd32(head + 12) > x->len) {
                 snprintf(m->why, sizeof m->why, "%s: its xbc1 header says more data than the file has", x->name);
-                return 0;
+                ok = 0;
+                break;
             }
             x->xbc1 = 1;
             x->zlib = rd32(head + 4) == 1;
             x->un = rd32(head + 8);
         }
     }
+    free(l.e);
+    if (!ok) return 0;
     for (int k = 0; k < m->nops; k++) {
         const Op *o = &m->ops[k];
         Piece *x = o->op == OP_SET ? NULL : &m->paths[o->path];
@@ -915,16 +1111,38 @@ static int check_files(Mod *m) {
     return 1;
 }
 
+// The first used mod (top first) whose pieces, with those of the used mods above it, don't fit the process's open-file
+// limit less OPEN_FILES_SPARE (each piece may stay open for the run), with its reason; -1 when they all fit. Every
+// piece counts, also those the build closes again (bodies files, patched chunks, pieces lost to a higher mod).
+static int open_files_check(void) {
+    int64_t cap = plat_open_files_max(), held = 0;
+    for (int i = 0; cap > 0 && i < nmods; i++) {
+        Mod *m = &mods[i];
+        if (!m->used) continue;
+        if (m->npaths && held + m->npaths > cap - OPEN_FILES_SPARE) {
+            int64_t at = cap - OPEN_FILES_SPARE - held;
+            const Piece *x = &m->paths[at < 0 ? 0 : at >= m->npaths ? m->npaths - 1 : at];
+            snprintf(m->why, sizeof m->why, "%s can't be opened (too many open files?)", x->name);
+            return i;
+        }
+        held += m->npaths;
+    }
+    return -1;
+}
+
 static void mod_release(Mod *m) {   // closes the mod's files and drops its patched copies and bodies
     for (int p = 0; p < m->npaths; p++) {
         if (m->paths[p].f) plat_file_close(m->paths[p].f);
         free(m->paths[p].mem);
         m->paths[p].f = NULL;
+        m->paths[p].state = PIECE_SHUT;
         m->paths[p].mem = NULL;
     }
     for (int c = 0; c < m->ncoli; c++) {
         free(m->coli[c].raw);
+        free(m->coli[c].over_buf);
         m->coli[c].raw = NULL;
+        m->coli[c].over_buf = NULL;
     }
 }
 
@@ -1039,10 +1257,213 @@ static int key_order(const void *pa, const void *pb) {
     return a->op - b->op;
 }
 
+// Navmesh grid 0 grown (see "Growing the navmesh grid"): the game's size (gc, gr) and the built one (c, r), its grid
+// entry, and its two long-range tables (where the game's are, and their sizes).
+typedef struct {
+    int read, on;                     // the game's header was read for it; some used mod grows the grid
+    uint32_t gc, gr, c, r;
+    uint64_t grid, list, src[2], size[2];
+    float tile;
+} NavGrow;
+
 // Tables as the game's headers have them, and with the used mods' added entries.
-typedef struct { uint32_t count[NTABLE], off[NTABLE], extra[NTABLE]; uint64_t hd_n[NFILE], da_n[NFILE]; } Plan;
+typedef struct {
+    uint32_t count[NTABLE], off[NTABLE], extra[NTABLE];
+    uint64_t hd_n[NFILE], da_n[NFILE];
+    NavGrow nav;
+} Plan;
+
+// ---- growing the navmesh grid
+// The game's grid 0 (81 x 81 cells of 300 m from -12 km) and the two long-range tables of it that header words 6/7
+// list (24 bytes per grid: the two tables' offsets, then zeros). A long-range table starts with the grid's columns,
+// rows, and the offset (from the table's start) and count of a u16 per cell; its other arrays are kept as they are
+// (their offsets are from the table's start). Where a table ends is the next place the header names after it.
+// 0 with why when the game's header isn't laid out this way.
+static int nav_read(const uint8_t *h, uint64_t n, NavGrow *nv, char *why, size_t cap) {
+    uint32_t gcount, goff, lcount, loff;
+    if (!table_at(h, n, GRID_TABLE, &gcount, &goff) || !gcount || n < 32) {
+        snprintf(why, cap, "grows navmesh grid 0, but this game's navmesh header has no grid 0");
+        return 0;
+    }
+    nv->grid = goff;
+    nv->gc = rd32(h + goff);
+    nv->gr = rd32(h + goff + 4);
+    memcpy(&nv->tile, h + goff + 8, 4);
+    uint64_t cells = rd32(h + goff + 36), ncells = rd32(h + goff + 40);
+    lcount = rd32(h + 28);
+    loff = rd32(h + 24);
+    nv->list = loff;
+    int ok = nv->gc && nv->gr && ncells == (uint64_t)nv->gc * nv->gr && cells + 2 * ncells <= n && lcount &&
+             (uint64_t)loff + 24ull * lcount <= n && nv->tile > 0 && nv->tile < 1e6f;
+    for (int k = 0; ok && k < 2; k++) {
+        uint64_t src = rd32(h + loff + 4 * k), end = n;
+        // the next place the header names: tables of the long-range list, each grid's cell table and word 12 table,
+        // the tile entries, the grid table and the list itself
+        for (uint32_t w = 0; w < 6 * lcount; w++) {
+            uint64_t v = rd32(h + loff + 4ull * w);
+            if (v > src && v < end) end = v;
+        }
+        for (uint32_t g = 0; g < gcount; g++)
+            for (int w = 36; w <= 48; w += 12) {
+                uint64_t v = rd32(h + goff + 64ull * g + w);
+                if (v > src && v < end) end = v;
+            }
+        for (int w = 2; w <= 6; w += 2) {
+            uint64_t v = rd32(h + 4 * w);
+            if (v > src && v < end) end = v;
+        }
+        ok = src >= 32 && src + 16 <= end && rd32(h + src) == nv->gc && rd32(h + src + 4) == nv->gr &&
+             rd32(h + src + 12) == ncells && rd32(h + src + 8) >= 16 && src + rd32(h + src + 8) + 2 * ncells <= end;
+        nv->src[k] = src;
+        nv->size[k] = end - src;
+    }
+    if (!ok) snprintf(why, cap, "grows navmesh grid 0, but this game's navmesh header isn't laid out as the grow expects");
+    return ok;
+}
+
+// Mod m's grow line taken into the plan: the built grid is as big as the biggest any used mod asks for. 0 with m->why.
+static int nav_plan(const uint8_t *h, uint64_t n, Plan *pl, Mod *m) {
+    NavGrow *nv = &pl->nav;
+    if (!nv->read) {
+        if (!nav_read(h, n, nv, m->why, sizeof m->why)) return 0;
+        nv->read = 1;
+        nv->c = nv->gc;
+        nv->r = nv->gr;
+    }
+    if (m->grow_cols < nv->gc || m->grow_rows < nv->gr) {
+        snprintf(m->why, sizeof m->why, "its grow line makes navmesh grid 0 smaller than this game's (%u x %u)", nv->gc,
+                 nv->gr);
+        return 0;
+    }
+    if (m->grow_cols > nv->c) nv->c = m->grow_cols;
+    if (m->grow_rows > nv->r) nv->r = m->grow_rows;
+    nv->on = nv->c != nv->gc || nv->r != nv->gr;
+    return 1;
+}
+
+// The header's end after the grown grid's tables are put after end (as nav_build puts them).
+static uint64_t nav_end(const NavGrow *nv, uint64_t end) {
+    if (!nv->on) return end;
+    uint64_t cells = 2ull * nv->c * nv->r;
+    end = align_up(end, 16) + cells;
+    for (int k = 0; k < 2; k++) end = align_up(align_up(end, 16) + nv->size[k], 16) + cells;
+    return end;
+}
+
+// A cells0 entry of mod m, numbered in the grid its grow line names (the game's without one), as the built grid's
+// entry; UINT32_MAX for a cell outside the mod's grid.
+static uint64_t nav_cell(const Plan *pl, const Mod *m, uint64_t e) {
+    const NavGrow *nv = &pl->nav;
+    if (!nv->on) return e;
+    uint64_t w = m->grow_cols ? m->grow_cols : nv->gc, hgt = m->grow_cols ? m->grow_rows : nv->gr;
+    if (e >= w * hgt) return UINT32_MAX;
+    return e / w * nv->c + e % w;
+}
+
+// Grid 0 grown in header h (built up to end): its cell table and its two long-range tables copied after end, each
+// cell (col, row) of the game's kept at the same col, row, the new cells 0 (no navmesh, no long-range entry); the grid
+// entry's size, far corner and cell table, and the long-range list, pointed at them. The new end (nav_end's).
+static uint64_t nav_build(uint8_t *h, const uint8_t *game, uint64_t end, Plan *pl) {
+    const NavGrow *nv = &pl->nav;
+    if (!nv->on) return end;
+    uint32_t c = nv->c, r = nv->r, cells = c * r;
+    uint64_t at = align_up(end, 16);
+    const uint8_t *old = game + rd32(game + nv->grid + 36);
+    for (uint32_t y = 0; y < nv->gr; y++) memcpy(h + at + 2ull * y * c, old + 2ull * y * nv->gc, 2ull * nv->gc);
+    pl->off[CELLS0_TABLE] = (uint32_t)at;   // (its count is c * r since plan)
+    end = at + 2ull * cells;
+    uint8_t *g = h + nv->grid;
+    float mx, mz;
+    memcpy(&mx, g + 12, 4);
+    memcpy(&mz, g + 20, 4);
+    mx = (float)((double)mx + (double)(c - nv->gc) * nv->tile);
+    mz = (float)((double)mz + (double)(r - nv->gr) * nv->tile);
+    wr32(g, c);
+    wr32(g + 4, r);
+    memcpy(g + 12, &mx, 4);
+    memcpy(g + 20, &mz, 4);
+    wr32(g + 36, (uint32_t)at);
+    wr32(g + 40, cells);
+    for (int k = 0; k < 2; k++) {
+        uint64_t dst = align_up(end, 16), arr = align_up(dst + nv->size[k], 16);
+        memcpy(h + dst, game + nv->src[k], nv->size[k]);
+        const uint8_t *oc = game + nv->src[k] + rd32(game + nv->src[k] + 8);
+        for (uint32_t y = 0; y < nv->gr; y++) memcpy(h + arr + 2ull * y * c, oc + 2ull * y * nv->gc, 2ull * nv->gc);
+        wr32(h + dst, c);
+        wr32(h + dst + 4, r);
+        wr32(h + dst + 8, (uint32_t)(arr - dst));
+        wr32(h + dst + 12, cells);
+        wr32(h + nv->list + 4 * k, (uint32_t)dst);
+        end = arr + 2ull * cells;
+    }
+    return end;
+}
+
+// The entry op o of mod m changes, as numbered in the built header (a cells0 entry in the grown grid); < 0 for an
+// added entry (index_of gives its number).
+static int64_t entry_of(const Plan *pl, const Mod *m, const Op *o) {
+    if (o->entry >= 0 && o->table == CELLS0_TABLE) return (int64_t)nav_cell(pl, m, (uint64_t)o->entry);
+    return o->entry;
+}
+
+// Op o writes a field of grid 0 the grow builds: its size and tile (+0, +4, +8), far corner x and z (+12, +20), near
+// corner x and z (+24, +32) or cell table (+36, +40).
+static int nav_field(const Op *o) {
+    static const uint8_t lo[] = {0, 20, 32}, hi[] = {16, 28, 44};
+    if (o->op == OP_FIX || o->table != GRID_TABLE || o->entry != 0) return 0;
+    uint32_t end = o->at + (o->op == OP_CHUNK ? 8 : o->width);
+    for (int k = 0; k < 3; k++)
+        if (o->at < hi[k] && end > lo[k]) return 1;
+    return 0;
+}
 
 enum { PLAN_OK = -1, PLAN_NOMEM = -2 };
+
+// Grid 0's size, tile, corners and cell table are one thing, had by one mod as an entry is: the top used mod that
+// grows the grid or sets them. Under a grower, the other mods' lines setting them are left out; under a setter, the
+// other mods' grow lines are, with their cells0 lines (numbered for a grid that isn't built). Line by line, with a line
+// saying so: the rest of each mod stays. Sets each mod's nav_lost (1: its lines setting them, 2: its grow and cells0
+// lines). A header the grow can't read decides nothing here: nav_plan leaves the grower out.
+static void nav_owner(const uint8_t *h, uint64_t n, Plan *pl) {
+    NavGrow *nv = &pl->nav;
+    int top = -1, top_grows = 0;
+    char why[sizeof mods[0].why];
+    for (int i = 0; i < nmods; i++) {
+        Mod *m = &mods[i];
+        m->nav_lost = 0;
+        if (!m->used) continue;
+        if (m->grow_cols && !nv->read && nav_read(h, n, nv, why, sizeof why)) {
+            nv->read = 1;
+            nv->c = nv->gc;
+            nv->r = nv->gr;
+        }
+        int grows = nv->read && (m->grow_cols > nv->gc || m->grow_rows > nv->gr), sets = 0;
+        for (int k = 0; k < m->nops && !sets; k++) sets = nav_field(&m->ops[k]);
+        if (top < 0) {
+            if (!grows && !sets) continue;
+            top = i;
+            top_grows = grows;
+            if (grows && sets) {
+                m->nav_lost = 1;
+                say(1, "%s: navmesh grid 0's size, tile, corners and cell table are built by its own grow line; its "
+                    "change to them is left out", m->id);
+            }
+        } else if (top_grows && sets) {
+            m->nav_lost = 1;
+            say(1, "%s: navmesh grid 0's size, tile, corners and cell table are built by %s's grow line (a higher "
+                "mod); %s's change to them is left out", m->id, mods[top].id, m->id);
+        } else if (!top_grows && grows) {
+            m->nav_lost = 2;
+            say(1, "%s: navmesh grid 0's size, tile, corners and cell table are %s's (a higher mod); %s's grow line "
+                "and navmesh cell changes are left out", m->id, mods[top].id, m->id);
+        }
+    }
+}
+
+// Op o of mod m is left out by nav_owner.
+static int nav_lost(const Mod *m, const Op *o) {
+    return (m->nav_lost & 1 && nav_field(o)) || (m->nav_lost & 2 && o->table == CELLS0_TABLE);
+}
 // One attempt at the overlay from the used mods: numbers the added entries, decides each entry's owner, checks that
 // every number fits where it goes, and places and patches the pieces. PLAN_OK, PLAN_NOMEM, or the index of a mod to
 // leave out (its why set) before trying again: one mod that can't be used never takes the others with it.
@@ -1051,9 +1472,11 @@ static int plan(uint8_t *const *gh, const uint64_t *gn, const uint64_t *game_da,
     for (int t = 0; t < NTABLE; t++)
         if (!table_at(gh[tables[t].file], gn[tables[t].file], t, &pl->count[t], &pl->off[t]))
             pl->count[t] = pl->off[t] = UINT32_MAX;   // not in this header: nothing may use it
+    nav_owner(gh[F_NAV], gn[F_NAV], pl);
     for (int i = 0; i < nmods; i++) {
         Mod *m = &mods[i];
-        m->kept = m->lost = 0;
+        m->kept = 0;
+        m->lost = m->nav_lost != 0;   // one for the mod's lines nav_owner leaves out, as one per entry below
         for (int k = 0; k < m->nops; k++) m->ops[k].kept = 0;
         for (int p = 0; p < m->npaths; p++) {
             free(m->paths[p].mem);
@@ -1073,12 +1496,14 @@ static int plan(uint8_t *const *gh, const uint64_t *gn, const uint64_t *game_da,
             }
             m->adds[k].index = pl->count[t] + pl->extra[t]++;
         }
+        if (m->grow_cols && !(m->nav_lost & 2) && !nav_plan(gh[F_NAV], gn[F_NAV], pl, m)) return i;
         for (int f = 0; f < NFILE; f++) {   // the headers stay under MAX_HEADER, mod by mod
             uint64_t n = gn[f];
             for (int t = 0; t < NTABLE; t++) {
                 uint32_t extra = tables[t].link >= 0 ? pl->extra[tables[t].link] : pl->extra[t];
                 if (tables[t].file == f && extra) n = align_up(n, 16) + (uint64_t)(pl->count[t] + extra) * tables[t].esize;
             }
+            if (f == F_NAV) n = nav_end(&pl->nav, n);
             if (n > MAX_HEADER) {
                 snprintf(m->why, sizeof m->why, "its added entries would make the %s header too big", hd_name[f]);
                 return i;
@@ -1088,6 +1513,7 @@ static int plan(uint8_t *const *gh, const uint64_t *gn, const uint64_t *game_da,
     }
     for (int t = 0; t < NTABLE; t++)
         if (tables[t].link >= 0) pl->extra[t] = pl->extra[tables[t].link];
+    if (pl->nav.on) pl->count[CELLS0_TABLE] = pl->nav.c * pl->nav.r;
     // entries: each of the game's belongs to the top mod that changes it. One sorted pass over (table, entry, mod, op):
     // the first mod of each game entry's run owns it; a mod's added entries are its own (their run is per mod)
     Key *keys = NULL;
@@ -1097,8 +1523,9 @@ static int plan(uint8_t *const *gh, const uint64_t *gn, const uint64_t *game_da,
         if (!m->used) continue;
         for (int k = 0; k < m->nops; k++) {
             Op *o = &m->ops[k];
-            if (o->op == OP_FIX) continue;
-            if ((o->entry >= 0 && (uint64_t)o->entry >= pl->count[o->table]) || pl->count[o->table] == UINT32_MAX ||
+            if (o->op == OP_FIX || nav_lost(m, o)) continue;
+            int64_t entry = entry_of(pl, m, o);
+            if ((entry >= 0 && (uint64_t)entry >= pl->count[o->table]) || pl->count[o->table] == UINT32_MAX ||
                 (o->ref && o->ventry >= 0 && (uint64_t)o->ventry >= pl->count[o->vtable])) {
                 snprintf(m->why, sizeof m->why, "pieces.txt line %u: no such entry in this game's %s", o->line,
                          tables[o->ref && o->ventry >= 0 ? o->vtable : o->table].name);
@@ -1111,7 +1538,7 @@ static int plan(uint8_t *const *gh, const uint64_t *gn, const uint64_t *game_da,
                 return PLAN_NOMEM;
             }
             keys = q;
-            keys[nkeys++] = (Key){o->table, o->entry, i, k};
+            keys[nkeys++] = (Key){o->table, entry, i, k};
         }
     }
     if (nkeys) qsort(keys, (size_t)nkeys, sizeof *keys, key_order);
@@ -1127,7 +1554,7 @@ static int plan(uint8_t *const *gh, const uint64_t *gn, const uint64_t *game_da,
             } else if (keys[b - 1].mod != keys[b].mod) {   // one line per mod and entry
                 m->lost++;
                 say(1, "%s: %s %lld is %s's (a higher mod); %s's change to it is left out", m->id,
-                    tables[keys[b].table].name, (long long)keys[b].entry, mods[owner].id, m->id);
+                    tables[keys[b].table].name, (long long)m->ops[keys[b].op].entry, mods[owner].id, m->id);
             }
         }
     }
@@ -1200,12 +1627,14 @@ static int combine(uint8_t *const *gh, const uint64_t *gn, const uint64_t *game_
     int base = nlines, base_dropped = lines_dropped, r;
     holding = 1;
     for (;;) {
+        int c = open_files_check();   // first, so another reason for the same mod is the one said
         int a = coli_check(arh, an), b = a == PLAN_NOMEM ? PLAN_NOMEM : plan(gh, gn, game_da, &pl);
-        if (b == PLAN_NOMEM || (a < 0 && b < 0)) {
+        if (b == PLAN_NOMEM || (a < 0 && b < 0 && c < 0)) {
             r = b;
             break;
         }
         r = a < 0 ? b : b < 0 ? a : a < b ? a : b;
+        if (c >= 0 && (r < 0 || c < r)) r = c;
         lines_back_to(base, base_dropped, 0);   // the attempt's lines go; the mod left out is said, and the next
         mods[r].used = 0;                       // attempt speaks
         mod_release(&mods[r]);
@@ -1242,6 +1671,16 @@ static int combine(uint8_t *const *gh, const uint64_t *gn, const uint64_t *game_
             pl.off[t] = (uint32_t)at;
             end = at + (uint64_t)(pl.count[t] + pl.extra[t]) * tables[t].esize;
         }
+        if (f == F_NAV) {   // plan sized the header with nav_end, so this never fires; it keeps a slip from writing
+                            // past h (map_pieces.py's bytearray grows instead, so it has no twin)
+            if (nav_end(&pl.nav, end) > (pl.hd_n[f] ? pl.hd_n[f] : gn[f])) {
+                free(h);
+                served_free();
+                say(1, "the %s header came out bigger than planned; map pieces off", hd_name[f]);
+                return 0;
+            }
+            end = nav_build(h, gh[f], end, &pl);
+        }
         served[f] = (Served){.hd = h, .hd_n = end, .game_n = game_da[f], .da_n = game_da[f]};
     }
     for (int i = 0; i < nmods; i++) {
@@ -1250,7 +1689,9 @@ static int combine(uint8_t *const *gh, const uint64_t *gn, const uint64_t *game_
         for (int k = 0; k < m->nops; k++) {
             Op *o = &m->ops[k];
             if (!o->kept) continue;
-            uint8_t *e = served[o->file].hd + pl.off[o->table] + (uint64_t)index_of(m, o->entry) * tables[o->table].esize;
+            int64_t en = entry_of(&pl, m, o);
+            uint8_t *e = served[o->file].hd + pl.off[o->table] +
+                         (en >= 0 ? (uint64_t)en : index_of(m, o->entry)) * tables[o->table].esize;
             if (o->op == OP_SET) {
                 uint64_t v = o->ref ? index_of(m, o->ventry) + o->value : o->value;
                 if (o->width == 1) e[o->at] = (uint8_t)v;
@@ -1275,7 +1716,7 @@ static int combine(uint8_t *const *gh, const uint64_t *gn, const uint64_t *game_
                 }
                 s->seg = q;
                 uint64_t len = x->mem ? x->mem_n : x->len;
-                s->seg[s->nseg++] = (Seg){x->placed[f] - 1, len, x->mem ? NULL : x->f, x->mem};
+                s->seg[s->nseg++] = (Seg){x->placed[f] - 1, len, x->mem ? NULL : x, x->mem};
                 if (x->placed[f] - 1 + len > s->da_n) s->da_n = x->placed[f] - 1 + len;
                 if (x->mem)
                     rt_log("map pieces: %s: %s served with its numbers fixed (%llu bytes, xxh64 %016llx)", m->id,
@@ -1434,7 +1875,7 @@ static int coli_check(const uint8_t *arh, uint64_t an) {
             if (!coli_load(c, arh, an)) return PLAN_NOMEM;
         }
         for (int k = 0; k < m->ncoli; k++) {
-            const ColiUse *u = &m->coli[k];
+            ColiUse *u = &m->coli[k];
             if (!u->has) continue;
             Coli *c = coli_named(u->name);
             const char *file = m->paths[u->path].name;
@@ -1452,8 +1893,12 @@ static int coli_check(const uint8_t *arh, uint64_t an) {
                 uint32_t target = rd32(u->ptrs + 16ull * p + 12);
                 fits = target >> 31 || target < ng;
             }
+            // no more changed bodies than the game has (each is changed once, checked below), which also bounds the
+            // changed records runs_apply makes: a version 3 change costs the file only a few bytes
+            fits = fits && u->nover <= bcnt;
             for (uint32_t j = 0; j < u->nover && fits; j++) fits = rd32(u->over_idx + 4ull * j) < bcnt;
             if (!fits) WHY("%s: its bodies don't fit this game's mapcoli/%s", file, u->name);
+            if (!runs_apply(u, c->game + c->data_at, boff)) return PLAN_NOMEM;
             if (u->nover) {
                 // each game body changed once, and a changed body's pointer fields are the game's: a region 2 field
                 // is in the game's patch list of its type at its place, and the others hold a game item's number
@@ -1750,6 +2195,14 @@ static void coli_free(void) {
     ncolis = 0;
 }
 
+// Whether piece x is read from its file by a served data file: placed in a data file a used mod changes, and not
+// patched into memory.
+static int served_from_file(const Piece *x) {
+    int read = 0;
+    for (int f = 0; f < NFILE; f++) read |= map_changed[f] && x->placed[f];
+    return read && !x->mem;
+}
+
 static int build(void) {   // 1 when the overlay is on
     const char *root = romfs_mods_dir();
     char ids[ROMFS_MODS_MAX][65];
@@ -1929,15 +2382,16 @@ static int build(void) {   // 1 when the overlay is on
         for (int i = 0; i < nmods; i++) {   // the bodies are in the built files
             for (int k = 0; k < mods[i].ncoli; k++) {
                 free(mods[i].coli[k].raw);
+                free(mods[i].coli[k].over_buf);
                 mods[i].coli[k].raw = NULL;
+                mods[i].coli[k].over_buf = NULL;
             }
             for (int p = 0; p < mods[i].npaths; p++) {   // a file no served read uses is closed (its path stays)
                 Piece *x = &mods[i].paths[p];
-                int read = 0;
-                for (int f = 0; f < NFILE; f++) read |= map_changed[f] && x->placed[f] && !x->mem;
-                if (x->f && !read) {
+                if (x->f && !served_from_file(x)) {
                     plat_file_close(x->f);
                     x->f = NULL;
+                    x->state = PIECE_SHUT;
                 }
             }
         }
@@ -1965,6 +2419,31 @@ static int build(void) {   // 1 when the overlay is on
 // collision files, up to 315 ms while four games started at once. Only threads asking for a map or
 // collision file wait for it, and they need the result; no served file has a handle yet (handles are made after state
 // is 1), so no read waits, and every other file's open passes without the lock.
+// After the build, one thread opens the navmesh tiles the build left shut, so a cold PC's slow opens (up to ~100 ms
+// each) are paid in the background at the title rather than by a loader thread the frame may wait on (a map jump onto
+// a mod's tiles). It opens through piece_file, as a first read would: a loader thread asking for a tile it is opening
+// waits for that open, and one it has opened is read at once. It runs to its end (or to the game's exit) and is never
+// joined: it touches only each piece's file, state and tries, and nothing frees mods[] or their pieces after the build.
+static PlatFile *piece_file(Piece *x);
+static int prefetch_off;           // the tests: no background opens, to race their own readers on unopened tiles
+static int prefetch_wanted(const Piece *x) {
+    return served_from_file(x) && !x->eager && __atomic_load_n(&x->state, __ATOMIC_ACQUIRE) == PIECE_SHUT;
+}
+static void prefetch(void *arg) {
+    (void)arg;
+    uint64_t t0 = plat_now_ns();
+    int n = 0, failed = 0;
+    for (int i = 0; i < nmods; i++)
+        for (int p = 0; mods[i].used && p < mods[i].npaths; p++) {
+            Piece *x = &mods[i].paths[p];
+            if (!prefetch_wanted(x)) continue;
+            failed += !piece_file(x);
+            n++;
+        }
+    if (n) rt_log("map pieces: %d navmesh tile%s opened in the background in %.1f s%s", n, n == 1 ? "" : "s",
+                  (double)(plat_now_ns() - t0) / 1e9, failed ? " (some can't be opened: see above)" : "");
+}
+
 static void build_once(void) {
     if (__atomic_load_n(&state, __ATOMIC_ACQUIRE)) return;
     plat_mutex_lock(&lock);
@@ -1984,6 +2463,11 @@ static void build_once(void) {
             else rt_log("map pieces: off (no enabled mod has map pieces)");
         } else {
             rt_log("map pieces: on, built in %.1f ms", (double)(plat_now_ns() - t0) / 1e6);
+            int tiles = 0;
+            for (int i = 0; i < nmods && !prefetch_off && !tiles; i++)
+                for (int p = 0; mods[i].used && p < mods[i].npaths && !tiles; p++) tiles = prefetch_wanted(&mods[i].paths[p]);
+            PlatThread *t = tiles ? plat_thread_new(prefetch, NULL, "map pieces") : NULL;
+            if (t) plat_thread_detach(t);
         }
     }
     plat_mutex_unlock(&lock);
@@ -2073,6 +2557,67 @@ uint32_t map_overlay_size(int64_t *out, uint64_t h) {
     return 0;
 }
 
+// The open file of piece x for a served read; NULL: this read gets zeros. A navmesh tile is opened after the build (in
+// the background) or at its first read, whichever comes first; the game's loader threads read at once, so one thread
+// opens it and any other asking meanwhile waits for that (an open takes well under a millisecond, up to ~100 ms on a
+// cold PC). The header was built for the size check_files found, so a file of that size is read as it is now, even
+// when its date changed since the start (a mod reinstalled, or the tile made again; a different tile of the same size
+// may not match the header it was placed by), with one log line. One of another size reads as zeros until the next
+// start; one that can't be opened (gone, or held by another program) reads as zeros and is tried again at a read a
+// second or more later, PIECE_TRIES times in all, then reads as zeros until the next start; one log line each. A failed or short read would end the
+// game. Zeros are a tile with no navmesh: a map jump to a spot only that tile covers may not finish loading.
+#define PIECE_TRIES 3
+static int piece_retry_ms = 1000;   // between tries: one game load reads a tile in several calls (the tests: less)
+static uint32_t pieces_opened;   // opens tried after the build (the tests count them)
+static PlatFile *piece_file(Piece *x) {
+    int st = __atomic_load_n(&x->state, __ATOMIC_ACQUIRE);
+    uint64_t retry = __atomic_load_n(&x->retry_ns, __ATOMIC_RELAXED);
+    if (st == PIECE_SHUT && retry && plat_now_ns() < retry)
+        return NULL;   // a failed open not long ago: this read gets zeros, without trying again yet
+    if (st == PIECE_SHUT &&
+        __atomic_compare_exchange_n(&x->state, &st, PIECE_OPENING, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        retry = __atomic_load_n(&x->retry_ns, __ATOMIC_RELAXED);   // another thread's open may have failed between
+        if (retry && plat_now_ns() < retry) {                       // the check above and this one's turn
+            __atomic_store_n(&x->state, PIECE_SHUT, __ATOMIC_RELEASE);
+            return NULL;
+        }
+        PlatFile *f = plat_file_open_shared(x->host);
+        PlatFileId id;
+        int64_t size = 0, time = 0;
+        int got = f && plat_file_id(f, &id), same = got && id.size == x->len;
+        __atomic_fetch_add(&pieces_opened, 1, __ATOMIC_RELAXED);
+        if (same) {
+            if (plat_file_stat(x->host, &size, &time) && time != x->time)
+                rt_log("map pieces: %s changed since the game started, at the same size: it is read as it is now",
+                       x->host);
+            x->f = f;
+            __atomic_store_n(&x->state, PIECE_OPEN, __ATOMIC_RELEASE);
+            return f;
+        }
+        if (f) plat_file_close(f);
+        int last = got || ++x->tries >= PIECE_TRIES;   // another size: for good; not opened: tried again
+        if (got)
+            rt_log("map pieces: %s changed size since the game started; it reads as zeros (no tile there) until the "
+                   "next start", x->host);
+        else if (last)
+            rt_log("map pieces: %s can't be opened (gone, or held by another program); it reads as zeros (no tile "
+                   "there) until the next start", x->host);
+        else
+            rt_log("map pieces: %s can't be opened (gone, or held by another program); tried again at a read %.1f s "
+                   "or more from now", x->host, piece_retry_ms / 1000.0);
+        __atomic_store_n(&x->retry_ns, plat_now_ns() + (uint64_t)piece_retry_ms * 1000000, __ATOMIC_RELAXED);
+        __atomic_store_n(&x->state, last ? PIECE_GONE : PIECE_SHUT, __ATOMIC_RELEASE);
+        return NULL;
+    }
+    for (int spins = 0; st == PIECE_OPENING; spins++) {   // the open in hand takes up to ~100 ms: don't hold a core
+        // (a sleep of 1 ms can last a scheduler tick, ~16 ms on Windows: a waiter may wait that much past the open)
+        if (spins < 64) plat_yield();
+        else plat_sleep_ms(1);
+        st = __atomic_load_n(&x->state, __ATOMIC_ACQUIRE);
+    }
+    return st == PIECE_OPEN ? x->f : NULL;
+}
+
 uint32_t map_overlay_read(uint64_t *out, uint64_t h, int64_t offset, void *buffer, uint64_t size) {
     int w = slot(h);
     if (!out || w < 0 || offset < 0 || (!buffer && size)) return FS_R_INVALID;
@@ -2119,13 +2664,16 @@ uint32_t map_overlay_read(uint64_t *out, uint64_t h, int64_t offset, void *buffe
         }
         const Seg *g = &s->seg[lo];
         uint64_t in = at - g->off, k = g->len - in < left ? g->len - in : left;
+        PlatFile *pf = g->mem ? NULL : piece_file(g->x);
         if (g->mem) {
             memcpy(b + done, g->mem + in, (size_t)k);
+        } else if (!pf) {
+            memset(b + done, 0, (size_t)k);
         } else {
             mem_thaw((uint64_t)(uintptr_t)(b + done), k);
             for (uint64_t r = 0; r < k;) {
                 uint32_t c = k - r > 0x40000000 ? 0x40000000 : (uint32_t)(k - r);
-                int64_t got = plat_file_pread(g->f, b + done + r, c, in + r);
+                int64_t got = plat_file_pread(pf, b + done + r, c, in + r);
                 if (got <= 0)
                     rt_fatal("map pieces: a mod's map piece came back short (was it rewritten while the game runs?)");
                 r += (uint64_t)got;
@@ -2158,12 +2706,6 @@ int map_overlay_line(int i, char *out, size_t cap, int *left_out) {
     return 1;
 }
 
-// Whether a file the overlay read still has the size and last write it had then.
-static int same_file(const char *path, int64_t size, int64_t time) {
-    int64_t s, t;
-    return plat_file_stat(path, &s, &t) && s == size && t == time;
-}
-
 int map_overlay_changed(void) {
     int st = map_overlay_state();
     if (!st) return 0;   // not built yet: it will be built from the mods as they are
@@ -2180,14 +2722,21 @@ int map_overlay_changed(void) {
             continue;
         if (!plat_file_stat(path, &size, &time)) continue;
         if (k >= nmods || strcmp(mods[k].id, ids[i]) || mods[k].pieces_size != size || mods[k].pieces_time != time) return 1;
-        for (int p = 0; p < mods[k].npaths; p++) {   // its pieces, replaced (or one missing put in) with pieces.txt
-            const Piece *x = &mods[k].paths[p];     // left as it was
-            char found[1400];   // looked for as check_files looks (any case, a file)
-            int kind;
-            if (x->missing && find_ci(mods[k].dir, x->name, found, sizeof found, &kind) && kind == PLAT_FS_FILE)
-                return 1;
-            if (x->host[0] && x->len && !same_file(x->host, (int64_t)x->len, x->time)) return 1;
+        // its pieces, replaced (or one missing put in) with pieces.txt left as it was: one listing, found as
+        // check_files finds them, compared with that start's listing (an edit made through another hard link of a
+        // piece, which the listing doesn't show on Windows, applies at the next start without this asking for it)
+        Listing l;
+        list_dir(mods[k].dir, &l);
+        int moved = 0;
+        for (int p = 0; p < mods[k].npaths && !moved; p++) {
+            const Piece *x = &mods[k].paths[p];
+            const Listed *e = listed(&l, x->name);
+            int file = e && e->kind == PLAT_FS_FILE;
+            if (x->missing) moved = file;
+            else if (x->host[0] && x->listed_size) moved = !file || e->size != x->listed_size || e->time != x->listed_time;
         }
+        free(l.e);
+        if (moved) return 1;
         k++;
     }
     return k != nmods;

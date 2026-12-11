@@ -79,6 +79,68 @@ typedef void (*BdatNote)(void *ctx, const char *line);
 typedef void (*BdatParallelFor)(int n, void (*fn)(void *ctx, int i), void *ctx);
 void bdat_merge_set_parallel(BdatParallelFor f);
 
+// ---- placement files (gimmick/<zone>/arrangement_*.gimk; runtime/gimk_merge.c; docs/placement-files.md)
+
+// A zone's placement file of every mod in mods (highest priority first) combined label by label onto the game's. NULL,
+// with the reason in why, when the game's file isn't one this reads, the top mod's isn't, or no mod's can be used.
+// Lines as bdat_merge's ("left out: ...").
+uint8_t *bdat_gimk_combine(const BdatInput *game, const BdatInput *mods, int n, size_t *out_n, BdatNote note, void *ctx,
+                           char *why, size_t cap);
+
+// What a mod's JSON files for one placement file ask for (romfs/gimmick/<zone>/arrangement_<x>/<any>.json):
+// records by label (files whose labels are names), and spawn groups (the enemy spawn file, whose labels are groups).
+// set bits of a record: f[0..8] (x, y, z, rx, ry, rz, the three sizes), then BDAT_GIMK_KIND, BDAT_GIMK_LIKE,
+// BDAT_GIMK_TYPE and BDAT_GIMK_ZONE.
+#define BDAT_GIMK_KIND (1u << 9)
+#define BDAT_GIMK_LIKE (1u << 10)
+#define BDAT_GIMK_TYPE (1u << 11)
+#define BDAT_GIMK_ZONE (1u << 12)
+#define BDAT_GIMK_NO_LIKE 0xFFFFFFFFu   // a spawn group's like when the JSON gives none
+#define BDAT_GIMK_WORDS 38   // a spawn group's 32-bit words (152 bytes)
+typedef struct {
+    char label[17];   // a record by label; "" for a spawn group's point
+    int index;        // the record of that label it changes, from 0; -1: every one
+    int group;        // a spawn group's point: its group in BdatGimkEdits.grp; -1 otherwise
+    uint32_t set;
+    float f[9];
+    uint32_t kind, like;   // like: the file's record a new one is a copy of (default: its last)
+    uint32_t type;         // the u32 at +44
+    uint32_t zone;         // a new 20-byte label's +16 (the zone whose item or NPC list it is a row of)
+} BdatGimkRec;
+typedef struct {
+    char name[33];    // the author's name for it, for the lines only
+    uint32_t like;    // the group it is a copy of (its entry, and its first point for each point); BDAT_GIMK_NO_LIKE
+    int nenemies;     // 0..3 (row, rate) pairs in words 0..5; 0: the copied group's
+    uint8_t has[BDAT_GIMK_WORDS];   // words set: the enemies, count, level, and "words"
+    uint32_t word[BDAT_GIMK_WORDS];
+} BdatGimkGroup;
+typedef struct {
+    BdatGimkRec *rec;
+    int nrec;
+    BdatGimkGroup *grp;
+    int ngrp;
+    uint32_t zone;    // the file's zone (gimmick/<zone>/...): a new 20-byte label's +16 in a file with no labels
+    int no_groups;    // set before reading: 1 when the copy the edits go on has no spawn groups (an empty enemy base,
+                      // bdat_gimk_group_count <= 0), so a group may leave out "like"; 0: one without it is refused
+} BdatGimkEdits;
+// The spawn groups (labels) of an enemy spawn file ('GMEP'); -1 when b is not one this reads.
+int bdat_gimk_group_count(const uint8_t *b, size_t n);
+// The records and groups of one such file added to *into (several files of one mod go into one); "@row:<name>" in an
+// enemy's row is the number ids gave that row (runtime/mod_ids.c). 0, or -1 with the reason in why (into unchanged).
+int bdat_gimk_records_json(const uint8_t *data, size_t n, const BdatId *ids, int nids, BdatGimkEdits *into, char *why,
+                           size_t cap);
+void bdat_gimk_edits_free(BdatGimkEdits *e);
+// base (the mod's whole copy, or the game's) with the edits put on: a label's records get the fields an object gives,
+// a new label is added with a record placed as given, a spawn group is added with its points. The mod's copy for
+// bdat_gimk_combine (malloc'd); NULL with the reason in why.
+uint8_t *bdat_gimk_apply(const uint8_t *base, size_t n, const BdatGimkEdits *e, size_t *out_n, char *why, size_t cap);
+// The whole of it, for the serve and the test driver: each mod's edits (edits[k], none when NULL or empty) put on its
+// copy (mods[k].data, or the game's when NULL), then the copies combined. Edits that can't be put on are left out with
+// a line ("left out: <mod>: its records: ..."), the mod's whole copy still combined if it has one. NULL with the
+// reason in why when nothing can be combined.
+uint8_t *bdat_gimk_build(const BdatInput *game, const BdatInput *mods, const BdatGimkEdits *edits, int n,
+                         size_t *out_n, BdatNote note, void *ctx, char *why, size_t cap);
+
 // base: the game's own file. mods: their copies of it, highest priority first (romfs-enabled.txt order), n >= 1.
 // Returns the merged file (malloc'd, size in *out_n), or NULL with the reason in why when nothing can be merged (the
 // game's copy can't be read, or no mod's can). A mod whose copy can't be used is left out and reported.
@@ -89,12 +151,24 @@ uint8_t *bdat_merge(const BdatInput *base, const BdatInput *mods, int n, size_t 
 // count of tables whose rebuilt bytes differ from the file's own, or -1 when data isn't a file it reads.
 int bdat_rewrite_check(const uint8_t *data, size_t size);
 
+// The game's own copy of RomFS file key from its archive, unpacked (malloc'd, size in *n); NULL with the reason in
+// why. mount: the RomFS mount. For runtime/sim_text.c.
+uint8_t *bdat_game_copy(const char *mount, const char *key, size_t *n, char *why, size_t cap);
+
+// Whether a JSON table is a table of only some rows ({"patch": true, ...}; docs/bdat-merge.md). For the English
+// tables standing in for another language's text (bdat_merge_serve.c): only those may, as a whole table would put
+// English in every row.
+int bdat_json_is_patch(const uint8_t *data, size_t size);
+
 // One enabled mod's files for a data table: its full copy (host path, or NULL) and its bdat-toolset JSON tables.
 typedef struct {
     const char *id;
     const char *full;
     const char *const *json;   // host paths of <table>.json files
     int njson;
+    // the last nfallback of json are English tables (bdat/us/<file>/<table>.json) standing in for a language's text file
+    // where the mod has no copy of its own (runtime/romfs_mods.c, gather); the merge report names them
+    int nfallback;
 } BdatModFiles;
 
 // For runtime/romfs_mods.c: the host path of the merged copy of RomFS file key ("bdat/common.bdat") made from the
@@ -108,6 +182,24 @@ int bdat_merge_serve(const char *mount, const char *key, const BdatModFiles *mod
 // files this run serves are kept. What it said goes to the next-start lines and tags (bdat_merge_next_status,
 // bdat_merge_next_mod_tag), which bdat_merge_next_clear empties. 1 when a file was made or found.
 int bdat_merge_prepare(const char *mount, const char *key, const BdatModFiles *mods, int n);
+// The same for a zone's placement file (gimmick/<zone>/arrangement_*.gimk): each mod's JSON records put on its whole
+// copy or the game's (bdat_gimk_apply), then the copies combined (bdat_gimk_combine). Kept in <profile>/bdat-merge/
+// like a merged table. 0 when it can't be made: the caller serves the top mod's whole copy, or the game reads its own.
+int bdat_merge_serve_whole(const char *mount, const char *key, const BdatModFiles *mods, int n, char *out,
+                           size_t cap);
+
+// The base of a placement file the game doesn't have (a mod zone's, a mod region's set), for bdat_merge_serve_whole:
+// key is the served key (gimmick/<folder>/arrangement_<kind>.gimk); returns the file unpacked, malloc'd (the serve
+// frees it), or NULL when it has none for key. Added once a boot by whatever makes such folders (up to 4; one caller at
+// a time, serves may already run), asked in the order added until one answers; with none answering, such a file is not
+// combined. When a file with a base and no mod's whole copy can't be combined, the base itself is served (empty),
+// unless it can't be written either.
+typedef uint8_t *(*BdatGimkBaseFn)(const char *key, size_t *n);
+void bdat_merge_add_gimk_base(BdatGimkBaseFn fn);
+// An empty placement file whose label section has magic ('GMIP', 'GMLD', ...): the 'SPT ' header, a GIMK section with
+// no records and a label section with no entries (48 bytes, malloc'd; NULL when out of memory). Its entry size follows
+// from the magic (docs/placement-files.md, "An empty base").
+uint8_t *bdat_gimk_empty(const char magic[4], size_t *n);
 void bdat_merge_next_clear(void);
 
 // What this run's merges said about mod id, for its row in the Mods tab: "adds nothing" when it adds nothing to any
@@ -127,3 +219,45 @@ int bdat_merge_mod_lines(const char *id, int next, char (*out)[320], int *kinds,
 // 1 a change left out, 2 a caveat, 3 a mod that adds nothing (a higher one has all its changes), 4 a mod partly alike.
 int bdat_merge_status(int i, char *out, size_t cap, int *kind);
 int bdat_merge_next_status(int i, char *out, size_t cap, int *kind);   // of the merges made for the next start
+
+// ---- the world raster (zone/zone0001.atr) and region paint files (docs/region-paint.md)
+//
+// The raster: a 32-byte header ('zatr', ..., u16 width at +20, u16 height at +22), then one region id byte per 10 m
+// cell, row by row. A region mod paints its land with paint files instead of shipping the game's whole raster: JSON,
+// {"runs": [[row, col, len, region], ...]}, each run len cells of row from col on, region a number 0..255 or
+// "@region:<name>"; next to the raster in the mod's folder (zone/zone0001/<any>.json).
+
+#define BDAT_RASTER_KEY "zone/zone0001.atr"
+#define BDAT_RASTER_HEAD 32
+#define BDAT_PAINT_MAX (64u << 20)   // the largest paint file read, in bytes
+
+// The region number to paint for mod (its index in the combine's mods), where mods are given numbers (mod ids): for a
+// name ("@region:<name>"), the number it was given: 1, or 0 when it has none; for a number (name NULL, *number the
+// one the mod's files use, in a paint file or its whole copy), the one it was given, or 0 to keep it. NULL as a whole
+// (no mod ids): numbers are painted as they are, and a paint file that names a region is left out.
+typedef int (*BdatRegionName)(void *ctx, int mod, const char *name, uint32_t *number);
+
+// A BdatRegionName from the mods' own BdatInput.ids (ctx: the mods array given to bdat_raster_combine): a name is the
+// region its mod.json declares, a number the local one of a region it was given another for (the first such entry).
+int bdat_raster_names_from_ids(void *ctx, int mod, const char *name, uint32_t *number);
+
+typedef struct {
+    uint32_t cells;     // cells painted (a run's cells inside the raster)
+    uint32_t outside;   // runs, or parts of runs, past the raster's edge: not painted
+} BdatPaintCount;
+
+// Paints one paint file (json, size bytes) onto cells, width x height region bytes row by row. owner (may be NULL):
+// per cell the mark of the input that painted it last; a cell another input painted with another region adds one to
+// lost[that mark - 1]. names, nctx, mod: for "@region:" values. 1 painted (counts in *count), 0 nothing painted and
+// the reason in why (the file isn't a paint file or is over BDAT_PAINT_MAX, a value is out of range, a name has no
+// number). For any raster with this cell layout: the world raster, or another with its own size.
+int bdat_raster_paint(uint8_t *cells, uint32_t width, uint32_t height, const uint8_t *json, size_t size,
+                      BdatRegionName names, void *nctx, int mod, uint8_t *owner, uint8_t mark, uint32_t *lost,
+                      BdatPaintCount *count, char *why, size_t cap);
+
+// The world raster of every mod in mods (highest priority first) put on the game's (base): per mod, lowest priority
+// first, the cells its whole copy changes (if it has one), then its paint files (the json of its BdatInput, in name
+// order), so a higher mod's cell wins. Returns the raster (malloc'd, size in *out_n), or NULL with the reason in why
+// when no mod's can be used. Lines as bdat_merge's ("raster: <mod>: N cell(s) painted", "left out: ...").
+uint8_t *bdat_raster_combine(const BdatInput *base, const BdatInput *mods, int n, BdatRegionName names, void *nctx,
+                             size_t *out_n, BdatNote note, void *ctx, char *why, size_t cap);

@@ -212,15 +212,20 @@ class Game:
         self.hd = bytes(h)
         # nav: 3 tiles of 2048 bytes, 3 grids, cells
         nd = b''.join(bytes([65 + i]) * 2048 for i in range(3)) + b'navtail'
-        nh = bytearray(320)
+        # and grid 0's two long-range tables (listed at words 6/7, 24 bytes per grid): size words, two words of
+        # their own, a u16 per cell
+        nh = bytearray(464)
         struct.pack_into('<4sI', nh, 0, b'NVMS', 0x1013)
-        struct.pack_into('<IIII', nh, 8, 64, 3, 112, 3)
+        struct.pack_into('<6I', nh, 8, 64, 3, 112, 3, 320, 3)
         for i in range(3):
             struct.pack_into('<4I', nh, 64 + 16 * i, 3, 2048 * i, 2048, 1024)
         for g, (at, n) in enumerate(((304, 4), (312, 1), (314, 1))):
-            struct.pack_into('<3I', nh, 112 + 64 * g, 2, 2, 300)
+            struct.pack_into('<IIf3f3f', nh, 112 + 64 * g, 2, 2, 300.0, 0.0, 1500.0, 0.0, -300.0, -1000.0, -300.0)   # max = min + (cols - 1) * tile, as the game's
             struct.pack_into('<II', nh, 112 + 64 * g + 36, at, n)
         struct.pack_into('<4H', nh, 304, 1, 2, 3, 0)
+        struct.pack_into('<2I', nh, 320, 400, 432)
+        for at, own in ((400, b'longA...'), (432, b'longB...')):
+            struct.pack_into('<4I8s4H', nh, at, 2, 2, 24, 4, own, 7, 0, 8, 9)
         self.vd, self.vh = nd, bytes(nh)
         files = {'wismhd': self.hd, 'wismda': self.da, 'winvhe': self.vh, 'winvda': self.vd}
         for ext, b in files.items():
@@ -317,10 +322,25 @@ EDGES = [
     ('newer', "xcx-map-pieces 2\n", {}, 'pieces.txt line 1: map pieces of a newer format (version 2)'),
 ]
 def bodies_edit(data, edit):
-    """A bodies file read, changed by edit(piece) and written again (a hand-made file, for the checks)."""
+    """A bodies file read, changed by edit(piece) and written again as version 2 (whole records: a hand-made file, for
+    the checks); a version 3 file's changed records are first made from the made-up collision's own."""
     p = mp.read_bodies('b.bin', data)
+    v = mp.coli_view(coli_file(coli_data(), COLI_ITEMS, COLI_PATCHES, COLI_ENTRIES))
+    mp.expand_over(p, v['data'], v['items'][p['array']][1])
     edit(p)
     return mp.bodies_bytes(p)
+
+
+def run_past(data):
+    """A version 3 bodies file whose first changed body's first run reaches past its record."""
+    p = mp.read_bodies('b.bin', data)
+    assert p['runs'] and p['runs'][0], 'the low mod changes a game body as runs'
+    o, b = p['runs'][0][0]
+    p['runs'][0][0] = (p['esize'] - 1, b if len(b) > 1 else b + b)
+    head = mp.COLI_HEAD + 4 + len(p['recs']) + 4 * len(p['over'])
+    runs = b''.join(mp.runs_bytes(r) for r in p['runs'])
+    end = head + mp.u32(data, 36)
+    return data[:36] + struct.pack('<I', len(runs)) + data[40:head] + runs + data[end:]
 
 
 def unaligned(p):
@@ -363,6 +383,9 @@ COLI_EDGES = [
      "b.bin: a pointer field of a changed mapcoli/ma00a_grd body isn't the game's"),
     ('coli-empty', COLI_BODIES, lambda lo, top: bodies_edit(lo, lambda p: p.update(array=5, over=[])),
      "b.bin: its bodies don't fit this game's mapcoli/ma00a_grd"),
+    ('coli-many', COLI_BODIES, lambda lo, top: bodies_edit(lo, lambda p: p.update(over=p['over'] * 3)),
+     "b.bin: its bodies don't fit this game's mapcoli/ma00a_grd"),
+    ('coli-run', COLI_BODIES, lambda lo, top: run_past(lo), 'b.bin: a changed body run outside its record'),
     ('coli-none', "xcx-map-pieces 1\nmade-from mapcoli/ma09a_grd 1 0123456789abcdef\nbodies mapcoli/ma09a_grd b.bin {bn}\n",
      None, 'this game has no map/mapcoli/ma09a_grd.wihkar it can read'),
 ]
@@ -401,9 +424,9 @@ class MapOverlayTest(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
-    def run_check(self, mods, out, touch=None, put=None):
+    def run_check(self, mods, out, touch=None, put=None, extra=None, log=False):
         out.mkdir(parents=True, exist_ok=True)
-        env = dict(os.environ, GAME=str(self.game.dir), MODS=str(mods))
+        env = dict(os.environ, GAME=str(self.game.dir), MODS=str(mods), **(extra or {}))
         if touch:
             env['TOUCH'] = str(touch)
         if put:
@@ -411,7 +434,7 @@ class MapOverlayTest(unittest.TestCase):
         r = subprocess.run([str(self.exe), str(out)], env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertNotIn('FAIL', r.stdout, r.stdout + r.stderr)
-        return r.stdout
+        return r.stdout + r.stderr if log else r.stdout
 
     def setUp(self):
         if not self.exe and self._testMethodName != 'test_chunk_numbers':
@@ -677,6 +700,273 @@ class MapOverlayTest(unittest.TestCase):
         self.assertIn('line! gone: map pieces left out: p.xbc1 is missing or not a file', out)
         self.assertIn('changed 0', out)
         self.assertIn('changed-put 1', out)
+
+    def test_nav_grid_grows(self):
+        # wide (made by make from an edited header): grid 0 grown to 5 x 3, a tile added at (4, 2) and game cell (1, 1)
+        # set; narrow (no grow line, the game's 2 x 2) sets cell (1, 1) too and loses it; mid grows to 3 x 4 and sets
+        # (2, 3). The built grid is 5 x 4 and each mod's cells land at their own col, row.
+        g = self.game
+        mods = self.tmp / 'grow'
+        edited = self.tmp / 'grow-edited'
+        edited.mkdir()
+        vh = mp.nav_grow(g.vh, 5, 3)
+        vd = bytearray(g.vd)
+        vd += bytes(-len(vd) % 64)
+        at = len(vd)
+        vd += b'W' * 2048
+        o, n = struct.unpack_from('<II', vh, 8)   # tile entries: offset, count
+        vh += bytes(-len(vh) % 16)
+        new = len(vh)
+        vh += vh[o:o + 16 * n] + struct.pack('<4I', 3, at, 2048, 1024)
+        struct.pack_into('<II', vh, 8, new, n + 1)
+        cells = struct.unpack_from('<I', vh, 112 + 36)[0]
+        struct.pack_into('<H', vh, cells + 2 * 14, n + 1)
+        struct.pack_into('<H', vh, cells + 2 * 6, 1)
+        (edited / 'vh').write_bytes(vh)
+        (edited / 'vd').write_bytes(vd)
+        tool = [sys.executable, str(ROOT / 'tools/map_pieces.py')]
+        wide = mods / 'wide' / 'romfs' / 'map' / 'ma9990.pieces'
+        edits = ['--game', str(g.dir), '--nav', str(edited / 'vh'), str(edited / 'vd')]
+        r = subprocess.run(tool + ['make', str(wide)] + edits, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        text = (wide / 'pieces.txt').read_text()
+        self.assertIn('grow winvhe grid 0 5 3', text)
+        self.assertIn('set winvhe cells0 14 0 u16 @tile:+n0 1', text)
+        self.assertIn('set winvhe cells0 6 0 u16 1', text)
+        self.assertNotIn('set winvhe grid', text)
+        r = subprocess.run(tool + ['verify', str(wide)] + edits, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('ok:', r.stdout)
+        # a long-range table changed beyond the growth can't be a grow line
+        bent = bytearray(vh)
+        lr = struct.unpack_from('<I', bent, 320)[0]
+        bent[lr + 16] ^= 1
+        (edited / 'bent').write_bytes(bent)
+        r = subprocess.run(tool + ['make', str(self.tmp / 'grow-bent')] + edits[:2] + ['--nav', str(edited / 'bent'),
+                                                                                       str(edited / 'vd')],
+                           capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("a grow line can't say that", r.stderr)
+        # a far corner other than the grow's (here min + cols * tile) is refused: the grow owns it
+        bent = bytearray(vh)
+        struct.pack_into('<f', bent, 112 + 12, 1200.0)
+        (edited / 'bent').write_bytes(bent)
+        r = subprocess.run(tool + ['make', str(self.tmp / 'grow-bent')] + edits[:2] + ['--nav', str(edited / 'bent'),
+                                                                                       str(edited / 'vd')],
+                           capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("far corner is not what a grow to 5 x 3 builds", r.stderr)
+        made = 'xcx-map-pieces 1\nmade-from winvhe %d %016x\n' % (len(g.vh), mp.xxh64(g.vh))
+        hand = [('narrow', 'set winvhe cells0 3 0 u16 2\n', None),
+                ('mid', 'grow winvhe grid 0 3 4\nset winvhe cells0 11 0 u16 2\n', None),
+                ('shrink', 'grow winvhe grid 0 1 2\n', "its grow line makes navmesh grid 0 smaller than this game's "
+                                                       "(2 x 2)"),
+                ('grid1', 'grow winvhe grid 1 3 3\n', 'pieces.txt line 3: only navmesh grid 0 grows'),
+                ('outside', 'set winvhe cells0 4 0 u16 1\n', "pieces.txt line 3: no such entry in this game's cells0"),
+                ('twice', 'grow winvhe grid 0 3 3\ngrow winvhe grid 0 4 4\n', 'pieces.txt line 4: a second grow line'),
+                # a bigger grow from a mod left out later counts for nothing
+                ('bigbad', 'grow winvhe grid 0 6 6\nset winvhe tile 9 0 u32 1\n',
+                 "pieces.txt line 4: no such entry in this game's tile"),
+                # below wide's grow its set of the far corner is left out, the rest of it stays
+                ('gridset', 'set winvhe grid 0 12 u32 5\nset winvhe tile 0 8 u32 3\n', None),
+                ('cellref', 'set winvhe tile 0 12 u32 @cells0:1\n',
+                 "pieces.txt line 3: value: a navmesh cell's number is not a value a field holds"),
+                ('fixcell', 'fix a.bin 0 u16 cells0 1 0\n',
+                 "pieces.txt line 3: fix: a navmesh cell's number is not a value a file holds")]
+        dirs = [str(wide)]
+        for name, lines, _ in hand:
+            d = mods / name / 'romfs' / 'map' / 'ma9990.pieces'
+            d.mkdir(parents=True)
+            (d / 'pieces.txt').write_text(made + lines)
+            dirs.append(str(d))
+        (mods / 'romfs-enabled.txt').write_text('wide\n' + ''.join(h[0] + '\n' for h in hand))
+        out = self.run_check(mods, self.tmp / 'grow-out')
+        self.assertIn('state 1', out)
+        heads, layout, report, gsize, built, _ = mp.combine(str(g.dir), dirs)
+        for name, _, why in hand:
+            if why:
+                line = '%s: map pieces left out: %s' % (name, why)
+                self.assertIn(line, report)
+                self.assertIn('line! ' + line, out)
+        self.assertEqual(sorted(r.split(':')[0] for r in report if 'left out:' in r),
+                         sorted(h[0] for h in hand if h[2]), report)
+        lost = "narrow: cells0 3 is wide's (a higher mod); narrow's change to it is left out"
+        self.assertIn(lost, report)
+        self.assertIn('line! ' + lost, out)
+        lost = ("gridset: %s are built by wide's grow line (a higher mod); gridset's change to them is left out" %
+                "navmesh grid 0's size, tile, corners and cell table")
+        self.assertIn(lost, report)
+        self.assertIn('line! ' + lost, out)
+        served = self.tmp / 'grow-out'
+        self.assertEqual((served / 'ma9990.winvhe').read_bytes(), heads['winvhe'])
+        data = bytearray(g.vd)
+        for p, n, m, fn, blob, _ in layout['winvhe']:
+            data.extend(bytes(p - len(data)))
+            data[p:p + n] = blob
+        self.assertEqual((served / 'ma9990.winvda').read_bytes(), bytes(data))
+        h = heads['winvhe']
+        self.assertEqual(struct.unpack_from('<IIf', h, 112), (5, 4, 300.0))
+        self.assertEqual(struct.unpack_from('<3f', h, 112 + 12), (900.0, 1500.0, 600.0))
+        at, count = struct.unpack_from('<II', h, 112 + 36)
+        self.assertEqual(count, 20)
+        want = [0] * 20
+        want[0:2], want[5:7], want[14], want[17] = [1, 2], [3, 1], 4, 2
+        self.assertEqual(list(struct.unpack_from('<20H', h, at)), want)
+        for k, own, arr in ((0, b'longA...', (7, 0, 8, 9)), (1, b'longB...', (7, 0, 8, 9))):
+            src = struct.unpack_from('<I', h, 320 + 4 * k)[0]
+            self.assertGreaterEqual(src, len(g.vh))
+            c, rows, a, n = struct.unpack_from('<4I', h, src)
+            self.assertEqual((c, rows, n), (5, 4, 20))
+            self.assertEqual(h[src + 16:src + 24], own)
+            cells = struct.unpack_from('<20H', h, src + a)
+            self.assertEqual((cells[0], cells[1], cells[5], cells[6]), arr)
+            self.assertEqual(sum(cells), sum(arr))
+        self.assertEqual(struct.unpack_from('<I', h, 112 + 64 + 36)[0], 312)   # grids 1 and 2 as they were
+        # when no used mod grows the grid, a set of grid 0's corner is an ordinary line
+        still = self.tmp / 'grow-none'
+        d = still / 'gridset' / 'romfs' / 'map' / 'ma9990.pieces'
+        d.mkdir(parents=True)
+        (d / 'pieces.txt').write_text(made + 'set winvhe grid 0 12 u32 5\n')
+        (still / 'romfs-enabled.txt').write_text('gridset\n')
+        out = self.run_check(still, self.tmp / 'grow-none-out')
+        self.assertIn('state 1', out)
+        self.assertNotIn('left out', out)
+        heads, _, report, _, _, _ = mp.combine(str(g.dir), [str(d)])
+        self.assertEqual(report, [])
+        self.assertEqual((self.tmp / 'grow-none-out' / 'ma9990.winvhe').read_bytes(), heads['winvhe'])
+        self.assertEqual(struct.unpack_from('<II', heads['winvhe'], 112 + 12)[0], 5)
+        self.assertEqual(struct.unpack_from('<II', heads['winvhe'], 112), (2, 2))
+        # grid 0's built fields are one mod's, as an entry is, and the lower mod's lines over them are left out line by
+        # line: clash: pinned (sets the near corner) has them, so grower's grow line and its cell change go while its
+        # tile change stays (bigbad is left out for its own line). both: its own set of the rows goes,
+        # its grow stays. late: grows, but is left out when its value is placed, so lowset keeps its corner.
+        game_cells = struct.unpack_from('<I', g.vh, 112 + 36)[0]
+        for case, order, lost, size in (
+                ('clash', [('pinned', 'set winvhe grid 0 24 u32 5\n', None),
+                           ('bigbad', 'grow winvhe grid 0 6 6\nset winvhe tile 9 0 u32 1\n',
+                            "pieces.txt line 4: no such entry in this game's tile"),
+                           ('grower', 'grow winvhe grid 0 3 3\nset winvhe cells0 4 0 u16 9\nset winvhe tile 0 12 u32 7\n',
+                            None)],
+                 ["grower: navmesh grid 0's size, tile, corners and cell table are pinned's (a higher mod); grower's grow line and navmesh cell changes are left "
+                  "out"], (2, 2)),
+                ('both', [('both', 'grow winvhe grid 0 3 3\nset winvhe grid 0 4 u32 2\n', None)],
+                 ["both: navmesh grid 0's size, tile, corners and cell table are built by its own grow line; its change to them is left out"], (3, 3)),
+                ('late', [('late', 'grow winvhe grid 0 3 3\nset winvhe tile 0 12 u8 @tile:0 300\n',
+                           "pieces.txt line 4: entry number 300 doesn't fit in 1 bytes"),
+                          ('lowset', 'set winvhe grid 0 24 u32 5\n', None)], [], (2, 2))):
+            root = self.tmp / ('grow-' + case)
+            dirs = []
+            for name, lines, _ in order:
+                d = root / name / 'romfs' / 'map' / 'ma9990.pieces'
+                d.mkdir(parents=True)
+                (d / 'pieces.txt').write_text(made + lines)
+                dirs.append(str(d))
+            (root / 'romfs-enabled.txt').write_text(''.join(o[0] + '\n' for o in order))
+            out = self.run_check(root, self.tmp / ('grow-%s-out' % case))
+            self.assertIn('state 1', out)
+            heads, _, report, _, _, _ = mp.combine(str(g.dir), dirs)
+            for name, _, why in order:
+                if why:
+                    line = '%s: map pieces left out: %s' % (name, why)
+                    self.assertIn(line, report)
+                    self.assertIn('line! ' + line, out)
+            self.assertEqual(sorted(r.split(':')[0] for r in report if 'left out:' in r),
+                             sorted(o[0] for o in order if o[2]), report)
+            self.assertEqual([r for r in report if 'grid 0' in r], lost, report)
+            self.assertEqual([x for x in out.splitlines() if x.startswith('line! ') and 'grid 0' in x],
+                             ['line! ' + x for x in lost], out)   # an attempt redone leaves none of its lines
+            h = heads['winvhe']
+            self.assertEqual((self.tmp / ('grow-%s-out' % case) / 'ma9990.winvhe').read_bytes(), h)
+            self.assertEqual(struct.unpack_from('<II', h, 112), size)
+            if case != 'both':
+                self.assertEqual(struct.unpack_from('<I', h, 112 + 24)[0], 5)
+            if case == 'clash':
+                self.assertEqual(struct.unpack_from('<I', h, 112 + 36)[0], game_cells)
+                self.assertEqual(h[game_cells:game_cells + 8], g.vh[game_cells:game_cells + 8])
+                self.assertEqual(struct.unpack_from('<I', h, mp.table_at(h, 'tile')[1] + 12)[0], 7)
+
+    def test_nav_tiles_open_at_first_read(self):
+        # navmesh tiles are found by one listing and opened at their first read: none at start; four threads reading
+        # at once (two on the same tiles at the same time) get the same bytes as the tool, each tile opened once; a
+        # tile replaced after the start at the same size is read as it is now, one of another size reads as zeros (one
+        # log line each, no end of the game), and the Mods tab sees both
+        g = self.game
+        n = 40
+
+        def tile(i):   # tile 5 starts like an xbc1 chunk whose header claims more than the file: a tile is checked by
+            # its size alone, in C and in the tool, so the mod stays in
+            b = bytes([i + 1]) * 1000 + bytes(range(256)) * 4 + bytes([i + 1]) * 24
+            return b'xbc1' + struct.pack('<III', 1, 99999, 99999) + b[16:] if i == 5 else b
+        mods = self.tmp / 'navmany'
+        d = mods / 'tiles' / 'romfs' / 'map' / 'ma9990.pieces'
+        d.mkdir(parents=True)
+        lines = ['xcx-map-pieces 1', 'made-from winvhe %d %016x' % (len(g.vh), mp.xxh64(g.vh))]
+        for i in range(n):
+            lines += ['add winvhe tile t%d' % i, 'chunk winvhe tile +t%d 4 T%02d.bin 2048' % (i, i)]
+            (d / ('t%02d.bin' % i)).write_bytes(tile(i))
+        (d / 'pieces.txt').write_text('\n'.join(lines) + '\n')   # names in another case: found as before
+        (mods / 'romfs-enabled.txt').write_text('tiles\n')
+        heads, layout, report, gsize, built, map_on = mp.combine(str(g.dir), [str(d)])
+        self.assertFalse([r for r in report if 'left out' in r], report)
+        data = bytearray(mp.readb(mp.game_file(str(g.dir), 'winvda')))
+        tiles = {}
+        for at, size, m, fn, blob, _ in layout['winvhe']:
+            data.extend(bytes(at - len(data)))
+            data[at:at + size] = blob
+            tiles[fn.lower()] = (at, size)
+        out = self.run_check(mods, self.tmp / 'navmany-out', extra={'THREADS': '1', 'SLOW_OPEN': '1',
+                                                                     'PREFETCH_OFF': '1'})
+        self.assertIn('opened-at-start 0', out)
+        self.assertIn('line tiles: %d map entries (%d added), 0 lost to higher mods' % (n, n), out)
+        self.assertIn('threads ok, same 1, opened %d' % n, out)
+        self.assertIn('opened %d\n' % n, out)
+        self.assertEqual((self.tmp / 'navmany-out' / 'ma9990.winvda').read_bytes(), bytes(data))
+        self.assertIn('changed 0', out)
+        # an open-file limit the mod's tiles don't fit in (with the 256 the game keeps): left out at start, as when
+        # every piece was opened there, and nothing is opened
+        out = self.run_check(mods, self.tmp / 'navcap-out', extra={'OPEN_MAX': str(256 + n - 1)})
+        self.assertIn("line! tiles: map pieces left out: T39.bin can't be opened (too many open files?)", out)
+        self.assertIn('state -1', out)
+        self.assertIn('opened 0' + chr(10), out)
+        out = self.run_check(mods, self.tmp / 'navcap2-out', extra={'OPEN_MAX': str(256 + n)})
+        self.assertIn('state 1', out)
+        # the background opens: every tile, each once, while four threads read (the same bytes)
+        out = self.run_check(mods, self.tmp / 'navpre-out', extra={'THREADS': '1', 'SLOW_OPEN': '1'}, log=True)
+        self.assertIn('threads ok, same 1', out)
+        self.assertIn('opened %d\n' % n, out)
+        self.assertIn('opened in the background', out)
+        self.assertEqual((self.tmp / 'navpre-out' / 'ma9990.winvda').read_bytes(), bytes(data))
+        # each change alone, in its own run, so the Mods tab check is seen to notice each
+        for env, line in (({'GROWN': str(d / 't07.bin')}, 'changed-grown 1'),
+                          ({'SWAP': str(d / 't03.bin')}, 'changed-swap 1'),
+                          ({'GONE': str(d / 't11.bin')}, 'changed-gone 1')):
+            for i in range(n):   # the tiles as they were
+                (d / ('t%02d.bin' % i)).write_bytes(tile(i))
+            out = self.run_check(mods, self.tmp / 'navone-out', extra=dict(env, PREFETCH_OFF='1', RETRY_MS='60000'),
+                                 log=True)
+            self.assertIn(line, out)
+            if 'GONE' in env:   # its reads come within the pause after the failed open: one try, the rest zeros
+                self.assertEqual(out.count("t11.bin can't be opened (gone, or held by another program); tried again"),
+                                 1, out)
+                self.assertNotIn('until the next start', out)
+        for i in range(n):
+            (d / ('t%02d.bin' % i)).write_bytes(tile(i))
+        out = self.run_check(mods, self.tmp / 'navswap-out', extra={'SWAP': str(d / 't03.bin'),
+                                                                    'GROWN': str(d / 't07.bin'),
+                                                                    'GONE': str(d / 't11.bin'),
+                                                                    'PREFETCH_OFF': '1', 'RETRY_MS': '0'}, log=True)
+        self.assertNotIn('FATAL', out)
+        self.assertEqual(out.count('at the same size: it is read as it is now'), 1, out)
+        self.assertEqual(out.count('changed size since the game started; it reads as zeros'), 1, out)
+        self.assertEqual(out.count("t11.bin can't be opened (gone, or held by another program); tried again"), 2, out)
+        self.assertEqual(out.count("t11.bin can't be opened (gone, or held by another program); it reads as zeros"), 1,
+                         out)
+        at, size = tiles['t03.bin']
+        data[at:at + size] = b'Z' * size
+        for name in ('t07.bin', 't11.bin'):
+            at, size = tiles[name]
+            data[at:at + size] = bytes(size)
+        self.assertEqual((self.tmp / 'navswap-out' / 'ma9990.winvda').read_bytes(), bytes(data))
 
 
 if __name__ == '__main__':

@@ -36,6 +36,8 @@ static float g_bottom;                   // opt_reserve_bottom: kept free under 
 static bool g_disable_next;              // opt_disable_next: the next row is greyed out with g_disable_note
 static UiTextId g_disable_note;
 static bool g_indent_next;               // opt_indent_next: the next row is a sub-row
+static bool g_mark_next, g_mark_flip;    // opt_mark_next: the next row takes a mark; X / right-click asked to flip it
+static const char *g_mark_note;          // opt_mark_next: shown under the next row's value (NULL none)
 // The rows of this frame's page: how many, which one has the controller / keyboard cursor (-1 none) and its id, and the
 // row that had it last frame (opt_end scrolls to the page's ends when the cursor arrives on its first or last row).
 static int g_rows, g_cursor_row;
@@ -75,6 +77,13 @@ void opt_disable_next(UiTextId note) {
 }
 
 void opt_indent_next(void) { g_indent_next = true; }
+
+void opt_mark_next(const char *note) {
+    g_mark_next = true;
+    g_mark_note = note;
+}
+
+bool opt_mark_flipped(void) { return g_mark_flip; }
 
 static void geom_page(const char *id);   // test hooks: XCX_MENU_GEOM
 
@@ -292,6 +301,12 @@ static int row(const char *key, UiTextId label, UiTextId desc, const RowView &v)
     }
     bool hov = ImGui::IsItemHovered(), foc = ImGui::IsItemFocused() && ImGui::GetCurrentContext()->NavCursorVisible;
     int step = clicked && !off ? 2 : 0;
+    bool mark = g_mark_next && !off;
+    g_mark_next = false;
+    g_mark_flip = mark && ((foc && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceUp, false)) ||
+                           (hov && ImGui::IsMouseClicked(ImGuiMouseButton_Right)));
+    // X is ImGui's text input key, which activates the selected row as A does: the row owns it while it takes a mark
+    if (mark && foc) ImGui::SetKeyOwner(ImGuiKey_GamepadFaceUp, ImGui::GetItemID());
     g_held = false;
     if (foc && !off) {
         // the left stick arrives as the D-pad (menu.cpp pad_events)
@@ -441,7 +456,9 @@ bool opt_toggle(const char *key, UiTextId label, UiTextId desc, bool inverted) {
 bool opt_row_text(const char *id, const char *label, const char *desc, bool on) {
     g_own_label = label;
     g_own_desc = desc;
-    RowView v = {menu_text(on ? UI_MENU_ON : UI_MENU_OFF), false, false, NULL, true};
+    const char *note = g_mark_next ? g_mark_note : NULL;
+    g_mark_note = NULL;
+    RowView v = {menu_text(on ? UI_MENU_ON : UI_MENU_OFF), false, false, note, true};
     int step = row(id, UI_MENU_ON, UI_MENU_ON, v);
     g_own_label = g_own_desc = NULL;
     return step != 0;   // any step flips it
@@ -452,7 +469,9 @@ int opt_choice_text(const char *id, const char *label, const char *desc, const c
     if (cur < 0 || cur >= n) cur = 0;
     g_own_label = label;
     g_own_desc = desc;
-    RowView v = {names[cur], false, true, NULL, true};   // no "default" mark, as the on / off rows of cheats
+    const char *note = g_mark_next ? g_mark_note : NULL;
+    g_mark_note = NULL;
+    RowView v = {names[cur], false, true, note, true};   // no "default" mark, as the on / off rows of cheats
     int step = row(id, UI_MENU_ON, UI_MENU_ON, v);
     g_own_label = g_own_desc = NULL;
     if (!step) return -1;

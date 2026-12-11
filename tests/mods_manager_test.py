@@ -8,12 +8,16 @@ import io
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+import time
+import tracemalloc
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -198,6 +202,60 @@ class ModsTest(unittest.TestCase):
         self.assertEqual(self.states()['needy'], 'On. Needs: globe')
         os.utime(caps, (exe.stat().st_mtime + 60,) * 2)   # the game started since
         self.assertEqual(self.states()['needy'], 'On, not loaded: needs globe')
+
+    def test_a_capabilities_file_from_the_future_is_not_used(self):
+        # not one the game wrote at its last start, and it would stay newer than every exe installed after it
+        self.needy('needy', '{"requires": ["globe"]}')
+        self.caps('globe on\n')
+        caps = self.dest / 'mods' / mods.CAPABILITIES
+        os.utime(caps, (time.time() + 3600,) * 2)
+        self.assertEqual(self.states()['needy'], 'On. Needs: globe')
+        os.utime(caps, (time.time(),) * 2)
+        self.assertEqual(self.states()['needy'], 'On')
+
+    def test_only_regular_files_of_a_sane_size_are_read(self):
+        # the window lists the mods whatever is in the files' places: nothing is opened that could block or fill memory
+        self.needy('needy', '{"requires": ["globe"]}')
+        root = self.dest / 'mods'
+        caps = root / mods.CAPABILITIES
+        line = b'globe on\n'
+        caps.write_bytes(line + b'#' * (mods.CAPABILITIES_MAX - 1 - len(line)))
+        self.assertEqual(mods.read_capabilities(root), {'globe': True})
+        caps.write_bytes(line + b'#' * (mods.CAPABILITIES_MAX - len(line)))   # one byte more
+        self.assertIsNone(mods.read_capabilities(root))
+        self.assertEqual(self.states()['needy'], 'On. Needs: globe')
+        manifest = root / 'needy' / 'mod.json'
+        size = manifest.stat().st_size
+        self.assertIsNotNone(mods.read_regular(manifest, size + 1))
+        self.assertIsNone(mods.read_regular(manifest, size))   # the limit itself is too big, as in plat_file_read
+        # a mod.json is read below plat_file_read's 1 GiB, and takes the memory of its own size, not of the limit
+        tracemalloc.start()
+        try:
+            self.assertEqual(mods.requires_unmet(root / 'needy', {}), (1, ['globe']))
+            self.assertLess(tracemalloc.get_traced_memory()[1], 4 << 20)
+        finally:
+            tracemalloc.stop()
+        sized = lambda n: mock.patch.object(mods.os, 'stat', return_value=mock.Mock(st_mode=stat.S_IFREG, st_size=n))
+        with mock.patch.object(mods, 'open', mock.mock_open(read_data=b'{"requires": ["globe"]}'), create=True) as opened:
+            with sized((1 << 30) - 1):
+                self.assertEqual(mods.requires_unmet(root / 'needy', {}), (1, ['globe']))
+            opened.reset_mock()
+            with sized(1 << 30):
+                self.assertEqual(mods.requires_unmet(root / 'needy', {}), (0, []))
+            opened.assert_not_called()
+        special = [Path.mkdir] + ([os.mkfifo] if hasattr(os, 'mkfifo') else [])   # a folder; on Linux a FIFO too
+        for make in special:
+            for path in (caps, manifest):
+                path.unlink()
+                make(path)
+            with mock.patch.object(mods, 'open', create=True) as opened:   # opening a FIFO would wait for a writer
+                self.assertIsNone(mods.read_capabilities(root))
+                self.assertEqual(mods.requires_unmet(root / 'needy', {}), (0, []))   # as a mod.json that is not there
+                opened.assert_not_called()
+            self.assertEqual(self.states()['needy'], 'On')
+            for path in (caps, manifest):
+                path.rmdir() if path.is_dir() else path.unlink()
+                path.write_bytes(b'x')
 
     def test_the_capabilities_file_is_read_line_by_line(self):
         self.put('x/romfs/a.bin')

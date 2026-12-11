@@ -347,7 +347,7 @@ def read_regular(path, limit, empty=False):
         if not stat.S_ISREG(st.st_mode) or not (0 if empty else 1) <= st.st_size < limit:
             return None
         with open(path, 'rb') as f:
-            return f.read(limit)
+            return f.read(st.st_size)   # not limit: read(n) sets n bytes aside whatever the file holds
     except OSError:
         return None
 

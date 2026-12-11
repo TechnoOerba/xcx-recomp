@@ -651,6 +651,22 @@ class ModState(unittest.TestCase):
         self.assertEqual(mods.read_capabilities(self.mods), {'globe': False, 'moon': True})
         self.assertTrue(caps.read_text().startswith('#'))
 
+    def test_the_capabilities_are_written_into_a_linked_mods_folder_but_make_none(self):
+        # mods moved to another drive: a symbolic link, or on Windows a junction (which needs no rights)
+        link = Path(self.tmp.name) / 'linked'
+        if os.name == 'nt':
+            import _winapi
+            _winapi.CreateJunction(str(self.mods), str(link))
+        else:
+            link.symlink_to(self.mods, target_is_directory=True)
+        self.run_script('cap globe 1', 'publish', env={'XCX_MOD_DIR': str(link)})
+        self.assertEqual(mods.read_capabilities(self.mods), {'globe': True})
+        os.rmdir(link) if os.name == 'nt' else link.unlink()   # the link alone, not what it leads to
+        missing = Path(self.tmp.name) / 'no-mods'
+        out = self.run_script('cap globe 1', 'publish', env={'XCX_MOD_DIR': str(missing)})
+        self.assertFalse(missing.exists())
+        self.assertFalse([line for line in out if 'NOT written' in line])   # not tried, rather than tried and failed
+
     def test_setup_reads_requires_as_the_game_does(self):
         # installer/mods.py's requires_unmet is a port of mod_requires_unmet: every verdict and name the same
         base = ['{"requires": ["globe"]}', '{"requires": ["globe", "tides", "moon"]}', '{"requires": []}', '{}',

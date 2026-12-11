@@ -98,6 +98,7 @@
 #include "map_overlay.h"
 
 #include <ctype.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -107,6 +108,7 @@
 #include "file_patch.h"
 #include "fs.h"
 #include "host.h"
+#include "map_place.h"
 #include "mod_zip.h"
 #include "platform/platform.h"
 #include "romfs_mods.h"
@@ -122,6 +124,9 @@
 #define MAX_COLI_FILE (256u << 20)  // a collision file, the game's or built
 #define COLI_NAME 33                // a collision file's name: 1 to 32 of [a-z0-9_]
 #define COLI_HEAD 36                // a bodies file's header
+#define MAX_PLACES 4096             // placements, all mods together
+#define SITE_REACH 3000.0f          // placements of one group within this of a site's first one (x and z) share its clone
+#define MAX_CHUNK (256u << 20)      // a group chunk read to place models in it
 #define NAV_GROW_MAX 255            // a grown navmesh grid's columns or rows (255 x 300 m = 76.5 km): our own cap,
                                     // well past what a region needs, that keeps every cell's number under 0xffff
 
@@ -335,6 +340,8 @@ typedef struct {
     int kept;
 } Op;
 typedef struct { int16_t table; char name[48]; uint32_t index; } Added;
+// A place line: a prop of a group entry (the game's or an added one of the mod) set down at a spot.
+typedef struct { int64_t entry; MapPlace p; uint32_t line; } Place;
 // A file a mod's lines name: where it is, what check_files found, and how it is served.
 typedef struct {
     char name[200];                   // as pieces.txt names it
@@ -382,6 +389,8 @@ typedef struct {
     int nadds, adds_cap;
     Piece *paths;
     int npaths, paths_cap;
+    Place *places;
+    int nplaces, places_cap;
     int64_t pieces_size, pieces_time; // of pieces.txt, for map_overlay_changed
     uint8_t uses[NFILE];              // its lines change header f (and so its data file)
     int kept, lost;                   // entries
@@ -419,6 +428,21 @@ typedef struct {
     uint64_t out_n, out_hash;
     int bodies, changed, mods;        // added bodies, changed game bodies, mods in it
 } Coli;
+
+// The placements of one group around one spot, from every used mod (top first): built into an added group entry of
+// their own (dst), whose chunk is the source group's chunk (src, as the header has it after the mods' changes) with
+// only these instances (runtime/map_place.c). Places never clash: each mod's are kept.
+typedef struct {
+    uint32_t src, dst;
+    float x, z;                       // the first placement's spot
+    MapPlace *p;
+    int np, cap;
+    int mods[4], nmods_in;            // mods placing here (the first four), for the log
+    uint8_t *mem;                     // the built chunk (xbc1), served from memory
+    uint64_t mem_n;
+} Site;
+static Site *sites;
+static int nsites, sites_cap;
 
 static PlatMutex lock = PLAT_MUTEX_INIT;
 static volatile int state;            // 0 not built, 1 on, -1 off
@@ -492,6 +516,22 @@ static int number(const char *s, uint64_t *v) {
     *v = x;
     return 1;
 }
+// A plain decimal number with an optional sign and fraction (no exponent, no inf/nan), at most 1,000,000 in size.
+static int real(const char *s, float *v) {
+    const char *p = s + (*s == '-' || *s == '+');
+    int digits = 0, dot = 0;
+    for (; *p; p++) {
+        if (*p == '.' && !dot) dot = 1;
+        else if (*p >= '0' && *p <= '9') digits++;
+        else return 0;
+    }
+    if (!digits || digits > 16) return 0;
+    double d = strtod(s, NULL);
+    if (!(d >= -1e6 && d <= 1e6)) return 0;
+    *v = (float)d;
+    return 1;
+}
+
 static int hex64(const char *s, uint64_t *v) {   // exactly 16 hex digits
     if (strlen(s) != 16) return 0;
     uint64_t x = 0;
@@ -664,8 +704,8 @@ static int parse(Mod *m, char *text, const uint64_t *gn, const uint64_t *gh_hash
         lineno++;
         char *hash = strchr(p, '#');
         if (hash) *hash = 0;
-        char *tok[8];
-        int nt = tokens(p, tok, 8);
+        char *tok[12];
+        int nt = tokens(p, tok, 12);
         if (!nt) continue;
 #define BAD(...)                                                                                          \
     do {                                                                                                  \
@@ -735,6 +775,27 @@ static int parse(Mod *m, char *text, const uint64_t *gn, const uint64_t *gh_hash
             snprintf(m->adds[m->nadds].name, sizeof m->adds[0].name, "%s", tok[3]);
             m->nadds++;
             uses[f] = 1;
+            continue;
+        }
+        if (!strcmp(tok[0], "place")) {
+            // place wismhd group <entry> <prop> <x> <y> <z> <yaw> <scale> <base|origin>
+            Place q = {0};
+            uint64_t prop;
+            float v[5];
+            int ok = nt == 11 && file_of(tok[1]) == F_MAP && !strcmp(tok[2], "group") &&
+                     entry_ref(m, table_named("group", F_MAP), tok[3], &q.entry) && number(tok[4], &prop) &&
+                     prop <= 0xffff && (!strcmp(tok[10], "base") || !strcmp(tok[10], "origin"));
+            for (int k = 0; ok && k < 5; k++) ok = real(tok[5 + k], &v[k]);
+            if (!ok)
+                BAD("place wismhd group <entry> <prop> <x> <y> <z> <yaw> <scale> <base|origin> (numbers like -5200.5)");
+            if (!(v[4] >= 0.01f && v[4] <= 100.0f)) BAD("place: scale %.20s outside 0.01 to 100", tok[9]);
+            q.p = (MapPlace){(uint32_t)prop, {v[0], v[1], v[2]}, v[3], v[4], (uint8_t)(tok[10][0] == 'b')};
+            q.line = (uint32_t)lineno;
+            void *g = grow(m->places, &m->places_cap, m->nplaces, sizeof *m->places);
+            if (!g) BAD("out of memory");
+            m->places = g;
+            m->places[m->nplaces++] = q;
+            uses[F_MAP] = 1;
             continue;
         }
         Op o = {0};
@@ -1419,6 +1480,79 @@ static int nav_field(const Op *o) {
 
 enum { PLAN_OK = -1, PLAN_NOMEM = -2 };
 
+static void sites_free(void) {
+    for (int k = 0; k < nsites; k++) {
+        free(sites[k].p);
+        free(sites[k].mem);
+    }
+    free(sites);
+    sites = NULL;
+    nsites = sites_cap = 0;
+}
+
+// The used mods' placements, top mod first, gathered into sites (see Site): a placement joins the first site of its
+// source group whose first spot is within SITE_REACH in x and z, else starts one, which gets the next added group
+// entry (after every mod's own added entries). PLAN_OK, PLAN_NOMEM, or the index of a mod to leave out (why set).
+static int plan_sites(const uint64_t *gn, Plan *pl) {
+    sites_free();
+    const int TG = table_named("group", F_MAP);
+    int total = 0;
+    for (int i = 0; i < nmods; i++) {
+        Mod *m = &mods[i];
+        if (!m->used) continue;
+        for (int k = 0; k < m->nplaces; k++) {
+            const Place *q = &m->places[k];
+            if (pl->count[TG] == UINT32_MAX || (q->entry >= 0 && (uint64_t)q->entry >= pl->count[TG])) {
+                snprintf(m->why, sizeof m->why, "pieces.txt line %u: no such entry in this game's group", q->line);
+                return i;
+            }
+            if (++total > MAX_PLACES) {
+                snprintf(m->why, sizeof m->why, "its placements would pass %d with the mods above it", MAX_PLACES);
+                return i;
+            }
+            uint32_t src = index_of(m, q->entry);
+            Site *t = NULL;
+            for (int j = 0; j < nsites && !t; j++)
+                if (sites[j].src == src && fabsf(sites[j].x - q->p.pos[0]) <= SITE_REACH &&
+                    fabsf(sites[j].z - q->p.pos[2]) <= SITE_REACH)
+                    t = &sites[j];
+            if (!t) {
+                void *g = grow(sites, &sites_cap, nsites, sizeof *sites);
+                if (!g) return PLAN_NOMEM;
+                sites = g;
+                t = &sites[nsites++];
+                memset(t, 0, sizeof *t);
+                t->src = src;
+                t->dst = pl->count[TG] + pl->extra[TG]++;
+                t->x = q->p.pos[0];
+                t->z = q->p.pos[2];
+            }
+            void *g = grow(t->p, &t->cap, t->np, sizeof *t->p);
+            if (!g) return PLAN_NOMEM;
+            t->p = g;
+            t->p[t->np++] = q->p;
+            int seen = 0;
+            for (int j = 0; j < t->nmods_in && j < 4; j++) seen |= t->mods[j] == i;
+            if (!seen && t->nmods_in < 4) t->mods[t->nmods_in] = i;
+            if (!seen) t->nmods_in++;
+        }
+    }
+    if (nsites) {   // the map header grows by the sites' entries too
+        uint64_t n = gn[F_MAP];
+        for (int t = 0; t < NTABLE; t++) {
+            uint32_t extra = tables[t].link >= 0 ? pl->extra[tables[t].link] : pl->extra[t];
+            if (tables[t].file == F_MAP && extra) n = align_up(n, 16) + (uint64_t)(pl->count[t] + extra) * tables[t].esize;
+        }
+        if (n > MAX_HEADER) {
+            int i = sites[nsites - 1].mods[0];
+            snprintf(mods[i].why, sizeof mods[i].why, "its placements would make the wismhd header too big");
+            return i;
+        }
+        pl->hd_n[F_MAP] = n;
+    }
+    return PLAN_OK;
+}
+
 // Grid 0's size, tile, corners and cell table are one thing, had by one mod as an entry is: the top used mod that
 // grows the grid or sets them. Under a grower, the other mods' lines setting them are left out; under a setter, the
 // other mods' grow lines are, with their cells0 lines (numbered for a grid that isn't built). Line by line, with a line
@@ -1511,6 +1645,8 @@ static int plan(uint8_t *const *gh, const uint64_t *gn, const uint64_t *game_da,
             pl->hd_n[f] = n;
         }
     }
+    int bad = plan_sites(gn, pl);
+    if (bad != PLAN_OK) return bad;
     for (int t = 0; t < NTABLE; t++)
         if (tables[t].link >= 0) pl->extra[t] = pl->extra[tables[t].link];
     if (pl->nav.on) pl->count[CELLS0_TABLE] = pl->nav.c * pl->nav.r;
@@ -1607,12 +1743,150 @@ static int seg_order(const void *a, const void *b) {   // places never overlap, 
     return x < y ? -1 : x > y;
 }
 
+static void sites_free(void);
 static void served_free(void) {
     for (int f = 0; f < NFILE; f++) {
         free(served[f].hd);
         free(served[f].seg);
         memset(&served[f], 0, sizeof served[f]);
     }
+    sites_free();   // their chunks are served segments
+}
+
+static PlatFile *piece_file(Piece *x);
+
+// n bytes of the served map data at pos, all inside the game's bytes or inside one piece (a chunk is); 0 if not.
+static int data_read(const Served *s, uint64_t pos, uint8_t *b, uint64_t n) {
+    if (pos + n <= s->game_n) {
+        uint64_t got = 0;
+        return !romfs_read(&got, ard_h, (int64_t)(s->game_at + pos), b, n) && got == n;
+    }
+    for (int k = 0; k < s->nseg; k++) {
+        const Seg *g = &s->seg[k];
+        if (pos < g->off || pos + n > g->off + g->len) continue;
+        if (g->mem) {
+            memcpy(b, g->mem + (pos - g->off), (size_t)n);
+            return 1;
+        }
+        PlatFile *pf = piece_file(g->x);
+        if (!pf) return 0;
+        for (uint64_t r = 0; r < n;) {
+            int64_t got = plat_file_pread(pf, b + r, n - r > (1u << 30) ? 1u << 30 : (uint32_t)(n - r), pos - g->off + r);
+            if (got <= 0) return 0;
+            r += (uint64_t)got;
+        }
+        return 1;
+    }
+    return 0;
+}
+
+// The unpacked chunk of group entry e of the served map header; NULL (why set) if it can't be read.
+static uint8_t *group_chunk(uint32_t e, uint64_t *n, char *why, size_t cap) {
+    const Served *s = &served[F_MAP];
+    uint32_t count, off;
+    const int TG = table_named("group", F_MAP);
+    if (!table_at(s->hd, s->hd_n, TG, &count, &off) || e >= count) {
+        snprintf(why, cap, "group %u is not in the header", e);
+        return NULL;
+    }
+    const uint8_t *ent = s->hd + off + 64ull * e;
+    uint64_t at = rd32(ent + 52);
+    uint8_t head[48];
+    if (!data_read(s, at, head, 48) || memcmp(head, "xbc1", 4) || rd32(head + 4) != 1 || rd32(head + 8) > MAX_CHUNK ||
+        rd32(head + 12) < 6) {
+        snprintf(why, cap, "group %u's chunk is not a zlib xbc1 chunk", e);
+        return NULL;
+    }
+    uint32_t un = rd32(head + 8), packed = rd32(head + 12);
+    uint8_t *raw = malloc(packed), *body = malloc(un ? un : 1);
+    if (!raw || !body || !data_read(s, at + 48, raw, packed) || !mod_inflate(raw + 2, packed - 6, body, un)) {
+        snprintf(why, cap, "group %u's chunk can't be read or unpacked", e);
+        free(raw);
+        free(body);
+        return NULL;
+    }
+    free(raw);
+    *n = un;
+    return body;
+}
+
+// Builds each site's chunk (runtime/map_place.c, from the source group's chunk as served) and its added group entry:
+// the source's entry with the box over the placements and the chunk pointer at the built chunk, served from memory
+// after the data. A site whose placements can't be made (a prop with no instance in its group, an unreadable chunk)
+// gets an entry that draws nothing, and a line naming the mods. 0 only when out of memory.
+static int place_sites(void) {
+    Served *s = &served[F_MAP];
+    const int TG = table_named("group", F_MAP);
+    uint32_t count, off;
+    if (!table_at(s->hd, s->hd_n, TG, &count, &off)) return 1;   // (plan checked it)
+    for (int k = 0; k < nsites; k++) {
+        Site *t = &sites[k];
+        char why[200] = "", who[300] = "";
+        for (int j = 0; j < t->nmods_in && j < 4; j++)
+            snprintf(who + strlen(who), sizeof who - strlen(who), "%s%s", j ? ", " : "", mods[t->mods[j]].id);
+        if (t->nmods_in > 4) snprintf(who + strlen(who), sizeof who - strlen(who), " and %d more", t->nmods_in - 4);
+        uint64_t n = 0;
+        uint8_t *src = group_chunk(t->src, &n, why, sizeof why), *out = NULL;
+        size_t out_n = 0;
+        float lo[3], hi[3];
+        int ok = src && map_place_group(src, (size_t)n, t->p, t->np, &out, &out_n, lo, hi, why, sizeof why);
+        if (!ok && src) {   // an entry that draws nothing, so the header stays whole
+            ok = map_place_group(src, (size_t)n, NULL, 0, &out, &out_n, lo, hi, why + strlen(why),
+                                 sizeof why - strlen(why));
+            for (int q = 0; q < 3; q++) lo[q] = hi[q] = 0;
+            say(1, "%s: %d placement%s from group %u left out: %s", who, t->np, t->np == 1 ? "" : "s", t->src, why);
+        }
+        free(src);
+        if (!ok) {   // the entry: the source's own (a second group drawing the same), so nothing points at no chunk
+            if (!src)
+                say(1, "%s: %d placement%s from group %u left out: %s", who, t->np, t->np == 1 ? "" : "s", t->src, why);
+            memcpy(s->hd + off + 64ull * t->dst, s->hd + off + 64ull * t->src, 64);
+            continue;
+        }
+        size_t zn = 0;
+        uint8_t *z = zlib_stored(out, out_n, &zn);
+        free(out);
+        uint64_t len = align_up(48 + zn, 16);
+        t->mem = z ? calloc(1, len) : NULL;
+        if (!t->mem) {
+            free(z);
+            return 0;
+        }
+        memcpy(t->mem, "xbc1", 4);
+        wr32(t->mem + 4, 1);
+        wr32(t->mem + 8, (uint32_t)out_n);
+        wr32(t->mem + 12, (uint32_t)zn);
+        memcpy(t->mem + 20, "placed", 6);
+        memcpy(t->mem + 48, z, zn);
+        free(z);
+        t->mem_n = len;
+        uint64_t at = align_up(s->da_n, DATA_ALIGN);
+        if (at + len > 0xffffffffull) {
+            say(1, "%s: placements from group %u left out: the map data would pass 4 GB", who, t->src);
+            memcpy(s->hd + off + 64ull * t->dst, s->hd + off + 64ull * t->src, 64);
+            continue;
+        }
+        Seg *q = grow(s->seg, &s->seg_cap, s->nseg, sizeof *q);
+        if (!q) return 0;
+        s->seg = q;
+        s->seg[s->nseg++] = (Seg){at, len, NULL, t->mem};
+        s->da_n = at + len;
+        uint8_t *e = s->hd + off + 64ull * t->dst;
+        memcpy(e, s->hd + off + 64ull * t->src, 64);
+        float c[3];
+        for (int i = 0; i < 3; i++) c[i] = (lo[i] + hi[i]) / 2;
+        memcpy(e, hi, 12);
+        memcpy(e + 12, lo, 12);
+        memcpy(e + 24, c, 12);
+        wr32(e + 52, (uint32_t)at);
+        wr32(e + 56, (uint32_t)out_n);
+        say(0, "%s: %d model%s placed from group %u at (%.0f, %.0f) as group %u", who, t->np, t->np == 1 ? "" : "s",
+            t->src, t->x, t->z, t->dst);
+        rt_log("map pieces: group %u built (%llu bytes, xxh64 %016llx)", t->dst, (unsigned long long)out_n,
+               (unsigned long long)xxh64(t->mem, (size_t)len));
+    }
+    if (s->nseg > 1) qsort(s->seg, (size_t)s->nseg, sizeof(Seg), seg_order);
+    return 1;
 }
 
 static int coli_check(const uint8_t *arh, uint64_t an);
@@ -2303,9 +2577,19 @@ static int build(void) {   // 1 when the overlay is on
         on = served_any;
     }
     if (on) {
+        for (int f = 0; f < NFILE; f++)
+            if (map_changed[f]) served[f].game_at = da_at[f];
+        if (nsites && map_changed[F_MAP] && !place_sites()) {   // out of memory: all off, as when the map can't be
+            for (int i = 0; i < nmods; i++) mod_release(&mods[i]);   // put together
+            served_free();
+            coli_free();
+            say(1, "out of memory placing models; map pieces off");
+            on = 0;
+        }
+    }
+    if (on) {
         for (int f = 0; f < NFILE; f++) {
             if (!map_changed[f]) continue;
-            served[f].game_at = da_at[f];
             served[f].hd_hash = xxh64(served[f].hd, (size_t)served[f].hd_n);
         }
         for (int i = 0; i < nmods; i++) {
@@ -2406,9 +2690,11 @@ static int build(void) {   // 1 when the overlay is on
     for (int i = 0; i < nmods; i++) {   // the lines are in the built headers; map_overlay_changed needs only the files
         free(mods[i].ops);
         free(mods[i].adds);
+        free(mods[i].places);
         mods[i].ops = NULL;
         mods[i].adds = NULL;
-        mods[i].ops_cap = mods[i].adds_cap = 0;
+        mods[i].places = NULL;
+        mods[i].ops_cap = mods[i].adds_cap = mods[i].places_cap = 0;
     }
     return on;
 }

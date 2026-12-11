@@ -415,7 +415,7 @@ class MapOverlayTest(unittest.TestCase):
             extra = [str(stub / 'sdl_stub.c')]
         subprocess.run([clang(), '-std=gnu11', '-O1', '-Wall',
                         f'-I{stub}', f'-I{rt}', f'-I{rt / "platform"}', *extra, str(ROOT / 'tests/map_overlay_check.c'),
-                        str(rt / 'mod_zip.c'), str(rt / f'platform/{plat}.c'), str(rt / 'platform/common.c'), *libs,
+                        str(rt / 'map_place.c'), str(rt / 'mod_zip.c'), str(rt / f'platform/{plat}.c'), str(rt / 'platform/common.c'), *libs,
                         '-o', str(exe)], check=True)
         cls.exe = exe
         cls.game = Game(cls.tmp / 'game')

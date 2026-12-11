@@ -1022,6 +1022,22 @@ def number(s):
     return int(s) if s and len(s) <= 19 and all('0' <= c <= '9' for c in s) else None
 
 
+def f32(v):
+    """v rounded to a 32-bit float, as C's (float) cast."""
+    return struct.unpack('<f', struct.pack('<f', v))[0]
+
+
+def real(s):
+    """A plain decimal number (optional sign and fraction, no exponent), at most 1,000,000 in size, as a 32-bit float
+    (runtime/map_overlay.c real()); None otherwise."""
+    p = s[1:] if s[:1] in '+-' else s
+    digits = sum(c.isdigit() and c.isascii() for c in p)
+    if not p or any(not (c.isascii() and c.isdigit()) and c != '.' for c in p) or p.count('.') > 1 or             not 0 < digits <= 16:
+        return None
+    d = float(s)
+    return f32(d) if -1e6 <= d <= 1e6 else None
+
+
 def safe_path(p):
     """One plain file name in the pieces folder (runtime/map_overlay.c safe_path): ASCII, no '/' or '~', not '.',
     '..', ending in a dot or space, or a Windows device name (spaces before the extension dropped, as Windows does)."""
@@ -1202,6 +1218,17 @@ def parse(folder, game_hash):
                     if number(tok[6]) >> (8 * w):
                         bad('value %s too big for %s' % (tok[6][:20], tok[5]))
             ops.append(tuple(tok + [n]))
+        elif tok[0] == 'place':
+            # place wismhd group <entry> <prop> <x> <y> <z> <yaw> <scale> <base|origin>
+            v = [real(t) for t in tok[5:10]] if len(tok) == 11 else [None]
+            prop = number(tok[4]) if len(tok) == 11 else None
+            if len(tok) != 11 or tok[1] != 'wismhd' or tok[2] != 'group' or not entry_ok('group', tok[3]) or \
+                    prop is None or prop > 0xffff or tok[10] not in ('base', 'origin') or None in v:
+                bad('place wismhd group <entry> <prop> <x> <y> <z> <yaw> <scale> <base|origin> (numbers like -5200.5)')
+            if not f32(0.01) <= v[4] <= f32(100.0):
+                bad('place: scale %s outside 0.01 to 100' % tok[9][:20])
+            ops.append(('place', tok[3], prop) + tuple(v) + (tok[10] == 'base', n))
+            uses.add('wismhd')
         elif tok[0] == 'fix':
             if len(tok) != 7 or tok[4] not in T:
                 bad('fix <file> <at> <u16|u32> <table> <entry> <recorded>')
@@ -1482,6 +1509,37 @@ def plan(gh, gsize, mods, parsed, report):
                 size = nav_end(nav, size)
             if size > MAX_HEADER:
                 raise Left(k, 'its added entries would make the %s header too big' % f)
+    # sites (runtime/map_overlay.c plan_sites): the placements, top mod first, by source group and spot; each site
+    # gets the next added group entry
+    sites, total = [], 0
+    for k, (ops, _, _) in enumerate(parsed):
+        for op in ops:
+            if op[0] != 'place':
+                continue
+            if count['group'] is None or (not op[1].startswith('+') and int(op[1]) >= count['group'][0]):
+                raise Left(k, "pieces.txt line %d: no such entry in this game's group" % op[-1])
+            total += 1
+            if total > MAX_PLACES:
+                raise Left(k, 'its placements would pass %d with the mods above it' % MAX_PLACES)
+            src = index[(k, 'group', op[1][1:])] if op[1].startswith('+') else int(op[1])
+            x, z = op[3], op[5]
+            t = next((t for t in sites if t['src'] == src and abs(t['x'] - x) <= SITE_REACH and
+                      abs(t['z'] - z) <= SITE_REACH), None)
+            if t is None:
+                t = {'src': src, 'dst': count['group'][0] + extra['group'], 'x': x, 'z': z, 'p': [], 'mods': []}
+                extra['group'] += 1
+                sites.append(t)
+            t['p'].append(op[2:9])
+            if k not in t['mods']:
+                t['mods'].append(k)
+    if sites:
+        size = len(gh['wismhd'])
+        for n in file_tables('wismhd'):
+            e = extra[T[n]['link']] if T[n]['link'] else extra[n]
+            if e:
+                size += (-size % 16) + (count[n][0] + e) * T[n]['esize']
+        if size > MAX_HEADER:
+            raise Left(sites[-1]['mods'][0], 'its placements would make the wismhd header too big')
     for n, t in T.items():
         if t['link']:
             extra[n] = extra[t['link']]
@@ -1553,7 +1611,73 @@ def plan(gh, gsize, mods, parsed, report):
             placed[(k, op[1], fn)] = p
             end[op[1]] = p + len(blob)
             blobs[(k, op[1], fn)] = (blob, patched)
-    return count, extra, (idx, ent, nav, drop), owner, placed, blobs
+    return count, extra, (idx, ent, nav, drop), owner, placed, blobs, sites
+
+
+def build_sites(game, gsize, head, layout, sites, mods, report):
+    """runtime/map_overlay.c place_sites: each site's chunk built from its source group's chunk (as the built header
+    has it) into an added group entry, its chunk served after the data. Updates head and layout."""
+    c, off = table_at(head, 'group')
+    end = max([gsize['wismhd']] + [p + n for p, n, *_ in layout['wismhd']])
+    by_at = {p: blob for p, n, m, fn, blob, _ in layout['wismhd']}
+    for t in sites:
+        ids = [mod_id(mods[k]) for k in t['mods']]
+        who = ', '.join(ids[:4]) + (' and %d more' % (len(ids) - 4) if len(ids) > 4 else '')
+        src_e = off + 64 * t['src']
+        at = u32(head, src_e + 52)
+        chunk = None
+        if at < gsize['wismhd']:
+            with open(game_file(game, 'wismda'), 'rb') as f:
+                f.seek(at)
+                hd = f.read(48)
+                if len(hd) == 48 and hd[:4] == b'xbc1' and u32(hd, 4) == 1 and u32(hd, 8) <= MAX_CHUNK and u32(hd, 12) >= 6:
+                    chunk = hd + f.read(u32(hd, 12))
+        else:
+            chunk = by_at.get(at)
+        src, why = None, ''
+        try:
+            if chunk is None or chunk[:4] != b'xbc1' or u32(chunk, 4) != 1:
+                raise zlib.error
+            src = zlib.decompress(chunk[48:48 + u32(chunk, 12)])
+        except zlib.error:
+            why = "group %d's chunk can't be read or unpacked" % t['src']
+        out = None
+        if src is not None:
+            try:
+                out, lo, hi = place_group(src, t['p'])
+            except PlaceError as e:
+                why = e.args[0]
+                try:
+                    out, lo, hi = place_group(src, [])
+                except PlaceError as e2:
+                    why += e2.args[0]
+                lo = hi = [0.0, 0.0, 0.0]
+                report.append('%s: %d placement%s from group %d left out: %s' % (
+                    who, len(t['p']), '' if len(t['p']) == 1 else 's', t['src'], why))
+        dst_e = off + 64 * t['dst']
+        if out is None:
+            if src is None:
+                report.append('%s: %d placement%s from group %d left out: %s' % (
+                    who, len(t['p']), '' if len(t['p']) == 1 else 's', t['src'], why))
+            head[dst_e:dst_e + 64] = head[src_e:src_e + 64]
+            continue
+        blob = stored_xbc1(out, b'placed')
+        p = end + (-end % ALIGN)
+        if p + len(blob) > 0xffffffff:
+            report.append('%s: placements from group %d left out: the map data would pass 4 GB' % (who, t['src']))
+            head[dst_e:dst_e + 64] = head[src_e:src_e + 64]
+            continue
+        end = p + len(blob)
+        layout['wismhd'].append((p, len(blob), 'placed', 'group-%d' % t['dst'], blob, False))
+        e = bytearray(head[src_e:src_e + 64])
+        ce = [f32(f32(lo[i] + hi[i]) / 2) for i in range(3)]
+        struct.pack_into('<9f', e, 0, *(list(hi) + list(lo) + ce))
+        struct.pack_into('<II', e, 52, p, len(out))
+        head[dst_e:dst_e + 64] = e
+        report.append('%s: %d model%s placed from group %d at (%.0f, %.0f) as group %d' % (
+            who, len(t['p']), '' if len(t['p']) == 1 else 's', t['src'], t['x'], t['z'], t['dst']))
+        report.append('group %d built (%d bytes, xxh64 %016x)' % (t['dst'], len(out), xxh64(blob)))
+    layout['wismhd'].sort(key=lambda r: r[0])
 
 
 def combine(game, mods):
@@ -1645,7 +1769,7 @@ def combine(game, mods):
             except Left as e:
                 refused.append(e.args)
         if not refused:
-            count, extra, (idx, ent, nav, drop), owner, placed, blobs = got
+            count, extra, (idx, ent, nav, drop), owner, placed, blobs, sites = got
             break
         k, why = min(refused, key=lambda kw: (kw[0], -refused.index(kw)))
         report.append('%s: map pieces left out: %s' % (mod_id(mods[k]), why))
@@ -1705,8 +1829,310 @@ def combine(game, mods):
     for (k, f, fn), p in sorted(placed.items(), key=lambda kv: kv[1]):
         blob, patched = blobs[(k, f, fn)]
         layout[f].append((p, len(blob), mods[k], fn, blob, patched))
-    map_on = any(adds or any(op[0] in ('set', 'chunk', 'fix', 'grow') for op in ops) for ops, adds, _ in parsed)
+    if sites:
+        build_sites(game, gsize, heads['wismhd'], layout, sites, mods, report)
+    map_on = any(adds or any(op[0] in ('set', 'chunk', 'fix', 'grow', 'place') for op in ops) for ops, adds, _ in parsed)
     return {f: bytes(h) for f, h in heads.items()}, layout, report, gsize, built, map_on
+
+
+# ---- game models placed by reference (runtime/map_place.c, the same steps and the same bytes)
+PLACE_REC, PLACE_NODE, PLACE_BOX = 108, 32, 44
+SITE_REACH = 3000.0
+MAX_PLACES = 4096
+MAX_CHUNK = 256 << 20
+
+
+class PlaceError(Exception):
+    pass
+
+
+def _turn(v, c, s, k):
+    return [(v[0] * c + v[2] * s) * k, v[1] * k, (-v[0] * s + v[2] * c) * k]
+
+
+def place_used(src, B, places):
+    """runtime/map_place.c used_sets: (vertex data numbers, texture numbers) the placed props' models use, every LOD,
+    or None when any of it is outside the chunk (the twins then keep the source's lists whole)."""
+    n = len(src)
+    U = lambda o: struct.unpack_from('<I', src, o)[0]
+    H = lambda o: struct.unpack_from('<H', src, o)[0]
+
+    def ok(at, ln):
+        return at <= n and ln <= n - at
+    props, prop_off, lods, lod_off = U(B + 4), U(B + 8), U(B + 12), U(B + 16)
+    mo, mh, tl, tn, vl, vn = (U(4 * w) for w in (3, 4, 8, 9, 10, 11))
+    if not (ok(mo, 32) and ok(mh, 8) and ok(tl, tn * 8) and ok(vl, vn * 4)):
+        return None
+    ml, mc, al, ac = U(mo + 24), U(mo + 28), U(mh), U(mh + 4)
+    if not (ok(mo + ml, mc * 68) and ok(mh + al, ac * 136)):
+        return None
+    vd, tex = set(), set()
+    for p in places:
+        prop = p[0]
+        if prop >= props:
+            return None
+        lb, lc = U(B + prop_off + 8 * prop) & 0x0fffffff, U(B + prop_off + 8 * prop + 4)
+        if lb > lods or lc > lods - lb:
+            return None
+        for lv in range(lc):
+            model = U(B + lod_off + 36 * (lb + lv) + 32) & 0xffffff
+            if model >= mc or model >= vn or U(vl + 4 * model) >= 0x10000:
+                return None
+            vd.add(U(vl + 4 * model))
+            md = mo + ml + 68 * model
+            meshes, count = U(md), U(md + 4)
+            if not ok(mo + meshes, count * 64):
+                return None
+            for j in range(count):
+                mat = H(mo + meshes + 64 * j + 20)
+                if mat >= ac:
+                    return None
+                ma = mh + al + 136 * mat
+                ro, rc = U(ma + 60), U(ma + 64)
+                if not ok(mh + ro, rc * 4):
+                    return None
+                for r in range(rc):
+                    t = H(mh + ro + 4 * r)
+                    if t >= tn:
+                        return None
+                    g = U(tl + 8 * t + 4) & 0xffff
+                    if g != 0xffff:
+                        tex.add(g)
+    return vd, tex
+
+
+def place_group(src, places):
+    """runtime/map_place.c map_place_group: (chunk, lo, hi) or PlaceError(why). places: [(prop, x, y, z, yaw, scale,
+    base)], numbers already 32-bit floats."""
+    import math
+    n = len(src)
+    F = lambda o: struct.unpack_from('<f', src, o)[0]
+    U = lambda o: struct.unpack_from('<I', src, o)[0]
+
+    def inside_src(at, ln):
+        return at <= n and ln <= n - at
+    np_ = len(places)
+    if n < 28 or not inside_src(U(24), 80):
+        raise PlaceError('not a prop group chunk')
+    B = U(24)
+    props, prop_off, lods, lod_off = U(B + 4), U(B + 8), U(B + 12), U(B + 16)
+    ic, io, cnt, noff, top, st = U(B + 20), U(B + 24), U(B + 36), U(B + 40), U(B + 44), U(B + 76)
+    if not inside_src(B + io, ic * PLACE_REC) or not inside_src(B + noff, cnt * PLACE_NODE) or top > cnt or \
+            not inside_src(B + st, 28) or not inside_src(B + prop_off, props * 8) or not inside_src(B + lod_off, lods * 36):
+        raise PlaceError("a prop group chunk this build doesn't read")
+    if np_ > 0x7fffffff // PLACE_REC:
+        raise PlaceError('too many instances')
+    a_off, a_n, b_off, b_n, c_off, c_n = struct.unpack_from('<6I', src, B + st)
+    if not inside_src(B + c_off, c_n * PLACE_BOX) or not inside_src(B + a_off, a_n * 2) or \
+            not inside_src(B + b_off, b_n * 2):
+        raise PlaceError("a stream table this build doesn't read")
+    for i in range(c_n):
+        x = B + c_off + PLACE_BOX * i
+        if not inside_src(B + U(x + 28), (U(x + 36) >> 16) * 2) or not inside_src(B + U(x + 32), (U(x + 40) & 0xffff) * 2):
+            raise PlaceError("a stream box this build doesn't read")
+    d = bytearray(src)
+
+    def put(blob, align):
+        d.extend(bytes(-len(d) % align))
+        at = len(d)
+        d.extend(blob)
+        return at
+    # the condition table entry with the fewest conditions (map_place.c: u16 +102)
+    cond = 0
+    ct = U(B + 88) if inside_src(B + 88, 4) else 0
+    if ct and inside_src(B + ct, 8):
+        eo, en = U(B + ct), U(B + ct + 4)
+        if en and en < 0x10000 and inside_src(B + eo, en * 8):
+            best = 0xffffffff
+            for e in range(en):
+                if U(B + eo + 8 * e + 4) < best:
+                    best, cond = U(B + eo + 8 * e + 4), e + 1
+    new_io = put(bytes(np_ * PLACE_REC), 16)
+    L, H = [math.inf] * 3, [-math.inf] * 3
+    leaf_dv, twins = [], {}
+    for k, (prop, px, py, pz, yaw, scale, base) in enumerate(places):
+        si = next((i for i in range(ic) if struct.unpack_from('<H', src, B + io + PLACE_REC * i + 92)[0] == prop), None)
+        if si is None or prop >= props:
+            raise PlaceError('prop %d has no instance in this group to place' % prop)
+        if not (f32(0.001) < scale < f32(1000.0)) or not all(math.isfinite(v) for v in (px, py, pz, yaw)):
+            raise PlaceError('placement %d: a number out of range' % k)
+        so = B + io + PLACE_REC * si
+        r = bytearray(src[so:so + PLACE_REC])
+        struct.pack_into('<I', r, 96, 0)
+        if cond:
+            struct.pack_into('<H', r, 102, cond)
+        a = yaw * 3.14159265358979323846 / 180.0
+        c, sn, K = math.cos(a), math.sin(a), scale
+        m = list(struct.unpack_from('<16f', src, so))
+        for i in range(3):
+            m[4 * i:4 * i + 3] = _turn(m[4 * i:4 * i + 3], c, sn, K)
+        y = py
+        if base:
+            lb = U(B + prop_off + 8 * prop) & 0x0fffffff
+            if lb >= lods:
+                raise PlaceError('prop %d: its LOD list is outside the chunk' % prop)
+            model = U(B + lod_off + 36 * lb + 32) & 0xffffff
+            mo = U(12)
+            mlist, mcount = (U(mo + 24), U(mo + 28)) if inside_src(mo, 32) else (0, 0)
+            if model >= mcount or not inside_src(mo + mlist + 68 * model, 68):
+                raise PlaceError('prop %d: its model is outside the chunk' % prop)
+            md = mo + mlist + 68 * model
+            mx, mn = struct.unpack_from('<3f', src, md + 12), struct.unpack_from('<3f', src, md + 24)
+            low = math.inf
+            for cc in range(8):
+                h = 0.0
+                for i in range(3):
+                    h += (mx[i] if (cc >> i) & 1 else mn[i]) * m[4 * i + 1]
+                if h < low:
+                    low = h
+            y -= low
+        m[12], m[13], m[14] = px, y, pz
+        m = [f32(v) for v in m]
+        struct.pack_into('<16f', r, 0, *m)
+        struct.pack_into('<3f', r, 64, *m[12:15])
+        p0 = struct.unpack_from('<3f', src, so + 64)
+        d1 = _turn([F(so + 76 + 4 * i) - p0[i] for i in range(3)], c, sn, K)
+        rad = f32(F(so + 88) * K)
+        for i in range(3):
+            ce = f32(m[12 + i] + d1[i])
+            struct.pack_into('<f', r, 76 + 4 * i, ce)
+            if f32(ce - rad) < L[i]:
+                L[i] = f32(ce - rad)
+            if f32(ce + rad) > H[i]:
+                H[i] = f32(ce + rad)
+        struct.pack_into('<f', r, 88, rad)
+        d[new_io + PLACE_REC * k:new_io + PLACE_REC * (k + 1)] = r
+        dv, best = 290000.0, math.inf
+        for j in range(cnt):
+            nd = B + noff + PLACE_NODE * j
+            k2, lo2 = U(nd + 28), U(nd + 24)
+            ni = k2 >> 16
+            if not ni or not inside_src(B + lo2, ni * 4):
+                continue
+            for q in range(ni):
+                if U(B + lo2 + 4 * q) == si and F(nd + 12) < best:
+                    best, dv = F(nd + 12), F(nd + 16)
+        leaf_dv.append(f32(dv * K * K))
+        for i in range(c_n):
+            x = B + c_off + PLACE_BOX * i
+            if not all(abs(p0[q] - F(x + 4 * q)) <= F(x + 12 + 4 * q) for q in range(3)):
+                continue
+            e = struct.unpack_from('<3f', src, x + 12)
+            o2 = _turn([F(x + 4 * q) - p0[q] for q in range(3)], c, sn, 1.0)
+            ce = [m[12 + q] + o2[q] for q in range(3)]
+            re = [abs(c) * e[0] + abs(sn) * e[2], e[1], abs(sn) * e[0] + abs(c) * e[2]]
+            u = twins.setdefault(i, [math.inf] * 3 + [-math.inf] * 3)
+            for q in range(3):
+                if ce[q] - re[q] < u[q]:
+                    u[q] = ce[q] - re[q]
+                if ce[q] + re[q] > u[3 + q]:
+                    u[3 + q] = ce[q] + re[q]
+    at_level = [np_]
+    while at_level[-1] > 4 and len(at_level) < 16:
+        at_level.append((at_level[-1] + 7) // 8)
+    levels, total = len(at_level), sum(at_level)
+    if cnt > 0xffff or total > 0xffff:
+        raise PlaceError('too many render nodes')
+    first, at = [0] * levels, 0
+    for lv in range(levels - 1, -1, -1):
+        first[lv] = at
+        at += at_level[lv]
+    ids_at = put(b''.join(struct.pack('<I', k) for k in range(np_)), 4)
+    kids_at = {}
+    for lv in range(1, levels):
+        for q in range(at_level[lv]):
+            nk = min(8, at_level[lv - 1] - 8 * q)
+            kids_at[first[lv] + q] = put(struct.pack('<%dH' % nk, *[first[lv - 1] + 8 * q + c for c in range(nk)]), 4)
+    nodes_at = put(bytes(total * PLACE_NODE), 16)
+    for k in range(np_):
+        at = nodes_at + PLACE_NODE * (first[0] + k)
+        r = new_io + PLACE_REC * k
+        d[at:at + 16] = d[r + 76:r + 92]
+        struct.pack_into('<f3I', d, at + 16, leaf_dv[k], 0, ids_at + 4 * k - B, 1 << 16)
+    for lv in range(1, levels):
+        for q in range(at_level[lv]):
+            nk = min(8, at_level[lv - 1] - 8 * q)
+            ch = [struct.unpack_from('<5f', d, nodes_at + PLACE_NODE * (first[lv - 1] + 8 * q + e)) for e in range(nk)]
+            lo2, hi2 = [math.inf] * 3, [-math.inf] * 3
+            for e in ch:
+                for a in range(3):
+                    lo2[a] = min(lo2[a], e[a] - e[3]) if e[a] - e[3] < lo2[a] else lo2[a]
+                    hi2[a] = e[a] + e[3] if e[a] + e[3] > hi2[a] else hi2[a]
+            c = [(lo2[a] + hi2[a]) / 2 for a in range(3)]
+            rr, dv = 0.0, 0.0
+            for e in ch:
+                dx, dy, dz = e[0] - c[0], e[1] - c[1], e[2] - c[2]
+                dist = math.sqrt(dx * dx + dy * dy + dz * dz)
+                reach = dist + e[3]
+                far = math.sqrt(e[4]) + dist
+                if reach > rr:
+                    rr = reach
+                if far * far > dv:
+                    dv = far * far
+            struct.pack_into('<5f3I', d, nodes_at + PLACE_NODE * (first[lv] + q), *c, rr, f32(dv),
+                             kids_at[first[lv] + q] - B, 0, nk)
+    boxes_at = put(bytes(len(twins) * PLACE_BOX), 4)
+    for k, i in enumerate(sorted(twins)):
+        u = twins[i]
+        x = B + c_off + PLACE_BOX * i
+        t = bytearray(src[x:x + PLACE_BOX])
+        struct.pack_into('<6f', t, 0, *[f32((u[q] + u[3 + q]) / 2) for q in range(3)],
+                         *[f32((u[3 + q] - u[q]) / 2) for q in range(3)])
+        n1, n2 = struct.unpack_from('<I', t, 36)[0] >> 16, struct.unpack_from('<I', t, 40)[0] & 0xffff
+        o1, o2 = struct.unpack_from('<2I', t, 28)
+        l1 = put(src[B + o1:B + o1 + n1 * 2], 4)
+        l2 = put(src[B + o2:B + o2 + n2 * 2], 4)
+        # the placements whose source instance this box holds (the same test that made the twin)
+        sub = []
+        for p in places:
+            si = next(j for j in range(ic) if struct.unpack_from('<H', src, B + io + PLACE_REC * j + 92)[0] == p[0])
+            if all(abs(F(B + io + PLACE_REC * si + 64 + 4 * q) - F(x + 4 * q)) <= F(x + 12 + 4 * q) for q in range(3)):
+                sub.append(p)
+        used = place_used(src, B, sub)
+        if used is not None:
+            for at, n_, base, cnt_, keep, word in ((l1, n1, a_off, a_n, used[0], 36), (l2, n2, b_off, b_n, used[1], 40)):
+                vals = struct.unpack_from('<%dH' % n_, d, at)
+                kept = [v for v in vals if v < cnt_ and struct.unpack_from('<H', src, B + base + 2 * v)[0] in keep]
+                d[at:at + 2 * n_] = struct.pack('<%dH' % len(kept), *kept) + bytes(2 * (n_ - len(kept)))
+                w_ = struct.unpack_from('<I', t, word)[0]
+                struct.pack_into('<I', t, word, len(kept) << 16 | (w_ & 0xffff) if word == 36 else
+                                 (w_ & 0xffff0000) | len(kept))
+            n1, n2 = struct.unpack_from('<I', t, 36)[0] >> 16, struct.unpack_from('<I', t, 40)[0] & 0xffff
+        struct.pack_into('<2I', t, 28, l1 - B if n1 else a_off, l2 - B if n2 else b_off)
+        d[boxes_at + PLACE_BOX * k:boxes_at + PLACE_BOX * (k + 1)] = t
+    table_at = put(struct.pack('<7I', a_off, a_n, b_off, b_n, boxes_at - B, len(twins), len(twins)), 4)
+    put(b'', 16)
+    if len(d) > 0xffffffff:
+        raise PlaceError('the chunk would pass 4 GB')
+    struct.pack_into('<2I', d, B + 20, np_, new_io - B)
+    struct.pack_into('<3I', d, B + 36, total, nodes_at - B, at_level[-1])
+    if U(B + 56) == U(B + 76):   # word 14: only where it is the table too
+        struct.pack_into('<I', d, B + 56, table_at - B)
+    struct.pack_into('<I', d, B + 76, table_at - B)
+    for wd in (7, 8, 15, 16, 17, 18):   # the group's other lists name its own instances: none here
+        struct.pack_into('<I', d, B + 4 * wd, 0)
+    if inside_src(B + 80, 4):   # word 20: a list naming the group's own instances by number (map_place.c)
+        struct.pack_into('<I', d, B + 80, 0)
+    return bytes(d), L, H
+
+
+def stored_xbc1(data, name=b''):
+    """data as an xbc1 chunk whose zlib stream is stored blocks (runtime/map_overlay.c zlib_stored), padded to 16."""
+    z = bytearray(b'\x78\x01')
+    i = 0
+    while True:
+        k = min(65535, len(data) - i)
+        z += bytes([1 if i + k == len(data) else 0]) + struct.pack('<HH', k, k ^ 0xffff) + data[i:i + k]
+        i += k
+        if i == len(data):
+            break
+    z += struct.pack('>I', zlib.adler32(bytes(data)))
+    head = bytearray(48)
+    head[:4] = b'xbc1'
+    struct.pack_into('<III', head, 4, 1, len(data), len(z))
+    head[20:20 + len(name)] = name
+    out = bytes(head) + bytes(z)
+    return out + bytes(-len(out) % 16)
 
 
 def patch(blob, fixes):

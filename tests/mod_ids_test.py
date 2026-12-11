@@ -137,13 +137,13 @@ class ModIds(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    def run_merge(self, cmd, base, mods, ids, tag='m'):
+    def run_merge(self, cmd, base, mods, ids, tag='m', more=()):
         """mods: (name, tables or None, {stem: json text}) highest priority first; ids: {name: entries}."""
         d = self.dir / tag
         d.mkdir(exist_ok=True)
         (d / 'ids.json').write_text(json.dumps(ids))
         (d / 'game.bdat').write_bytes(write_file(base))
-        args = cmd + ['merge', str(d / 'game.bdat'), str(d / 'out.bdat'), '--ids=' + str(d / 'ids.json')]
+        args = cmd + ['merge', str(d / 'game.bdat'), str(d / 'out.bdat'), '--ids=' + str(d / 'ids.json'), *more]
         for name, tables, jsons in mods:
             if tables is not None:
                 (d / (name + '.bdat')).write_bytes(write_file(tables))
@@ -157,8 +157,8 @@ class ModIds(unittest.TestCase):
         notes = [x[5:] for x in r.stdout.splitlines() if x.startswith('note ')]
         return (d / 'out.bdat').read_bytes(), notes
 
-    def merge(self, base, mods, ids):
-        out, notes = self.run_merge(self.cmd, base, mods, ids)
+    def merge(self, base, mods, ids, *more):
+        out, notes = self.run_merge(self.cmd, base, mods, ids, more=more)
         return {t.name: t for t in read_file(out)}, notes
 
     def has(self, notes, *parts):
@@ -294,11 +294,72 @@ class ModIds(unittest.TestCase):
         whole = json.loads(json_of(g))
         whole['rows'][0]['$name'] = 'text/isle'
         _, notes = self.merge(game(), [('n', None, {'%08X' % TEXT: json.dumps(whole)})], {'n': decl})
-        self.has(notes, 'left out', '$name is for tables of only some rows')
+        self.has(notes, 'left out', '$name is for rows of a new table without $id, or of a table of only some rows')
         # rows added, none by the declared name: said
         jsons = {'%08X' % TEXT: json.dumps({'patch': True, 'rows': [row]})}
         _, notes = self.merge(game(), [('n', None, jsons)], {'n': decl})
         self.has(notes, 'left out', 'its row "text/isle": no row of table %08X says "$name": "text/isle"' % TEXT)
+
+    # ---- rows of a mod's own new tables: named by "$name" alone
+
+    HEX = {'schema': [{'name': '<0000001B>', 'type': 9}, {'name': 'ZoneID', 'type': 1}, {'name': 'near', 'type': 2}]}
+
+    def hexes(self, *rows, **more):
+        return json.dumps(dict(self.HEX, table='SEG_TerminalZone@region:isle', rows=list(rows), **more))
+
+    @needs_c
+    def test_rows_of_a_new_table_by_name(self):
+        ids = {'n': [{'kind': 'region', 'name': 'isle', 'number': 30},
+                     {'kind': 'row', 'name': 'text/isle', 'table': '<%08X>' % TEXT, 'number': 31}]}
+        hexes = self.hexes({'<0000001B>': 'h1', 'ZoneID': '@region:isle', 'near': '@row:hex/3'},
+                           {'$name': 'hex/2', '<0000001B>': 'h2', 'ZoneID': 1, 'near': '@row:text/isle'},
+                           {'$name': 'hex/3', '<0000001B>': 'h3', 'ZoneID': 1, 'near': '@row:hex/2'})
+        # a table of only some rows of the same file points at them, read before the table itself (by file name)
+        cond = json.dumps({'patch': True, 'rows': [{'$id': 5, '<00000013>': '@row:hex/3'}]})
+        t, notes = self.merge(game(), [('n', None, {'A%07X' % 0: hexes, '%08X' % COND: cond,
+                                                    '%08X' % TEXT: json.dumps({'patch': True, 'rows': [
+                                                        {'$name': 'text/isle', '<00000019>': 'x', '<0000001A>': 'Isle'}]})})], ids)
+        h = t[mm3(b'SEG_TerminalZone30')]
+        self.assertEqual((h.base, [r[1:] for r in h.rows]), (1, [(30, 3), (1, 31), (1, 2)]), notes)
+        self.assertEqual(t[COND].rows[4][1], 3)
+        self.assertFalse([n for n in notes if 'left out' in n], notes)
+        # the same table with its rows numbered by hand is the same table
+        rows = json.loads(hexes)['rows']
+        for i, r in enumerate(rows):
+            r.pop('$name', None)
+            r['$id'] = i + 1
+            r['near'] = [3, 31, 2][i]
+        t2, _ = self.merge(game(), [('n', None, {'A': self.hexes(*rows)})], ids)
+        self.assertEqual(t2[mm3(b'SEG_TerminalZone30')].rows, h.rows)
+
+    @needs_c
+    def test_rows_of_a_new_table_that_break_a_rule(self):
+        ids = {'n': [{'kind': 'region', 'name': 'isle', 'number': 30},
+                     {'kind': 'row', 'name': 'text/isle', 'table': '<%08X>' % TEXT, 'number': 31}]}
+        a, b = ({'<0000001B>': 'h%d' % i, 'ZoneID': 1, 'near': 0} for i in (1, 2))
+        both = dict(b, **{'$name': 'hex/1'})
+        for rows, why in (
+                ((dict(a, **{'$name': 'hex/1'}), both), 'row 1: a second row with $name hex/1'),
+                ((a, dict(b, **{'$id': 2})), 'row 1: a $id, where the rows before it have none'),
+                ((dict(a, **{'$id': 1}), b), 'row 1: no $id'),
+                ((dict(a, **{'$id': 1, '$name': 'hex/1'}), b), '$name is for rows of a new table without $id'),
+                ((dict(a, **{'$name': 'text/isle'}),), '$name text/isle is a row of another table in its mod.json'),
+                ((dict(a, **{'$name': 'x' * 96}),), '$name is not a name of 1 to 95 bytes')):
+            t, notes = self.merge(game(), [('n', None, {'A': self.hexes(*rows)})], ids)
+            self.has(notes, 'left out: n: its table A.json is not used', why)
+            self.assertNotIn(mm3(b'SEG_TerminalZone30'), t)
+        # one name in two of its tables: the second by file name is left out
+        other = json.dumps(dict(self.HEX, table='Other', rows=[both]))
+        t, notes = self.merge(game(), [('n', None, {'A': self.hexes(both), 'B': other})], ids)
+        self.has(notes, 'its table B.json is not used', 'a second row with $name hex/1')
+        self.assertIn(mm3(b'SEG_TerminalZone30'), t)
+        # no $id in a table the game has: it would be a whole table in place of the game's
+        g = game()[1]
+        whole = json.loads(json_of(g, table='<%08X>' % g.name))
+        for r in whole['rows']:
+            del r['$id']
+        t, notes = self.merge(game(), [('n', None, {'%08X' % g.name: json.dumps(whole)})], ids)
+        self.has(notes, 'is not used', "rows without $id, in a table the game's file has")
 
     @needs_c
     def test_where_tables_end(self):

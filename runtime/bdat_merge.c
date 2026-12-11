@@ -1453,11 +1453,74 @@ int bdat_json_is_patch(const uint8_t *data, size_t size) {
     return yes;
 }
 
+// Rows a mod's own new tables name themselves (docs/mod-ids.md, "Rows of the mod's own tables"): no other mod has the
+// table, so its rows are numbered here, from OWN_FIRST in the order of the file, and "$name" on a row is enough for
+// "@row:<name>" in any JSON table of the same data file; no entry of mod.json, no number handed out.
+#define OWN_FIRST 1u   // the game's hexagon, marker and probe list tables start there
+typedef struct { const char *stem, *name; size_t len; uint32_t row; } Own;
+typedef struct { Own *v; int n, cap; Arena names; } Owns;
+
+// The first row of that name, or NULL.
+static const Own *own_of(const Owns *a, const char *s, size_t n) {
+    for (int i = 0; a && i < a->n; i++)
+        if (a->v[i].len == n && !memcmp(a->v[i].name, s, n)) return &a->v[i];
+    return NULL;
+}
+
+static int has_text(const uint8_t *p, size_t n, const char *s) {
+    size_t k = strlen(s);
+    for (size_t i = 0; i + k <= n; i++)
+        if (p[i] == (uint8_t)s[0] && !memcmp(p + i, s, k)) return 1;
+    return 0;
+}
+
+// Every "$name" row of the JSON tables js that name a table of their own, into *a; a name in's mod.json gives a row is
+// left out (json_table says so). A file that can't be read is json_table's to report. 0 when out of memory.
+static int own_names(const BdatJson *js, int n, const BdatInput *in, Owns *a) {
+    for (int x = 0; x < n; x++) {
+        if (!has_text(js[x].data, js[x].size, "\"$name\"") || !utf8_ok(js[x].data, js[x].size)) continue;
+        Arena arena = {0};
+        JParse jp = {(const char *)js[x].data, (const char *)js[x].data + js[x].size, 0, 0, &arena};
+        const JNode *root = jvalue(&jp), *patch = jget(root, "patch", 5), *rows = jget(root, "rows", 4);
+        int ok = 1, whole = (!patch || patch->type == J_FALSE) && jget(root, "table", 5) && rows && rows->type == J_ARR;
+        for (size_t r = 0; ok && whole && r < rows->len; r++) {
+            const JNode *nv = jget(rows->items[r], "$name", 5);
+            if (!nv || nv->type != J_STR || !nv->len || nv->len > 95 || own_of(a, nv->s, nv->len)) continue;
+            int declared = 0;
+            for (int i = 0; i < in->nids && !declared; i++)
+                declared = in->ids[i].kind == BDAT_ID_ROW && strlen(in->ids[i].name) == nv->len &&
+                           !memcmp(in->ids[i].name, nv->s, nv->len);
+            if (declared) continue;
+            if (a->n == a->cap) {
+                int cap = a->cap ? a->cap * 2 : 32;
+                Own *v = realloc(a->v, (size_t)cap * sizeof *v);
+                if (!v) {
+                    ok = 0;
+                    break;
+                }
+                a->v = v;
+                a->cap = cap;
+            }
+            char *s = aget(&a->names, nv->len + 1);
+            if (!s) {
+                ok = 0;
+                break;
+            }
+            memcpy(s, nv->s, nv->len + 1);
+            a->v[a->n++] = (Own){js[x].stem, s, nv->len, (uint32_t)r};
+        }
+        afree(&arena);
+        if (!ok) return 0;
+    }
+    return 1;
+}
+
 // A JSON table as BDAT table bytes in out (the writer's layout), or 0 with the reason in why. in: the mod, whose
 // numbers a '@kind:name' string in an integer cell stands for (resolve). A "table" string names the table instead of
 // the file name (*named; '@kind:name' in it is resolved too).
-static int json_table(const uint8_t *data, size_t size, const char *stem, const BdatInput *in, const File *file,
-                      Nameds *nm, Buf *out, int *named, char *why, size_t cap) {
+// own: the rows its new tables name themselves (own_names), which in's numbers hold after the declared ones.
+static int json_table(const uint8_t *data, size_t size, const char *stem, const BdatInput *in, const Owns *own,
+                      const File *file, Nameds *nm, Buf *out, int *named, char *why, size_t cap) {
     JNode *root = NULL;
     Arena arena = {0};   // the parsed JSON, given back at the end
     Buf raw = {0};
@@ -1516,18 +1579,33 @@ static int json_table(const uint8_t *data, size_t size, const char *stem, const 
     }
     if (!put(&rb, NULL, (size_t)rl * rc)) goto oom_st;
     int64_t first = 0;
+    int plain = 0;   // no row has a $id: a new table's rows, numbered from OWN_FIRST
     for (uint32_t r = 0; r < rc; r++) {
-        const JNode *row = rows->items[r], *id = jget(row, "$id", 3);
-        if (!row || row->type != J_OBJ || !id || id->type != J_NUM || id->isint != 1) {
-            snprintf(why, cap, "row %u: no $id", r);
+        const JNode *row = rows->items[r], *id = jget(row, "$id", 3), *nv = jget(row, "$name", 5);
+        if (!r) plain = row && row->type == J_OBJ && !id && jget(root, "table", 5);
+        if (nv) {
+            int nl = nv->type == J_STR && nv->len < 96 ? (int)nv->len : 0;
+            const Own *o = nl ? own_of(own, nv->s, nv->len) : NULL;
+            if (!plain || id)
+                snprintf(why, cap, "row %u: $name is for rows of a new table without $id, or of a table of only some rows "
+                         "(\"patch\": true)", r);
+            else if (!nl)
+                snprintf(why, cap, "row %u: $name is not a name of 1 to 95 bytes", r);
+            else if (!o)
+                snprintf(why, cap, "row %u: $name %.*s is a row of another table in its mod.json", r, nl, nv->s);
+            else if (o->stem != stem || o->row != r)
+                snprintf(why, cap, "row %u: a second row with $name %.*s", r, nl, nv->s);
+            else
+                nv = NULL;   // this row's
+            if (nv) goto fail_st;
+        }
+        if (!row || row->type != J_OBJ || plain == !!id || (id && (id->type != J_NUM || id->isint != 1))) {
+            snprintf(why, cap, plain && id ? "row %u: a $id, where the rows before it have none" : "row %u: no $id", r);
             goto fail_st;
         }
-        if (jget(row, "$name", 5)) {
-            snprintf(why, cap, "row %u: $name is for tables of only some rows (\"patch\": true)", r);
-            goto fail_st;
-        }
-        if (!r) first = id->i;
-        if (id->i != first + r || id->i < 0 || id->i > 0xffffffffll) {
+        int64_t num = plain ? (int64_t)OWN_FIRST + r : id->i;
+        if (!r) first = num;
+        if (num != first + r || num < 0 || num > 0xffffffffll) {
             snprintf(why, cap, "its rows are not numbered one after another (a table of only some rows says "
                                "\"patch\": true)");
             goto fail_st;
@@ -1537,7 +1615,7 @@ static int json_table(const uint8_t *data, size_t size, const char *stem, const 
             const JNode *nm = jget(schema->items[c], "name", 4), *v = jget(row, nm->s, nm->len);
             uint8_t ty = types[c];
             if (!v) {
-                snprintf(why, cap, "row %lld: no value for column %u", (long long)id->i, c);
+                snprintf(why, cap, "row %lld: no value for column %u", (long long)num, c);
                 goto fail_st;
             }
             int good = json_cell(v, ty, in, d, &st, why, cap);
@@ -1545,11 +1623,11 @@ static int json_table(const uint8_t *data, size_t size, const char *stem, const 
             if (good == 2) {
                 char r[200];
                 snprintf(r, sizeof r, "%s", why);
-                snprintf(why, cap, "row %lld column %u: %s", (long long)id->i, c, r);
+                snprintf(why, cap, "row %lld column %u: %s", (long long)num, c, r);
                 goto fail_st;
             }
             if (!good) {
-                snprintf(why, cap, "row %lld column %u: not a value of its type", (long long)id->i, c);
+                snprintf(why, cap, "row %lld column %u: not a value of its type", (long long)num, c);
                 goto fail_st;
             }
             d += TSIZE[ty];
@@ -1579,6 +1657,12 @@ static int json_table(const uint8_t *data, size_t size, const char *stem, const 
             hash = hashname(tn->s, tn->len);
         }
         wr32(st.p + 1, hash);
+        for (uint32_t j = 0; plain && j < file->count; j++)
+            if (file->t[j].name == hash) {
+                snprintf(why, cap, "rows without $id, in a table the game's file has (a table of only some rows says "
+                                   "\"patch\": true)");
+                goto fail_st;
+            }
     }
     uint32_t co = 48, ro = co + 3 * cc;
     uint64_t so = (uint64_t)ro + (uint64_t)rl * rc;
@@ -1682,15 +1766,28 @@ static int apply_json(const uint8_t *file, size_t size, const BdatInput *in, int
     }
     BdatJson *js = malloc((size_t)in->njson * sizeof *js);
     Buf *tabs = calloc(f.count, sizeof *tabs);
+    Owns own = {0};
+    BdatId *ids = NULL;
+    BdatInput with = *in;   // its numbers, then the rows its own new tables name themselves
     int ok = 0;
     if (!js || !tabs) goto done;
     memcpy(js, in->json, (size_t)in->njson * sizeof *js);
     qsort(js, (size_t)in->njson, sizeof *js, by_stem);
+    if (!own_names(js, in->njson, in, &own)) goto done;
+    if (own.n) {
+        if (!(ids = malloc((size_t)(in->nids + own.n) * sizeof *ids))) goto done;
+        if (in->nids) memcpy(ids, in->ids, (size_t)in->nids * sizeof *ids);
+        for (int i = 0; i < own.n; i++)
+            ids[in->nids + i] = (BdatId){.kind = BDAT_ID_ROW, .name = own.v[i].name, .number = OWN_FIRST + own.v[i].row};
+        with.ids = ids;
+        with.nids = in->nids + own.n;
+    }
     for (int x = 0; x < in->njson; x++) {
         Buf t = {0};
         int named = 0;
         Nameds nm = {0};   // its "$name" rows, kept when the table is used
-        if (!json_table(js[x].data, js[x].size, js[x].stem, in, &f, &nm, &t, &named, r, sizeof r)) {
+        if (!json_table(js[x].data, js[x].size, js[x].stem, &with, &own, &f, &nm, &t, &named, r,
+                        sizeof r)) {
             event(ev, LEFT_OUT, k, "its table %s.json is not used (%s)", js[x].stem, r);
             free(t.p);
             free(nm.v);
@@ -1777,6 +1874,9 @@ done:
         file_free(&f);
     }
     free(js);
+    free(ids);
+    free(own.v);
+    afree(&own.names);
     return ok;
 }
 

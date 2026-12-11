@@ -34,6 +34,7 @@ A folder in the mod's `romfs/`, so it installs like any game-file mod ([installe
 | `set <hd> <table> <entry> <at> <u8\|u16\|u32> <value> [<bias>]` | a field, `<at>` bytes into the entry; the value may be `@<table>:<entry>`, the number of an entry (plus a bias, 0 to 65535), but not of a navmesh cell |
 | `chunk <hd> <table> <entry> <at> <file> <size>` | the (offset, size) pair at `<at>` points at `<file>`, served after the game's data |
 | `fix <file> <at> <u16\|u32> <table> <entry> <recorded>` | inside `<file>` (an xbc1 chunk's unpacked bytes), the number of an entry, which the file holds as `<recorded>` |
+| `place wismhd group <entry> <prop> <x> <y> <z> <yaw> <scale> <base\|origin>` | one of the game's own models (prop `<prop>` of prop group `<entry>`) drawn at a spot, turned and scaled (see [Game models by reference](#game-models-by-reference)) |
 | `grow winvhe grid 0 <cols> <rows>` | navmesh grid 0 as big as this, so navmesh tiles can sit past the game's grid (see [Navmesh grid](#navmesh-grid)) |
 | `made-from mapcoli/<name> <size> <xxh64>` | the game's collision file `map/mapcoli/<name>.wihkar` the bodies were made against |
 | `bodies mapcoli/<name> <file> <size>` | the collision bodies the mod adds to that file, and the game bodies it changes (see [Collision](#collision)) |
@@ -121,6 +122,46 @@ with the rest of the map.
 when grid 0's size, far corner and long-range tables are exactly the game's grown that way.
 A build that doesn't know the `grow` line leaves such a mod's pieces out (`unknown line "grow"` in the log and the
 Mods tab); its other files, a whole navmesh pair among them, load as before.
+
+## Game models by reference
+
+A `place` line puts one of the game's own models somewhere else on the map: a building, a crate, a lamp, a wall
+plate. The mod names the model by number (a prop of a prop group of the game's map header) and gives the spot; the
+model, its textures and its LODs come from the player's own game files at run time, so the mod ships none of them.
+A region mod builds its landmarks and outposts this way.
+
+```
+place wismhd group 2 80 -6250.0 -82.0 7630.0 0 1 base
+place wismhd group 2 18 -6262.0 -80.0 7616.0 90 1.5 base
+```
+
+- `<entry>`: the prop group (an entry of the `group` table, or `+<name>` for one the mod adds); `<prop>`: a prop of
+  that group's prop list. The prop needs an instance of its own in the group (the copy starts from the first one);
+  props the group draws only through placement chunks are refused with a line.
+- `<x> <y> <z>`: the spot in metres (map coordinates). `<yaw>`: degrees about the vertical, turned from the way the
+  game's instance faces. `<scale>`: 0.01 to 100.
+- `base`: `<y>` is where the bottom of the model goes (its lowest corner, as turned and scaled); `origin`: `<y>` is
+  where the model's own origin goes.
+- Needs a `made-from wismhd` line, like any line that changes the map.
+
+`tools/map_pieces.py props --game <folder> [--group <n>]` lists, for each prop group, the props a `place` line can
+name, with their instance count, the first instance's spot (what a copy starts from) and its bounding radius. Keep the
+place lines in a text file of their own and pass it to `make --place <file>`: `make` writes `pieces.txt` anew each
+time, with those lines in it (and a `made-from wismhd` line when it has no `--map`). `combine` builds the sites as the
+game does and prints their lines.
+
+What the game builds at the start, for the used mods' `place` lines together: placements of one source group within
+3 km of a site's first placement (in x and z) form a site, and each site becomes one new group entry. Its chunk is
+the source group's chunk as the player's game has it, with only the site's copies as instances (each a copy of the
+source's first instance record, moved, turned and scaled), a render tree over them, and one stream box per source
+box that holds a source instance, moved to cover every copy of it. A stream box names the vertex data and textures
+the game streams in while the camera is inside it; each copy's box names only what the models of its placements use
+(every LOD), not the whole district the source box covers. A copy takes the source group's condition entry with the
+fewest conditions, so it shows whatever the point in the story (the game hides some props until a story step), and
+carries no script id of its own.
+
+The log and the Mods tab name each site: `<mods>: <n> models placed from group <g> at (<x>, <z>) as group <n>`, and
+the chunk built for it (size and xxh64, the same as `tools/map_pieces.py combine` builds).
 
 ## Collision
 
@@ -267,7 +308,15 @@ the next start, and the Mods tab says so.
   and dates (about 3 ms for 1,686 pieces).
 - Collision: the game's copy of each collision file a mod adds bodies to or changes, read once and built with the
   mods' bodies (the sea-wide file with two island mods: 5.6 MB); its reads are copies from memory.
-- Memory: the two headers (about 2.2 MB), the chunks whose numbers are fixed, and the built collision files.
+- Placed models, at the start: the source group's chunk read and unpacked once per site, and the site's chunk built
+  (the whole map pieces build took 35 ms with one 30-model site from a 10 MB group). In memory: each site's chunk, stored unpacked as served (the
+  source chunk with its shaders and models, about 10 MB for a New LA building group).
+- Placed models, per frame: the copies draw as the game's own instances do. A 30-model outpost of New LA props, measured
+  on a 1440p test PC at 60 fps with and without it in view: no change in frame rate, frame time or GPU time; the
+  render thread's recording of each frame +0.25 ms (2.43 to 2.68 ms); VRAM +7 MB. Before the stream lists were cut
+  to the placed models, the same outpost streamed a whole district's data (+356 MB).
+- Memory: the two headers (about 2.2 MB), the chunks whose numbers are fixed, the built collision files and the
+  sites' chunks.
 
 ## Limits
 
@@ -275,6 +324,14 @@ the next start, and the Mods tab says so.
 - `make` writes `fix` lines only for the numbers it knows inside chunks (prop groups and terrain sets, listed under
   Making one). A chunk of another table that names an added entry by number keeps the number it was made with, which
   is right only while no higher mod adds entries to that table.
+- Placed models have no collision of their own yet: the player walks through them.
+- A placement turns about the vertical only (yaw) and scales evenly: a model the game tilts keeps its tilt, and none
+  can be tilted further.
+- `base` puts the model's lowest corner at one height: on a slope it floats on one side or sinks on the other.
+- Only props with an instance of their own in their group can be placed (the copy starts from it); props the group
+  draws only through placement chunks are refused.
+- A site's chunk holds the source group's whole model and shader data, so each site costs its source group's chunk in
+  memory, however few models it places.
 - Two mods that change the same entry: the lower one's change is left out whole (no record-by-record merge of one
   placement chunk).
 - Collision as pieces covers added bodies and changed game bodies (moved, turned, pointed at a new shape or taken

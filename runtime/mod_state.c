@@ -258,7 +258,9 @@ static int jmember(J *j, int *first, const char **key, int *kn) {
         if (!jlit(j, '}')) j->bad = 1;
         return 0;
     }
-    return jstr(j, key, kn) && jlit(j, ':');
+    if (jstr(j, key, kn) && jlit(j, ':')) return 1;
+    j->bad = 1;   // a member that is not "key": (a missing colon, a key that is no string) is not JSON
+    return 0;
 }
 
 // ---- writing JSON
@@ -1506,8 +1508,9 @@ int mod_requires_unmet(const char *folder, char *why, size_t cap) {
     uint8_t *text = plat_file_read(path, &size);
     if (!text) return 0;
     J j = {(const char *)text, (const char *)text + size, 0, 0};
+    if (size >= 3 && text[0] == 0xEF && text[1] == 0xBB && text[2] == 0xBF) j.p += 3;   // a UTF-8 byte order mark
     const char *k, *s;
-    int kn, n, first = 1, unmet = 0, bad = 0;
+    int kn, n, first = 1, unmet = 0, bad = 0, seen = 0;
     size_t used = 0;
     if (!jlit(&j, '{')) j.bad = 1;
     while (!j.bad && !unmet && !bad && jmember(&j, &first, &k, &kn)) {
@@ -1515,6 +1518,7 @@ int mod_requires_unmet(const char *folder, char *why, size_t cap) {
             jskip(&j);
             continue;
         }
+        seen = 1;
         int ok = jlit(&j, '[');
         if (ok && !jlit(&j, ']')) {
             do {
@@ -1536,9 +1540,14 @@ int mod_requires_unmet(const char *folder, char *why, size_t cap) {
         }
         if (!ok) bad = 1;
     }
+    // not JSON before its requires: counted as a requires that is not a list when the text names one anywhere, so a
+    // mistake elsewhere in the file never loads the mod either; with no requires in it, loaded (the mod state reports
+    // the file where it reads it)
+    static const char key[] = "\"requires\"";
+    for (uint64_t i = 0; j.bad && !seen && !bad && i + sizeof key - 1 <= size; i++)
+        bad = !memcmp(text + i, key, sizeof key - 1);
     free(text);
     if (bad && why && cap) why[0] = 0;
-    // a file that can't be read up to its requires (not JSON before it): loaded, and reported by the mod state
     return bad ? 2 : unmet;
 }
 

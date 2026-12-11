@@ -114,7 +114,9 @@ int mod_state_current(void);
 void mod_capability_set(const char *name, int on);
 int mod_capability_on(const char *name);
 // 1 when the mod in folder requires a capability that is unknown or off, the names it lacks into why (", " between
-// them); 2 when its "requires" is not a list of names (a string, a number, a name outside the mod id rule), why empty.
-// Either way the mod is left out. 0 when it has none or all are on, and when its mod.json is missing or can't be read
-// up to its requires (not JSON before it: the mod state reports that where it reads the file).
+// them); 2 when its "requires" is not a list of names (a string, a number, a name outside the mod id rule), or when
+// the file is not JSON before its requires but names one, why empty. Either way the mod is left out. 0 when it has
+// none or all are on, and when its mod.json is missing or not JSON and names no requires (the mod state reports the
+// file where it reads it). Reads the file each call: the readers of the enabled mods ask romfs_mods_unmet, which keeps
+// the file map's verdicts.
 int mod_requires_unmet(const char *folder, char *why, size_t cap);

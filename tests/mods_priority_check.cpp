@@ -78,8 +78,8 @@ __attribute__((weak)) int bdat_merge_mod_lines(const char *id, int next, char (*
     if (kinds) kinds[0] = 1;
     return 1;
 }
-// "needy" requires a capability this run lacks (runtime/mod_state.c's mod_requires_unmet)
-__attribute__((weak)) int mod_requires_unmet(const char *id, char *why, size_t cap) {
+// "needy" requires a capability this run lacks (runtime/romfs_mods.c's romfs_mods_unmet)
+__attribute__((weak)) int romfs_mods_unmet(const char *id, char *why, size_t cap) {
     int unmet = !strcmp(id, "needy") ? 1 : !strcmp(id, "broken") ? 2 : 0;   // "broken": its requires is no list
     if (why && cap) snprintf(why, cap, "%s", unmet == 1 ? "globe" : "");
     return unmet;

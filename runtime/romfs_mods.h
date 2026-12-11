@@ -38,6 +38,10 @@ void romfs_mods_load_started(void);
 // A generation bumped whenever the list changed or a mod was updated in place.
 #define ROMFS_MODS_MAX 32
 int romfs_mods_enabled(char (*ids)[65], int cap);
+// Whether the enabled mod id is left out for its mod.json's requires, as the last rebuild of the file map decided
+// (mod_requires_unmet's answer: 1 with the missing names in why, 2 for a requires that is not a list of names, 0
+// loaded); a mod that rebuild did not look at is asked now.
+int romfs_mods_unmet(const char *id, char *why, size_t cap);
 uint32_t romfs_mods_generation(void);
 // The mods folder (XCX_MOD_DIR, else "mods" beside xcx.exe); NULL when there is none.
 const char *romfs_mods_dir(void);

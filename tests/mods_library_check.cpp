@@ -28,7 +28,7 @@ __attribute__((weak)) int rt_mods_ui_submit(const ModAction *) { return 0; }
 __attribute__((weak)) int rt_mods_ui_intent(const struct ModIntent *) { return 0; }
 __attribute__((weak)) int romfs_mods_priority(char (*)[65], int) { return 0; }
 __attribute__((weak)) int romfs_mods_move(const char *, int) { return 0; }
-__attribute__((weak)) int mod_requires_unmet(const char *, char *why, size_t cap) {
+__attribute__((weak)) int romfs_mods_unmet(const char *, char *why, size_t cap) {
     if (why && cap) why[0] = 0;
     return 0;
 }

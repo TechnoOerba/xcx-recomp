@@ -569,9 +569,45 @@ class ModState(unittest.TestCase):
         self.mod('reef', '{"id": "reef", "requires": []}')   # an empty list needs nothing
         out = self.run_script('needs reef')
         self.assertEqual(self.answers(out, 'needs'), [['0', '-']])
-        self.mod('reef', '{"id": "reef" "requires": ["globe"]}')   # not JSON before it: loaded, the mod state reports it
+        # not JSON before it: a requires anywhere in the text counts as not a list; with none, loaded (the mod state
+        # reports the file)
+        self.mod('reef', '{"id": "reef" "requires": ["globe"]}')
+        out = self.run_script('needs reef')
+        self.assertEqual(self.answers(out, 'needs'), [['2', '-']])
+        self.mod('reef', '{"id" "reef", "requires": ["globe"]}')   # a missing colon as well
+        out = self.run_script('needs reef')
+        self.assertEqual(self.answers(out, 'needs'), [['2', '-']])
+        self.mod('reef', '{"id": "reef" "version": "1"}')
         out = self.run_script('needs reef')
         self.assertEqual(self.answers(out, 'needs'), [['0', '-']])
+        # a mistake after a requires that was read whole: that requires decides
+        self.mod('reef', '{"id": "reef", "requires": ["globe"], "version": "1",}')
+        out = self.run_script('needs reef', 'cap globe 1', 'needs reef')
+        self.assertEqual(self.answers(out, 'needs'), [['1', 'globe'], ['0', '-']])
+
+    def test_a_byte_order_mark_is_skipped(self):
+        (self.mods / 'reef').mkdir(exist_ok=True)
+        (self.mods / 'reef' / 'mod.json').write_bytes(b'\xef\xbb\xbf{"id": "reef", "requires": ["globe"]}')
+        out = self.run_script('needs reef', 'cap globe 1', 'needs reef')
+        self.assertEqual(self.answers(out, 'needs'), [['1', 'globe'], ['0', '-']])
+
+    def test_every_missing_name_of_a_longer_list_is_named(self):
+        self.reef_requires('globe', 'far-chart', 'moonlight', 'tides')
+        out = self.run_script('cap far-chart 1', 'needs reef', 'cap globe 1', 'cap tides 1', 'needs reef')
+        self.assertEqual([l for l in out if l.startswith('needs ')],
+                         ['needs 1 globe, moonlight, tides', 'needs 1 moonlight'])
+
+    def test_a_capability_with_an_invalid_name_is_refused(self):
+        out = self.run_script('cap Globe 1', 'cap globe! 1', 'cap 9lives 1')
+        self.assertEqual(self.answers(out, 'cap'), [['Globe', '0'], ['globe!', '0'], ['9lives', '0']])
+        self.assertEqual(len([l for l in out if 'not registered: not a valid name' in l]), 3)
+
+    def test_capabilities_past_32_are_logged_and_not_registered(self):
+        out = self.run_script(*[f'cap c{i:02d} 1' for i in range(34)])
+        caps = self.answers(out, 'cap')
+        self.assertEqual(caps[:32], [[f'c{i:02d}', '1'] for i in range(32)])
+        self.assertEqual(caps[32:], [['c32', '0'], ['c33', '0']])
+        self.assertEqual(len([l for l in out if 'not registered: 32 at most' in l]), 2)
 
     def test_a_capability_registered_off_changes_nothing(self):
         out = self.run_script('cap globe 0', 'cap globe 0', 'cap globe 1', 'cap globe 1')

@@ -404,7 +404,17 @@ int main(void) {
     verify(romfs_mods_enabled(ids, ROMFS_MODS_MAX) == 2 && !strcmp(ids[0], "a") && !strcmp(ids[1], "b"),
            "the loaded mods leave the unmet one out");
     verify(romfs_mods_priority(ids, ROMFS_MODS_MAX) == 3 && !strcmp(ids[1], "c"), "the list still holds it in its place");
-    globe_on = 1;
+    char why[200];
+    verify(romfs_mods_unmet("c", why, sizeof why) == 1 && !strcmp(why, "globe") &&
+               romfs_mods_unmet("a", why, sizeof why) == 0,
+           "the rebuild's verdicts, with what is missing");
+    globe_on = 1;   // the requirement met now, but no rebuild yet: every reader keeps the file map's verdict
+    verify(romfs_mods_unmet("c", NULL, 0) == 1 && romfs_mods_enabled(ids, ROMFS_MODS_MAX) == 2,
+           "until the next rebuild, the loaded mods are those the file map has");
+    // a mod listed since the last rebuild is asked directly
+    put("romfs-enabled.txt", "a\nc\nb\ne\n");
+    verify(romfs_mods_unmet("e", NULL, 0) == 2, "a mod the last rebuild did not see: its mod.json is asked");
+    put("romfs-enabled.txt", "a\nc\nb\n");
     romfs_mods_reload();
     game_reads();
     verify(romfs_mod_file("rom:/f/c_only.bin", out, sizeof out) && ends(out, "/c/romfs/f/c_only.bin"),

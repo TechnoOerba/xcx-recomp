@@ -111,8 +111,8 @@ that a player turns off like any other:
 
 ## Mods that need a capability
 
-Some mods only make sense on a build that has something a given build may lack, or has switched off. Such a mod says
-so in its `mod.json`:
+Some game-file mods (those listed in `romfs-enabled.txt`) only make sense on a build that has something a given build
+may lack, or has switched off. Such a mod says so in its `mod.json`:
 
 ```json
 { "id": "ice-shelf", "version": "1", "requires": ["globe"] }
@@ -120,32 +120,37 @@ so in its `mod.json`:
 
 - **Capabilities** are names the runtime's own code registers, on or off (`mod_capability_set` in
   `runtime/mod_state.h`); a name follows the mod id rule, and a build has at most 32. Which ones a build has, and when
-  each is on, is up to the code that registers it. The mod loader keeps no list of its own. They are not other mods:
-  `requires` here names no mod (unlike `requires=` in a Lua mod's `mod.ini`, which lists the mods it needs), and a
-  mod id written there is a capability no build has, so the mod is never loaded.
-- **A mod whose requirement is unknown to this build, or off, is left out as if it were turned off**
-  (`mod_requires_unmet`; `runtime/romfs_mods.c` asks wherever it reads the enabled mods). Its files aren't served,
-  its tables aren't merged, its map pieces aren't built, its numbers aren't handed out, and its section of the mod
-  state stays dormant like any turned-off mod's. It stays in `romfs-enabled.txt` in its place, so the player's order
-  is kept. The log says so once per look at the list (`romfs mods: ice-shelf left out: needs globe (unknown to this
-  build, or off)`). The Mods tab shows it greyed, on but not loaded, with what it needs, in the library and in the priority
-  list.
-- **Switching a capability applies at once.** The mods are read again, so a mod that needs it comes in or goes out
+  each is on, is up to the code that registers it, at boot before the game opens its first file (`runtime/boot.c` is
+  the place). The mod loader keeps no list of its own. This build registers none yet, so every name a mod requires is
+  unmet here. Capabilities are not other mods: `requires` here names no mod (unlike `requires=` in a Lua mod's
+  `mod.ini`, which lists the mods it needs), and a mod id written there is a capability no build has, so the mod is
+  never loaded.
+- **A mod whose requirement is unknown to this build, or off, is left out as if it were turned off.** Each time
+  `runtime/romfs_mods.c` builds its map of the mods' files (a change of the enabled mods, a mod updated in place, or a
+  capability switched), it asks each enabled mod once (`mod_requires_unmet`) and keeps the answer; everything else
+  that reads the enabled mods takes that answer (`romfs_mods_unmet`). A left-out mod's files aren't
+  served, its tables aren't merged, its map pieces and minimap tiles aren't built, its numbers aren't handed out, and
+  its section of the mod state stays dormant like any turned-off mod's. It stays in `romfs-enabled.txt` in its place,
+  so the player's order is kept. Its cheats follow their own list (`cheats-enabled.txt`), as a turned-off mod's do.
+- **The log** says so at each change of the enabled mods (`romfs mods: ice-shelf left out: needs globe (unknown to
+  this build, or off)`). **The Mods tab** shows it on but not loaded, with what it needs: its state line in the
+  library reads "On, not loaded: needs globe", and its line in the priority list is greyed with the same words.
+- **Switching a capability applies at the next look at the list** (the next file the game opens, or the Mods tab's
+  next look). The mods are read again, so a mod that needs it comes in or goes out
   as if the player had switched it, and its saved state comes back with it. As for any mod switched while the game
-  runs, its data tables and map pieces follow at the next start (the Mods tab shows the restart line). So the code
-  that registers a capability does so at boot, before the game opens its first file.
+  runs, its data tables and map pieces follow at the next start (the Mods tab shows the restart line).
 - A `requires` that is there but not a list of names (a single string, a number in the list, a name outside the mod
   id rule; a name is compared as written, so one with an escape in it is outside the rule) leaves the mod out as well,
   and the Mods tab and the log say that its list is not a list of names: a mistake there never loads the mod where it
-  doesn't belong. A `mod.json` that can't be read up to its `requires` (not JSON before it) counts as having none; the
-  mod state reports the file.
-- `romfs_mods.c` reads the requirements when it looks at the list (the files it serves) and the other parts each time
-  they read the enabled mods, so a `requires` edited by hand while the game runs shows in the Mods tab at once but
-  reaches the files at the next change of the enabled mods.
-- Cost: at each change of the enabled mods (or a capability switched) the enabled mods' `mod.json` files are read a
-  few more times (by the file map, the mod state, the number hand-out and map pieces), and about twice a second while
-  the Mods tab is open (its rows, and the map pieces' check for changes); never per frame or per file the game opens.
-- Builds older than this ignore `requires` and load the mod: the key only keeps a mod out of the builds that know it.
+  doesn't belong. So does a `mod.json` that is not JSON before its `requires` but names one anywhere. A `mod.json` that
+  is not JSON and names no `requires` counts as having none; the mod state reports the file. A UTF-8 byte order mark
+  at the start is skipped.
+- A `requires` edited by hand while the game runs counts from the next change of the enabled mods.
+- Cost: each change of the enabled mods reads each enabled mod's `mod.json` once more. The other readers and the Mods
+  tab ask the kept answers (a mod listed since the last change is asked directly until the next one). Nothing per
+  frame or per file the game opens.
+- Limits: a build without this check ignores `requires` and loads the mod, so the key keeps a mod out only of the
+  builds that know it. XCX Setup's Mods window doesn't read the key: it shows such a mod as on.
 
 ## Collectibles
 

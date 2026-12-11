@@ -11,7 +11,6 @@ extern "C" {
 #include "romfs_mods.h"
 #include "bdat_merge.h"
 #include "mod_ids.h"
-#include "mod_state.h"
 #include "map_overlay.h"
 #include "ui_text.h"
 // host.h is C only: the one the page needs, as declared there
@@ -158,15 +157,15 @@ static bool row_title(const char *label,bool selected) {
     return pressed;
 }
 
-// An enabled game-file mod left out for its requirements (mod_requires_unmet): the line to show greyed, or NULL. Read
-// again when the mods change (a capability switched, a mod updated or turned on) and once a second (a mod.json edited
-// by hand).
+// An enabled game-file mod left out for its requirements (romfs_mods_unmet: as the file map decided): the line to show
+// greyed, or NULL. Asked again when the mods change (a capability switched, a mod updated or turned on) and once a
+// second.
 static const char *needs_of(const char *id) {
-    static char ids[128][65],line[128][240];static int n;static double next;static uint32_t gen;
+    static char ids[128][65],line[128][260];static int n;static double next;static uint32_t gen;
     double now=ImGui::GetTime();uint32_t g=romfs_mods_generation();
     if(now>=next||g!=gen||n>=128){n=0;next=now+1.0;gen=g;}   // full: read again (more mods than rows shown at once)
     for(int i=0;i<n;++i)if(!strcmp(ids[i],id))return line[i][0]?line[i]:nullptr;
-    char why[200];int unmet=mod_requires_unmet(id,why,sizeof why);
+    char why[200];int unmet=romfs_mods_unmet(id,why,sizeof why);
     snprintf(ids[n],sizeof ids[n],"%s",id);
     if(unmet==2)snprintf(line[n],sizeof line[n],"%s",menu_text(UI_MODS_NEEDS_BAD));
     else if(unmet)snprintf(line[n],sizeof line[n],menu_text(UI_MODS_NEEDS),why);
@@ -189,9 +188,14 @@ static void library_row(const ModLibRow &r,int i,int &index,char *picked,size_t 
     if(lib_row_count<128)snprintf(lib_rows[lib_row_count++],sizeof lib_rows[0],"%s",label);
 #endif
     UiTextId state=!r.installed?UI_MODS_STATE_AVAILABLE:r.update&&r.in_library?UI_MODS_STATE_UPDATE:r.enabled?UI_MODS_STATE_ON:UI_MODS_STATE_OFF;
-    const char *needs=r.installed&&r.enabled&&!strcmp(r.kind,"romfs")?needs_of(r.id):nullptr;   // an update pending too
-    if(needs)ImGui::TextDisabled("%s",needs);   // on, but left out: greyed with the reason
-    else ImGui::TextDisabled("%s",menu_text(state));keep_row_in_view(id,top,back);ImGui::Spacing();ImGui::PopID();
+    const char *needs=r.installed&&r.enabled&&!strcmp(r.kind,"romfs")?needs_of(r.id):nullptr;
+    if(needs){   // on, but left out: the reason, and an update pending under it (it may drop the requirement)
+        ImGui::PushTextWrapPos(0);ImGui::TextDisabled("%s",needs);ImGui::PopTextWrapPos();   // the column is narrow
+        if(state==UI_MODS_STATE_UPDATE)ImGui::TextDisabled("%s",menu_text(state));
+    }else{
+        ImGui::TextDisabled("%s",menu_text(state));
+    }
+    keep_row_in_view(id,top,back);ImGui::Spacing();ImGui::PopID();
 }
 
 static char requested_owner[65],requested_page[65];

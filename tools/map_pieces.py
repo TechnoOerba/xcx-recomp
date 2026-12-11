@@ -30,6 +30,7 @@ No game data is in this file: only where the tables are (header words) and their
 """
 import argparse
 import os
+import re
 import struct
 import sys
 import zlib
@@ -419,6 +420,17 @@ def cmd_make(a):
             make_file(f, g2, gsize, mh, Source(opt[1]), lines, files, len(gh), known, {('grid', 0, 36)})
         else:
             make_file(f, gh, gsize, mh, Source(opt[1]), lines, files)
+    if a.place:   # the author's own place lines (pieces.txt is written anew by each make): checked when it is used
+        with open(a.place, encoding='ascii') as f:
+            places = [x.split('#')[0].strip() for x in f]
+        places = [x for x in places if x]
+        bad = next((x for x in places if tokens(x)[0] != 'place'), None)
+        if bad:
+            sys.exit('%s: not a place line: %s' % (a.place, bad[:80]))
+        if not a.map:
+            gh = readb(game_file(a.game, 'wismhd'))
+            lines.append('made-from wismhd %d %016x' % (len(gh), xxh64(gh)))
+        lines += places
     for path in a.coli or ():
         name = coli_name(path)
         game = game_coli(a.game, name)
@@ -2171,6 +2183,8 @@ def cmd_verify(a):
             t = T[name]
             c1, o1 = table_at(h, name)
             c2, o2 = table_at(mh, name)
+            if name == 'group':   # the place lines' sites are entries of their own after the edited header's
+                c1 -= sum(1 for r in report if re.search(r' placed from group \d+ at .* as group \d+$', r))
             if c1 != c2:
                 print('FAIL %s %s: %d entries, the edited header has %d' % (f, name, c1, c2))
                 bad += 1
@@ -2322,6 +2336,7 @@ def main():
         p.add_argument('--map', nargs=2, metavar=('HD', 'SRC'))
         p.add_argument('--nav', nargs=2, metavar=('HD', 'SRC'))
         p.add_argument('--coli', action='append', metavar='WIHKAR')
+        p.add_argument('--place', metavar='TXT', help='a file of place lines to write into pieces.txt')
     p = sub.add_parser('provenance')
     p.add_argument('out')
     p.add_argument('--game', required=True)

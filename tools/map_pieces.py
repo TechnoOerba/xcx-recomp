@@ -2281,6 +2281,37 @@ def cmd_combine(a):
                 w.write(data)
 
 
+def cmd_props(a):
+    """The props a place line can name: per prop group, each prop with an instance of its own, its instance count,
+    the first instance's spot (what a copy starts from) and bounding radius."""
+    head = readb(game_file(a.game, 'wismhd'))
+    c, off = table_at(head, 'group')
+    with open(game_file(a.game, 'wismda'), 'rb') as f:
+        for e in (a.group if a.group else range(c)):
+            if not 0 <= e < c:
+                sys.exit('no group %d (the header has %d)' % (e, c))
+            at, n = struct.unpack_from('<II', head, off + 64 * e + 52)
+            f.seek(at)
+            hd = f.read(48)
+            if len(hd) < 48 or hd[:4] != b'xbc1' or u32(hd, 4) != 1:
+                print('group %d: chunk not read' % e)
+                continue
+            ch = zlib.decompress(f.read(u32(hd, 12)))
+            B = u32(ch, 24)
+            ic, io = u32(ch, B + 20), u32(ch, B + 24)
+            first, count = {}, {}
+            for i in range(ic):
+                r = B + io + PLACE_REC * i
+                prop = struct.unpack_from('<H', ch, r + 92)[0]
+                count[prop] = count.get(prop, 0) + 1
+                first.setdefault(prop, struct.unpack_from('<3f', ch, r + 64) + struct.unpack_from('<f', ch, r + 88))
+            print('group %d: %d props with instances, %d instances' % (e, len(first), ic))
+            for prop in sorted(first):
+                x, y, z, rad = first[prop]
+                print('  prop %d: %d instance%s, first at (%.1f, %.1f, %.1f), radius %.1f' % (
+                    prop, count[prop], '' if count[prop] == 1 else 's', x, y, z, rad))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -2294,12 +2325,16 @@ def main():
     p = sub.add_parser('provenance')
     p.add_argument('out')
     p.add_argument('--game', required=True)
+    p = sub.add_parser('props')
+    p.add_argument('--game', required=True)
+    p.add_argument('--group', type=int, action='append')
     p = sub.add_parser('combine')
     p.add_argument('--game', required=True)
     p.add_argument('mods', nargs='+')
     p.add_argument('--out')
     a = ap.parse_args()
-    {'make': cmd_make, 'verify': cmd_verify, 'provenance': cmd_provenance, 'combine': cmd_combine}[a.cmd](a)
+    {'make': cmd_make, 'verify': cmd_verify, 'provenance': cmd_provenance, 'combine': cmd_combine,
+     'props': cmd_props}[a.cmd](a)
 
 
 if __name__ == '__main__':

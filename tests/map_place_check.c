@@ -1,6 +1,7 @@
 // Driver for tests/map_place_test.py: runs runtime/map_place.c map_place_group on a chunk file with placements from a
 // text file (one per line: prop x y z yaw scale base) and writes the result, or prints the reason it was refused.
-//   map_place_check <chunk> <places.txt> <out>   -> "OK <bytes> <lo xyz> <hi xyz>" or "REFUSED <why>"
+//   map_place_check <chunk> <places.txt> <out>   -> "OK <bytes> <lo xyz> <hi xyz> <left code per placement>" or
+//   "REFUSED <why>"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -17,6 +18,7 @@ int main(int argc, char **argv) {
     if (!b || fread(b, 1, (size_t)n, f) != (size_t)n) return 2;
     fclose(f);
     static MapPlace p[4096];
+    static unsigned char left[4096];
     int np = 0;
     FILE *q = fopen(argv[2], "r");
     if (!q) return 2;
@@ -29,7 +31,7 @@ int main(int argc, char **argv) {
     size_t on;
     float lo[3], hi[3];
     char why[256];
-    if (!map_place_group(b, (size_t)n, p, np, &o, &on, lo, hi, why, sizeof why)) {
+    if (map_place_group(b, (size_t)n, p, np, left, &o, &on, lo, hi, why, sizeof why) != 1) {
         printf("REFUSED %s\n", why);
         return 0;
     }
@@ -37,7 +39,9 @@ int main(int argc, char **argv) {
     if (!f) return 2;
     fwrite(o, 1, on, f);
     fclose(f);
-    printf("OK %zu %.9g %.9g %.9g %.9g %.9g %.9g\n", on, lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
+    printf("OK %zu %.9g %.9g %.9g %.9g %.9g %.9g", on, lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
+    for (int k = 0; k < np; k++) printf(" %u", left[k]);
+    printf("\n");
     free(o);
     free(b);
     return 0;

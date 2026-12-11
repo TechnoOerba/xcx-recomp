@@ -137,8 +137,9 @@ place wismhd group 2 18 -6262.0 -80.0 7616.0 90 1.5 base
 
 - `<entry>`: the prop group (an entry of the `group` table, or `+<name>` for one the mod adds); `<prop>`: a prop of
   that group's prop list. The prop needs an instance of its own in the group (the copy starts from the first one);
-  props the group draws only through placement chunks are refused with a line.
-- `<x> <y> <z>`: the spot in metres (map coordinates). `<yaw>`: degrees about the vertical, turned from the way the
+  for a prop the group draws only through placement chunks, the line is left out with a line in the log naming the
+  mod and the line, and the mod's other lines stay.
+- `<x> <y> <z>`: the spot in meters (map coordinates). `<yaw>`: degrees about the vertical, turned from the way the
   game's instance faces. `<scale>`: 0.01 to 100.
 - `base`: `<y>` is where the bottom of the model goes (its lowest corner, as turned and scaled); `origin`: `<y>` is
   where the model's own origin goes.
@@ -156,12 +157,19 @@ the source group's chunk as the player's game has it, with only the site's copie
 source's first instance record, moved, turned and scaled), a render tree over them, and one stream box per source
 box that holds a source instance, moved to cover every copy of it. A stream box names the vertex data and textures
 the game streams in while the camera is inside it; each copy's box names only what the models of its placements use
-(every LOD), not the whole district the source box covers. A copy takes the source group's condition entry with the
-fewest conditions, so it shows whatever the point in the story (the game hides some props until a story step), and
-carries no script id of its own.
+(every LOD), not the whole district the source box covers. The game hides some props until a story step, through a
+condition entry each instance names; a copy takes the source group's entry with the fewest conditions, the likeliest
+to hold where the group's other props show, and carries no script id of its own.
 
 The log and the Mods tab name each site: `<mods>: <n> models placed from group <g> at (<x>, <z>) as group <n>`, and
-the chunk built for it (size and xxh64, the same as `tools/map_pieces.py combine` builds).
+the chunk built for it (size and xxh64, the same as `tools/map_pieces.py combine` builds). A place line that can't be
+made is left out on its own (`<mod>: pieces.txt line <n> left out: <why> (group <g>)`). A site none of whose lines
+can be made, whose source group's chunk isn't a prop group chunk this build reads, or that would pass the size limits
+below is left out with a line ending `group <n> draws nothing`: its entry points at a group with no instances, built
+once from a source group that reads and shared by every such site.
+
+A build that doesn't know the `place` line leaves such a mod's pieces out (`unknown line "place"` in the log and the
+Mods tab); its other files load as before.
 
 ## Collision
 
@@ -308,13 +316,15 @@ the next start, and the Mods tab says so.
   and dates (about 3 ms for 1,686 pieces).
 - Collision: the game's copy of each collision file a mod adds bodies to or changes, read once and built with the
   mods' bodies (the sea-wide file with two island mods: 5.6 MB); its reads are copies from memory.
-- Placed models, at the start: the source group's chunk read and unpacked once per site, and the site's chunk built
-  (the whole map pieces build took 35 ms with one 30-model site from a 10 MB group). In memory: each site's chunk, stored unpacked as served (the
-  source chunk with its shaders and models, about 10 MB for a New LA building group).
+- Placed models, at the start: each source group's chunk read and unpacked once for its sites, and each site's chunk built (the
+  whole map pieces build took 35 ms with one 30-model site from a 10 MB group). In memory: each site's chunk, stored
+  unpacked as served (the source chunk with its shaders and models, about 10 MB for a New LA building group), at most
+  512 MB for all sites together, plus one group that draws nothing (a copy of a source chunk) when a site fails.
 - Placed models, per frame: the copies draw as the game's own instances do. A 30-model outpost of New LA props, measured
   on a 1440p test PC at 60 fps with and without it in view: no change in frame rate, frame time or GPU time; the
-  render thread's recording of each frame +0.25 ms (2.43 to 2.68 ms); VRAM +7 MB. Before the stream lists were cut
-  to the placed models, the same outpost streamed a whole district's data (+356 MB).
+  render thread's recording of each frame +0.25 ms (2.43 to 2.68 ms); VRAM +7 MB. Where the source chunk's model
+  lists can't be read, a copy's stream boxes keep the source boxes' whole lists, and the copies stream as much as
+  the source's district does (hundreds of MB).
 - Memory: the two headers (about 2.2 MB), the chunks whose numbers are fixed, the built collision files and the
   sites' chunks.
 
@@ -328,10 +338,14 @@ the next start, and the Mods tab says so.
 - A placement turns about the vertical only (yaw) and scales evenly: a model the game tilts keeps its tilt, and none
   can be tilted further.
 - `base` puts the model's lowest corner at one height: on a slope it floats on one side or sinks on the other.
-- Only props with an instance of their own in their group can be placed (the copy starts from it); props the group
-  draws only through placement chunks are refused.
+- What a condition entry tests is not traced: every entry of the game's groups has at least one condition, so a copy
+  may stay hidden at some points of the story (it showed at the point tested).
+- Only props with an instance of their own in their group can be placed (the copy starts from it); a line naming a
+  prop the group draws only through placement chunks is left out.
 - A site's chunk holds the source group's whole model and shader data, so each site costs its source group's chunk in
-  memory, however few models it places.
+  memory, however few models it places. At most 16 sites, all mods together: a mod whose placements would make more
+  is left out whole, its other pieces too (the log and the Mods tab say so). A site that would take the sites'
+  chunks past 512 MB draws nothing.
 - Two mods that change the same entry: the lower one's change is left out whole (no record-by-record merge of one
   placement chunk).
 - Collision as pieces covers added bodies and changed game bodies (moved, turned, pointed at a new shape or taken

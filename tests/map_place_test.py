@@ -125,7 +125,8 @@ class MapPlaceTest(unittest.TestCase):
             self.skipTest('needs clang (MSYS2 UCRT64, or XCX_CLANG)')
 
     def both(self, places, chunk=None):
-        """Runs C and Python on the same placements; returns (chunk, lo, hi) or the reason, after checking they agree."""
+        """Runs C and Python on the same placements; returns (chunk, lo, hi, left) or the reason, after checking they
+        agree."""
         chunk = chunk or group_chunk()
         self.chunk.write_bytes(chunk)
         places = [(p, mp.f32(x), mp.f32(y), mp.f32(z), mp.f32(yaw), mp.f32(s), b) for p, x, y, z, yaw, s, b in places]
@@ -143,15 +144,16 @@ class MapPlaceTest(unittest.TestCase):
         self.assertTrue(r.stdout.startswith('OK '), r.stdout)
         got = out.read_bytes()
         self.assertEqual(got, bytes(py[0]), 'C and Python chunks differ')
-        nums = [float(v) for v in r.stdout.split()[2:]]
-        self.assertEqual(nums, [float(v) for v in (*py[1], *py[2])])
-        return got, py[1], py[2]
+        nums = r.stdout.split()[2:]
+        self.assertEqual([mp.f32(float(v)) for v in nums[:6]], [float(v) for v in (*py[1], *py[2])])   # %.9g: a float
+        self.assertEqual([int(v) for v in nums[6:]], py[3])
+        return got, py[1], py[2], py[3]
 
     def words(self, d):
         return struct.unpack_from('<24I', d, B)
 
     def test_one_placement(self):
-        d, lo, hi = self.both([(0, 1000, 20, -400, 30, 1, 0)])
+        d, lo, hi, _ = self.both([(0, 1000, 20, -400, 30, 1, 0)])
         w = self.words(d)
         self.assertEqual(w[5], 1)
         rec = w[6] + B
@@ -167,7 +169,7 @@ class MapPlaceTest(unittest.TestCase):
         self.assertGreater(hi[0], 1000)
 
     def test_turn_scale_and_base(self):
-        d, _, _ = self.both([(1, 0, 50, 0, 90, 2, 1)])
+        d, _, _, _ = self.both([(1, 0, 50, 0, 90, 2, 1)])
         rec = self.words(d)[6] + B
         m = struct.unpack_from('<16f', d, rec)
         self.assertAlmostEqual(m[0], 0, places=6)       # x axis turned a quarter, scaled 2
@@ -178,7 +180,7 @@ class MapPlaceTest(unittest.TestCase):
 
     def test_many_placements_keep_the_source_boxes(self):
         places = [(i % 2, 3000 + 40 * (i % 6), 0, 3000 + 40 * (i // 6), 12 * i, 1, 1) for i in range(40)]
-        d, _, _ = self.both(places)
+        d, _, _, _ = self.both(places)
         w = self.words(d)
         self.assertEqual(w[5], 40)
         self.assertEqual(struct.unpack_from('<I', d, B + w[14] + 20)[0], 2)   # box 0 and box 1, never one per copy
@@ -212,26 +214,89 @@ class MapPlaceTest(unittest.TestCase):
         return out
 
     def test_twin_lists_keep_what_the_placed_models_use(self):
-        d, _, _ = self.both([(0, 1000, 20, -400, 30, 1, 0)])
+        d, _, _, _ = self.both([(0, 1000, 20, -400, 30, 1, 0)])
         self.assertEqual(self.lists(d), [([4], [9, 12], 7, 8)] * 2)       # model 0: vertex data 4, textures 9 and 12
-        d, _, _ = self.both([(1, 1000, 20, -400, 30, 1, 0)])
+        d, _, _, _ = self.both([(1, 1000, 20, -400, 30, 1, 0)])
         self.assertEqual(self.lists(d), [([], [13], 7, 8)])                 # model 1: vertex data 6 is in no box
-        d, _, _ = self.both([(0, 1000, 20, -400, 0, 1, 0), (1, 1100, 20, -400, 0, 1, 0)])
+        d, _, _, _ = self.both([(0, 1000, 20, -400, 0, 1, 0), (1, 1100, 20, -400, 0, 1, 0)])
         self.assertEqual(self.lists(d), [([4], [9, 12], 7, 8), ([4], [9, 13, 12], 7, 8)])
 
     def test_twin_lists_whole_when_the_models_cant_be_read(self):
-        d, _, _ = self.both([(0, 1000, 20, -400, 30, 1, 0)], group_chunk(materials=False))
+        d, _, _, _ = self.both([(0, 1000, 20, -400, 30, 1, 0)], group_chunk(materials=False))
         self.assertEqual(self.lists(d), [([4, 5], [9, 13, 12], 7, 8)] * 2)
 
+    def test_numbers_that_dont_round_evenly(self):
+        # box centers far from the instances and positions whose differences aren't exact in float, as in the game's
+        # groups: C and Python must still agree to the bit
+        import random
+        for seed in range(6):
+            rnd = random.Random(seed)
+            chunk = bytearray(group_chunk())
+            for i in range(2):
+                r = B + IO + 108 * i
+                pos = [rnd.uniform(-90, 90) for _ in range(3)]
+                struct.pack_into('<3f', chunk, r + 48, *pos)
+                struct.pack_into('<3f', chunk, r + 64, *pos)
+            for k in range(2):
+                struct.pack_into('<6f', chunk, B + C_OFF + 44 * k, *[rnd.uniform(-40, 40) for _ in range(3)],
+                                 *[rnd.uniform(150, 300) for _ in range(3)])
+            places = [(i % 2, rnd.uniform(-5000, 5000), rnd.uniform(-90, 90), rnd.uniform(-5000, 5000),
+                       rnd.uniform(0, 360), rnd.uniform(0.5, 3), i % 2) for i in range(12)]
+            d, _, _, _ = self.both(places, bytes(chunk))
+            self.assertEqual(self.words(d)[5], 12)
+
     def test_word_14_left_alone_where_it_is_not_the_table(self):
-        d, _, _ = self.both([(0, 1000, 20, -400, 30, 1, 0)], group_chunk(word14=1234))
+        d, _, _, _ = self.both([(0, 1000, 20, -400, 30, 1, 0)], group_chunk(word14=1234))
         w = self.words(d)
         self.assertEqual(w[14], 1234)
         self.assertNotEqual(w[19], ST)
 
-    def test_refusals(self):
-        self.assertEqual(self.both([(2, 0, 0, 0, 0, 1, 0)]), 'prop 2 has no instance in this group to place')
-        self.assertEqual(self.both([(0, 0, 0, 0, 0, 0, 0)]), 'placement 0: a number out of range')
+    def test_a_placement_that_cant_be_made_is_left_out_alone(self):
+        d, _, _, left = self.both([(2, 0, 0, 0, 0, 1, 0), (0, 1000, 20, -400, 30, 1, 0), (0, 0, 0, 0, 0, 0, 0),
+                                   (5, 0, 0, 0, 0, 1, 0)])
+        self.assertEqual(left, [1, 0, 2, 1])     # no instance, placed, scale out of range, no such prop
+        self.assertEqual(self.words(d)[5], 1)
+        self.assertEqual(mp.PLACE_LEFT_WHY[1] % 2, 'prop 2 has no instance in this group to place')
+
+    def test_no_placement_is_a_group_that_draws_nothing(self):
+        d, lo, hi, left = self.both([])
+        w = self.words(d)
+        self.assertEqual((w[5], w[9], w[11], left), (0, 0, 0, []))
+        self.assertEqual(struct.unpack_from('<I', d, B + w[19] + 20)[0], 0)   # no twins
+        self.assertEqual((lo, hi), ([float('inf')] * 3, [float('-inf')] * 3))
+        d, _, _, left = self.both([(2, 0, 0, 0, 0, 1, 0)])                      # none can be made: the same
+        self.assertEqual((self.words(d)[5], left), (0, [1]))
+
+    def test_source_numbers_out_of_range(self):
+        chunk = bytearray(group_chunk())
+        struct.pack_into('<f', chunk, B + IO + 88, float('nan'))               # instance 0's radius
+        _, _, _, left = self.both([(0, 0, 0, 0, 0, 1, 0), (1, 0, 0, 0, 0, 1, 0)], bytes(chunk))
+        self.assertEqual(left, [5, 0])
+        chunk = bytearray(group_chunk())
+        struct.pack_into('<f', chunk, B + NOFF + 16, -1.0)                     # the leaf's draw value
+        _, _, _, left = self.both([(0, 0, 0, 0, 0, 1, 0)], bytes(chunk))
+        self.assertEqual(left, [5])
+        chunk = bytearray(group_chunk())
+        struct.pack_into('<f', chunk, B + C_OFF + 12, 3e38)                    # a stream box's size
+        self.assertEqual(self.both([(0, 0, 0, 0, 0, 1, 0)], bytes(chunk)), "a stream box this build doesn't read")
+
+    def test_limits_on_the_source(self):
+        chunk = bytearray(group_chunk())
+        struct.pack_into('<I', chunk, B + NOFF + 28, 0x7fff << 16)             # a node listing past the chunk's
+        struct.pack_into('<I', chunk, B + 4 * 9, 40)                           # 40 such nodes: 1.3 M numbers
+        chunk += bytes(40 * 32)
+        for j in range(1, 40):
+            chunk[B + NOFF + 32 * j:B + NOFF + 32 * j + 32] = chunk[B + NOFF:B + NOFF + 32]
+        # (the nodes run past the chunk's other parts, which is fine for the count check that comes first)
+        self.assertEqual(self.both([(0, 0, 0, 0, 0, 1, 0)], bytes(chunk)),
+                         "a prop group chunk this build doesn't read")
+        chunk = bytearray(group_chunk())
+        struct.pack_into('<I', chunk, B + 4 * 1, 3)
+        struct.pack_into('<I', chunk, B + PROP_OFF + 4, 65)                    # prop 0: 65 LODs
+        struct.pack_into('<I', chunk, B + 4 * 3, 70)
+        chunk += bytes(70 * 36)
+        d, _, _, _ = self.both([(0, 1000, 20, -400, 30, 1, 0)], bytes(chunk))
+        self.assertEqual(self.lists(d), [([4, 5], [9, 13, 12], 7, 8)] * 2)    # its twins keep their lists whole
 
 
 if __name__ == '__main__':

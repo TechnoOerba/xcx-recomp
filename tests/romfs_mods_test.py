@@ -58,7 +58,9 @@ class RomfsModsTest(unittest.TestCase):
             # file patches against whole copies (the check's file_patch_serve stands in for the real one)
             for rel in ('a/f/whole.bin', 'b/f/whole.bin.xpatch', 'a/f/p.bin.xpatch', 'b/f/p.bin', 'a/f/both.bin',
                         'a/f/both.bin.xpatch', 'a/f/two.bin.xpatch', 'b/f/two.bin.xpatch', 'a/f/fail.bin.xpatch',
-                        'b/f/fail.bin', 'a/f/failonly.bin.xpatch', 'c/f/c_only.bin', 'e/f/e_only.bin',
+                        'b/f/fail.bin', 'a/f/failonly.bin.xpatch',
+                        # mods whose requirements are unmet (runtime/mod_state.c's mod_requires_unmet stands in)
+                        'needy/f/needy_only.bin', 'badlist/f/badlist_only.bin',
                         # placement files: a patch of one no mod combines is served; one of a combined file is left out
                         'a/gimmick/1503/arrangement_npcpopdata.gimk.xpatch',
                         'a/gimmick/1501/arrangement_locationdata.gimk.xpatch',

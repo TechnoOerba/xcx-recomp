@@ -49,11 +49,11 @@ int bdat_merge_serve(const char *mount, const char *key, const BdatModFiles *mod
     }
     return 0;
 }
-// Requirements (runtime/mod_state.c's mod_requires_unmet) stand in: mod c needs "globe", on while globe_on; mod e's
-// requires is not a list of names (2, whatever is on).
+// Requirements (runtime/mod_state.c's mod_requires_unmet) stand in: mod needy needs "globe", on while globe_on; mod
+// badlist's requires is not a list of names (2, whatever is on).
 static int globe_on;
 int mod_requires_unmet(const char *folder, char *why, size_t cap) {
-    int unmet = !strcmp(folder, "e") ? 2 : !strcmp(folder, "c") && !globe_on;
+    int unmet = !strcmp(folder, "badlist") ? 2 : !strcmp(folder, "needy") && !globe_on;
     if (why && cap) snprintf(why, cap, "%s", unmet == 1 ? "globe" : "");
     return unmet;
 }
@@ -395,38 +395,41 @@ int main(void) {
     // a mod whose requirement is unmet is left out as if turned off: its files aren't served and the loaded mods leave
     // it out, while the list (the Mods tab's) keeps it; met again after a reload (a capability switched on), it is back
     char ids[ROMFS_MODS_MAX][65];
-    put("romfs-enabled.txt", "a\nc\nb\n");
+    put("romfs-enabled.txt", "a\nneedy\nb\n");
     logged[0] = 0;
     game_reads();
-    verify(strstr(logged, "romfs mods: c left out: needs globe (unknown to this build, or off)") != NULL,
+    verify(strstr(logged, "romfs mods: needy left out: needs globe (unknown to this build, or off)") != NULL,
            "the log says which mod is left out and what it needs");
-    verify(!romfs_mod_file("rom:/f/c_only.bin", out, sizeof out), "an unmet mod's file is not served");
+    verify(!romfs_mod_file("rom:/f/needy_only.bin", out, sizeof out), "an unmet mod's file is not served");
     verify(romfs_mods_enabled(ids, ROMFS_MODS_MAX) == 2 && !strcmp(ids[0], "a") && !strcmp(ids[1], "b"),
            "the loaded mods leave the unmet one out");
-    verify(romfs_mods_priority(ids, ROMFS_MODS_MAX) == 3 && !strcmp(ids[1], "c"), "the list still holds it in its place");
+    verify(romfs_mods_priority(ids, ROMFS_MODS_MAX) == 3 && !strcmp(ids[1], "needy"),
+           "the list still holds it in its place");
     char why[200];
-    verify(romfs_mods_unmet("c", why, sizeof why) == 1 && !strcmp(why, "globe") &&
+    verify(romfs_mods_unmet("needy", why, sizeof why) == 1 && !strcmp(why, "globe") &&
                romfs_mods_unmet("a", why, sizeof why) == 0,
            "the rebuild's verdicts, with what is missing");
     globe_on = 1;   // the requirement met now, but no rebuild yet: every reader keeps the file map's verdict
-    verify(romfs_mods_unmet("c", NULL, 0) == 1 && romfs_mods_enabled(ids, ROMFS_MODS_MAX) == 2,
+    verify(romfs_mods_unmet("needy", NULL, 0) == 1 && romfs_mods_enabled(ids, ROMFS_MODS_MAX) == 2,
            "until the next rebuild, the loaded mods are those the file map has");
     // a mod listed since the last rebuild is asked directly
-    put("romfs-enabled.txt", "a\nc\nb\ne\n");
-    verify(romfs_mods_unmet("e", NULL, 0) == 2, "a mod the last rebuild did not see: its mod.json is asked");
-    put("romfs-enabled.txt", "a\nc\nb\n");
+    put("romfs-enabled.txt", "a\nneedy\nb\nbadlist\n");
+    verify(romfs_mods_unmet("badlist", NULL, 0) == 2, "a mod the last rebuild did not see: its mod.json is asked");
+    put("romfs-enabled.txt", "a\nneedy\nb\n");
     romfs_mods_reload();
     game_reads();
-    verify(romfs_mod_file("rom:/f/c_only.bin", out, sizeof out) && ends(out, "/c/romfs/f/c_only.bin"),
+    verify(romfs_mod_file("rom:/f/needy_only.bin", out, sizeof out) &&
+               ends(out, "/needy/romfs/f/needy_only.bin"),
            "met again after a reload: its file is served");
-    verify(romfs_mods_enabled(ids, ROMFS_MODS_MAX) == 3 && !strcmp(ids[1], "c"), "and it is loaded in its place");
+    verify(romfs_mods_enabled(ids, ROMFS_MODS_MAX) == 3 && !strcmp(ids[1], "needy"), "and it is loaded in its place");
     // a requires that is not a list of names: left out whatever is on, with its own log line
-    put("romfs-enabled.txt", "e\na\n");
+    put("romfs-enabled.txt", "badlist\na\n");
     logged[0] = 0;
     game_reads();
-    verify(!romfs_mod_file("rom:/f/e_only.bin", out, sizeof out), "a mod whose requires is no list is not served");
+    verify(!romfs_mod_file("rom:/f/badlist_only.bin", out, sizeof out),
+           "a mod whose requires is no list is not served");
     verify(romfs_mods_enabled(ids, ROMFS_MODS_MAX) == 1 && !strcmp(ids[0], "a"), "nor loaded");
-    verify(strstr(logged, "romfs mods: e left out: its mod.json's requires is not a list of names") != NULL,
+    verify(strstr(logged, "romfs mods: badlist left out: its mod.json's requires is not a list of names") != NULL,
            "and the log says why in its own words");
 
     if (!failures) printf("ok %d\n", checks);

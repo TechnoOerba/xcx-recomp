@@ -42,6 +42,7 @@ typedef struct {
     int njson;
     const BdatId *ids;    // the numbers it was given; none: nothing is moved (its JSON names are then undeclared)
     int nids;
+    int loose;            // 1: the mod has no mod.json (a caveat says which rows it adds by number)
 } BdatInput;
 
 // A name as the game's tables and bdat-toolset write it: "<8 hex digits>" is the hash itself, anything else its
@@ -54,6 +55,32 @@ uint32_t bdat_merge_name_hash(const char *s, size_t n);
 // ends[t]; 0 when the game's copy has no such table. 0 when the game's copy can't be read.
 int bdat_merge_row_ends(const BdatInput *base, const BdatInput *mods, int n, const uint32_t *tables, int nt,
                         const uint8_t *counts, uint32_t *ends);
+
+// Region ids past the game's that the game's zone table (gimmick/world_info.bin) keys story versions of its zones by: a
+// mod region given one would load that version's placement files, so none is handed out.
+#define BDAT_REGION_RESERVED(v) ((v) == 80 || (v) == 90 || (v) == 100)
+// A region id only a region a mod adds can have: past the game's 24, within a byte, and none of those.
+static inline int bdat_region_is_new(int64_t v) { return v >= 24 && v <= 255 && !BDAT_REGION_RESERVED(v); }
+
+// The first number of the mods' ranges for the other kinds, as mod_ids.h and mod_state.h have them (asserted in
+// mod_ids.c: this file stands alone in its tests).
+#define BDAT_SITE_NEW 110
+#define BDAT_REWARD_NEW 0x8000
+#define BDAT_FLAG_NEW 0xC000
+#define BDAT_FLAG_NONE 0xFFFF
+
+// What a mod with a mod.json may not number (runtime/mod_strict.c; docs/mod-ids.md, "Only names for what a mod adds"), in
+// one of its files. key is the file's place in its romfs folder, in lower case but for a JSON table's name: a data
+// table (bdat/common.bdat), a JSON table (bdat/common/<table>.json), placement records
+// (gimmick/<zone>/arrangement_<x>/<any>.json) or a paint file (zone/zone0001/<any>.json). 1 when the file
+// says the number of something the mod adds, where and what to write instead in why; 0 when not, and for a file that
+// can't be read as its kind (the merge leaves it out with a line).
+// game gives the game's own copy of a data table file, unpacked, kept until this returns (NULL: can't be read now; what
+// only the game's rows can tell is then let through). Asked only where a number needs it: never for a mod that writes
+// names alone.
+typedef const uint8_t *(*BdatGameFile)(void *ctx, const char *key, size_t *n);
+int bdat_strict_file(const char *key, const uint8_t *data, size_t size, BdatGameFile game, void *ctx, char *why,
+                     size_t cap);
 
 // For tests/bdat_merge_check.c: mod's entries of an ids file ({mod: [{kind, name, local, number, table, refs}]}, as
 // the check command line takes it) as one malloc'd block (free it); NULL when it has none or can't be read.

@@ -4,8 +4,8 @@
 // of the world raster), a mod flag (runtime/mod_state.c), a survey reward's claimed index, a new row of a table other
 // tables point at by row id (a place name's text, a name condition). Two authors who never heard of each other pick the
 // same "free" numbers, and the data table merge would then take their rows for the same row. So a mod's mod.json names
-// each such thing, with the number its own files use for it, and this file gives every name a number no other enabled
-// mod has:
+// each such thing, and this file gives every name a number no other enabled mod has. (A mod that gives a number of its
+// own is not loaded, runtime/mod_strict.c; what the rules below say of one a file uses was made for those.)
 // - a name that has a number from an earlier start keeps it while no one else holds it, also when its mod was off in
 //   between: numbers stay the same across starts, and turning one mod off never moves another's;
 // - a new name gets the number its files use when that is free, else the first free one of its kind; mods higher in
@@ -40,9 +40,10 @@ static const uint32_t ID_RANGE[BDAT_ID_KINDS][2] = {
     {0, 0xFFFF},         // rows: from the row's own number up (they come after the game's)
     {MOD_SITE_FIRST, MOD_SITE_LAST},       // FrontierNav sites: the FrontierNav manager's rows past the game's
 };
-// Region ids in that range that the game's zone table (gimmick/world_info.bin) keys story versions of its zones by: a
-// mod region given one would load that version's placement files, so none is handed out.
-#define REGION_RESERVED(v) ((v) == 80u || (v) == 90u || (v) == 100u)
+
+// the check for numbers a mod gives what it adds (bdat_merge.c strict_col) looks from the same ones up
+_Static_assert(BDAT_SITE_NEW == MOD_SITE_FIRST && BDAT_REWARD_NEW == MOD_REWARD_FIRST && BDAT_FLAG_NEW == MOD_FLAG_FIRST &&
+               BDAT_FLAG_NONE == MOD_FLAG_NONE, "the mods' ranges");
 
 static int id_kind_of(const char *s, size_t n) {
     for (int k = 0; k < BDAT_ID_KINDS; k++)
@@ -200,9 +201,9 @@ int mod_ids_assign(const ModManifest *mods, int n, ModIdRecord *recs, int *nrecs
         uint8_t *rb;
         SPACE(BDAT_ID_REGION, 0, rb);
         for (uint32_t v = ID_RANGE[BDAT_ID_REGION][0]; rb && v <= ID_RANGE[BDAT_ID_REGION][1]; v++)
-            if (REGION_RESERVED(v)) SET(rb, v);
+            if (BDAT_REGION_RESERVED(v)) SET(rb, v);
         for (int r = 0; r < *nrecs;) {
-            if (recs[r].kind != BDAT_ID_REGION || !REGION_RESERVED(recs[r].number)) {
+            if (recs[r].kind != BDAT_ID_REGION || !BDAT_REGION_RESERVED(recs[r].number)) {
                 r++;
                 continue;
             }

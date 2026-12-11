@@ -362,6 +362,24 @@ class ModIds(unittest.TestCase):
         self.has(notes, 'is not used', "rows without $id, in a table the game's file has")
 
     @needs_c
+    def test_an_older_mods_added_rows_are_a_caveat(self):
+        old = game()
+        old[5].rows += [(0x9600, b'old 0'), (0x9601, b'old 1')]
+        old[1].rows.append((0x9602, 1))
+        _, notes = self.merge(game(), [('old', old, None)], {'n': []}, '--loose=old')
+        self.has(notes, 'caveat: old: adds 3 rows by number, with no mod.json to name them', '%08X 22' % COND,
+                 '%08X 31-32' % TEXT)
+        # rows it adds with only a key have no number of its own, beside a whole copy's that do
+        key_only = {'%08X' % COND: json.dumps({'patch': True, 'rows': [{'<00000012>': 'old_key'}]})}
+        _, notes = self.merge(game(), [('old', None, key_only)], {'n': []}, '--loose=old')
+        self.assertFalse([n for n in notes if 'by number' in n], notes)
+        _, notes = self.merge(game(), [('old', old, key_only)], {'n': []}, '--loose=old')
+        self.has(notes, 'adds 3 rows by number', '%08X 22,' % COND)
+        for mods, loose in ((old, ()), (game(), ('--loose=old',))):   # with a mod.json; with no row added
+            _, notes = self.merge(game(), [('old', mods, None)], {'n': []}, *loose)
+            self.assertFalse([n for n in notes if 'by number' in n], notes)
+
+    @needs_c
     def test_where_tables_end(self):
         # the game's place names end at 31; an older mod's whole copy adds two, a JSON mod three
         old = game()

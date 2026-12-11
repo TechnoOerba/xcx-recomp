@@ -21,7 +21,8 @@ CREDIT_COLLABORATOR("TechnoOerba", "Mods that work together: Nexus Mods installs
                     "stick dead zones, battle results and battle music, and frame-rate fixes above 30 fps")
 CREDIT_COLLABORATOR("WarpedEdge", "Co-op from its first working version, the co-op add-on, and Lua mod support with "
                     "hooks into the game's own Online and squad screens. The name entry and controller keyboard, button "
-                    "icons and their styles, Data > Load in the F1 menu, hair sparkle fixes, and the facial hair mod tool")
+                    "icons and their styles, Data > Load in the F1 menu, hair sparkle fixes, and the character creator's hairstyles "
+                    "and facial hair, with the facial hair mod tool")
 
 CREDIT_CONTRIBUTOR("m90403", "The co-op engine: players in one game over the network, built on the game's own session "
                    "system")

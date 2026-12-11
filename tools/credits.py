@@ -62,7 +62,8 @@ def section(p=None):
         lines += ['']
     lines.pop()
     lines += ['', 'Each setting in the F1 menu names who added it under its description; the Credits tab lists the '
-              'people above, the projects below and the community cheat list\'s authors.', '', END]
+              'people above, the authors whose mods the mod library lists, the projects below and the community cheat '
+              'list\'s authors.', '', END]
     return '\n'.join(lines)
 
 

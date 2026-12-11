@@ -80,7 +80,7 @@ Bug reports and crash reports carry the game state as ids and numbers, so it can
 - [lcd1232](https://github.com/lcd1232): Russian text in the Linux setup
 - [tuwary](https://github.com/tuwary): An alpha-to-coverage fix for older AMD GPUs
 
-Each setting in the F1 menu names who added it under its description; the Credits tab lists the people above, the projects below and the community cheat list's authors.
+Each setting in the F1 menu names who added it under its description; the Credits tab lists the people above, the authors whose mods the mod library lists, the projects below and the community cheat list's authors.
 
 <!-- people: end -->
 

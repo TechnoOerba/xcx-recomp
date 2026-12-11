@@ -45,9 +45,11 @@ CFG_CREDIT_PARTS("MODE", "none", "two")
 
 
 def clang():
-    found = os.environ.get('XCX_CLANG') or shutil.which('clang') or \
+    # XCX_CLANG may be a path or a name on PATH (CI's Linux job gives just 'clang'), as in tests/mods_manager_test.py
+    given = os.environ.get('XCX_CLANG')
+    found = (shutil.which(given) if given else None) or given or shutil.which('clang') or \
         ('C:/msys64/ucrt64/bin/clang.exe' if os.name == 'nt' else None)
-    return found if found and Path(found).is_file() else None
+    return found if found and (Path(found).is_file() or shutil.which(found)) else None
 
 
 class CCheck(unittest.TestCase):

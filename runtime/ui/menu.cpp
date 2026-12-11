@@ -35,6 +35,7 @@ extern "C" {
 #include "dev_state.h"   // the test plan's until / press / skipif conditions
 #include "cheats.h"
 #include "credits.h"
+#include "mod_library.h"
 #include "ov.h"
 #include "mods.h"
 #include "mod_settings.h"
@@ -1740,6 +1741,54 @@ static void shader_clear_confirm(bool ask) {
     ImGui::EndPopup();
 }
 
+// The Credits tab's mod authors: the mod library's (runtime/mod_library.c, modlib_authors), one line per author with
+// their mods' names ("A, B and C"), regrouped only when the list changes; a line while it is read, or when it can't be.
+// An empty library draws no group. The names of all lines share one buffer sized for every name the list can hold.
+static void mod_authors(float scale, const ImVec4 &accent, const ImVec4 &dim) {
+    static ModLibAuthors list;
+    static uint64_t grouped = 0;
+    static struct { const char *author; size_t at; } lines[MODLIB_AUTHORS];
+    static char names[MODLIB_AUTHORS * (sizeof list.rows[0].name + 16)];
+    static int nlines;
+    modlib_authors(&list);
+    if (grouped != list.generation) {
+        grouped = list.generation;
+        nlines = 0;
+        size_t used = 0;
+        for (int i = 0; i < list.count; i++) {
+            const char *author = list.rows[i].author;
+            int seen = 0;
+            for (int k = 0; k < nlines && !seen; k++) seen = !strcmp(lines[k].author, author);
+            if (seen) continue;
+            int total = 0, done = 0;
+            for (int k = i; k < list.count; k++) total += !strcmp(list.rows[k].author, author);
+            lines[nlines].author = author;
+            lines[nlines++].at = used;
+            for (int k = i; k < list.count; k++) {
+                if (strcmp(list.rows[k].author, author)) continue;
+                const char *sep = !done ? "" : done == total - 1 ? menu_text(UI_CREDIT_AND) : menu_text(UI_CREDIT_SEP);
+                used += (size_t)snprintf(names + used, sizeof names - used, "%s%s", sep, list.rows[k].name);
+                done++;
+            }
+            used++;   // past the line's terminator
+        }
+    }
+    if (list.state == 1 && !list.count) return;
+    ImGui::Dummy(ImVec2(0, 10 * scale));
+    ImGui::TextColored(accent, "%s", menu_text(UI_CREDITS_MOD_AUTHORS));
+    ImGui::Separator();
+    if (!list.count) {
+        ImGui::TextColored(dim, "%s", menu_text(list.state ? UI_CREDITS_MODS_UNREACHABLE : UI_MODS_LOADING));
+        return;
+    }
+    ImGui::TextColored(dim, "%s", menu_text(UI_CREDITS_MODS_NOTE));
+    for (int i = 0; i < nlines; i++) {
+        ImGui::TextUnformatted(lines[i].author);
+        ImGui::SameLine(0, 0);
+        ImGui::TextColored(dim, "   %s", names + lines[i].at);
+    }
+}
+
 // The Credits tab (credits.h, runtime/credits.inc): who builds XCX Recomp, the projects it builds on and the work that
 // came in without a pull request (the cheat list's authors, UI_CHEATS_CREDITS, as the Cheats tab names them). Text only,
 // one scrolling pane: up and down scroll it, and only at its ends go on to the tabs and the bottom buttons, as there are
@@ -1765,8 +1814,12 @@ static void tab_credits(float scale, float bottom) {
     ImGui::TextUnformatted(menu_text(UI_CREDITS_INTRO));
     struct { UiTextId title; int (*at)(int, const char **, const char **); } groups[] = {
         {UI_CREDITS_COLLABORATORS, credit_collaborator}, {UI_CREDITS_CONTRIBUTORS, credit_contributor},
-        {UI_CREDITS_BUILT_ON, credit_project}};
+        {UI_CREDITS_MOD_AUTHORS, nullptr}, {UI_CREDITS_BUILT_ON, credit_project}};
     for (auto &g : groups) {
+        if (!g.at) {   // the mod library's authors, drawn with their own heading (none for an empty library)
+            mod_authors(scale, accent, dim);
+            continue;
+        }
         ImGui::Dummy(ImVec2(0, 10 * scale));
         ImGui::TextColored(accent, "%s", menu_text(g.title));
         ImGui::Separator();

@@ -380,11 +380,11 @@ on an empty file of that kind and combines them with every other enabled mod's r
 An empty file has no record to copy, so each record gives everything: its place, its three sizes (the first is the
 radius its item appears in, here 1 m), the `kind` and `type` of a collection point (1 and 4), and `zone`, since the
 set's folder is not a zone. A label's name and zone must be the key of a row of that zone's item list,
-`FLD_Litemlist<zone>`, which says what the point gives (here `LI_A001` to `LI_A005`, rows of Primordia's list, zone
+`Litemlist<zone>`, which says what the point gives (here `LI_A001` to `LI_A005`, rows of Primordia's list, zone
 1501). A record without `x`, `y`, `z`, `size` as a list of three, `kind` or `type` is refused, and with it every record
 the mod has for that file, with the reason in the log and the Mods tab; the set then has no collection points
 ([placement-files.md](placement-files.md), "An empty base"). Without `zone` a label carries the set's
-number, 20240, so its items would come from a `FLD_Litemlist20240` the mod doesn't have.
+number, 20240, so its items would come from a `Litemlist20240` the mod doesn't have.
 
 The same JSON adds records to a placement file the game has: the recomp combines them with the game's copy and every
 other mod's (two mods adding collection points to Primordia both keep theirs). Step 8 places an enemy the same way, with
@@ -395,7 +395,7 @@ a spawn group in place of records. A set's file may also ship whole, in the game
 ([regions.md](regions.md), "What the game then does"): rows of `ITM_CollectList` with `"<8C44DF98>":
 "@region:ashen-shoal"` (its `zoneID`), at least one and at most 8 in each of the ten categories, their lucky panel, row
 and region rewards as `collepediareward` rows with the same `zoneID`, each row named in `mod.json`'s `rows`
-([mod-state.md](mod-state.md), "Collectibles"). A collection point gives one when its `FLD_Litemlist` item names it as
+([mod-state.md](mod-state.md), "Collectibles"). A collection point gives one when its `Litemlist` item names it as
 `"@row:<name>"`. Pictures (a banner for the page, one per collectible) are DDS files beside the RomFS folder
 ([collectopedia-pictures.md](collectopedia-pictures.md)).
 

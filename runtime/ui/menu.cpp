@@ -34,6 +34,7 @@ extern "C" {
 #include "cfg.h"
 #include "dev_state.h"   // the test plan's until / press / skipif conditions
 #include "cheats.h"
+#include "credits.h"
 #include "ov.h"
 #include "mods.h"
 #include "mod_settings.h"
@@ -455,7 +456,8 @@ extern "C" void menu_vk_release(void) {
 //   padpress <label>[ @n]          the cursor steered to the item shown as <label> with the fake pad's D-pad, then A
 //   click <XCX_KEY> left|right     a pretend mouse click on that row's arrow, where it was drawn (needs XCX_MENU_GEOM=1)
 // Any other line goes to a hook another file added (test_plan_op).
-enum { TAB_DISPLAY, TAB_GRAPHICS, TAB_GAME, TAB_SOUND, TAB_CONTROLS, TAB_ADVANCED, TAB_MODS, TAB_CHEATS, TAB_COUNT };
+enum { TAB_DISPLAY, TAB_GRAPHICS, TAB_GAME, TAB_SOUND, TAB_CONTROLS, TAB_ADVANCED, TAB_MODS, TAB_CREDITS, TAB_CHEATS,
+       TAB_COUNT };
 enum { TEST_PAGE_FRAMES = 30, TEST_SETS = 16 };
 struct TestSet { uint64_t frame; char key[64], value[64]; };
 static struct {
@@ -1738,6 +1740,51 @@ static void shader_clear_confirm(bool ask) {
     ImGui::EndPopup();
 }
 
+// The Credits tab (credits.h, runtime/credits.inc): who builds XCX Recomp, the projects it builds on and the work that
+// came in without a pull request (the cheat list's authors, UI_CHEATS_CREDITS, as the Cheats tab names them). Text only,
+// one scrolling pane: up and down scroll it, and only at its ends go on to the tabs and the bottom buttons, as there are
+// no rows to move between.
+static void tab_credits(float scale, float bottom) {
+    ImVec2 avail = ImGui::GetContentRegionAvail();
+    ImGui::BeginChild("##credits", ImVec2(avail.x, avail.y - bottom), ImGuiChildFlags_AlwaysUseWindowPadding);
+    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) || ImGui::IsWindowHovered()) {
+        float step = ImGui::GetTextLineHeightWithSpacing() * 12 * ImGui::GetIO().DeltaTime;
+        bool down = ImGui::IsKeyDown(ImGuiKey_GamepadDpadDown) || ImGui::IsKeyDown(ImGuiKey_DownArrow);
+        bool up = ImGui::IsKeyDown(ImGuiKey_GamepadDpadUp) || ImGui::IsKeyDown(ImGuiKey_UpArrow);
+        // while the page can still scroll that way, the press is the page's, not a cursor move to Continue / the tabs
+        if (down && ImGui::GetScrollY() < ImGui::GetScrollMaxY()) {
+            ImGui::SetScrollY(ImGui::GetScrollY() + step);
+            ImGui::NavMoveRequestCancel();
+        } else if (up && ImGui::GetScrollY() > 0) {
+            ImGui::SetScrollY(ImGui::GetScrollY() - step);
+            ImGui::NavMoveRequestCancel();
+        }
+    }
+    const ImVec4 accent = ImVec4(90 / 255.f, 220 / 255.f, 245 / 255.f, 1), dim = ImVec4(0.55f, 0.62f, 0.67f, 1);
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextUnformatted(menu_text(UI_CREDITS_INTRO));
+    struct { UiTextId title; int (*at)(int, const char **, const char **); } groups[] = {
+        {UI_CREDITS_COLLABORATORS, credit_collaborator}, {UI_CREDITS_CONTRIBUTORS, credit_contributor},
+        {UI_CREDITS_BUILT_ON, credit_project}};
+    for (auto &g : groups) {
+        ImGui::Dummy(ImVec2(0, 10 * scale));
+        ImGui::TextColored(accent, "%s", menu_text(g.title));
+        ImGui::Separator();
+        const char *a, *b;
+        for (int i = 0; g.at(i, &a, &b); i++) {
+            ImGui::TextUnformatted(a);
+            ImGui::SameLine(0, 0);
+            ImGui::TextColored(dim, "   %s", b);
+        }
+    }
+    ImGui::Dummy(ImVec2(0, 10 * scale));
+    ImGui::TextColored(accent, "%s", menu_text(UI_CREDITS_THANKS));
+    ImGui::Separator();
+    ImGui::TextUnformatted(menu_text(UI_CHEATS_CREDITS));
+    ImGui::PopTextWrapPos();
+    ImGui::EndChild();
+}
+
 static void tab_advanced(float scale) {
     static ActionNote copy_note, log_note;
     opt_begin("##advanced", scale);
@@ -1869,7 +1916,7 @@ static void tab_advanced(float scale) {
 
 static const UiTextId kTabNames[TAB_COUNT] = {UI_MENU_TAB_DISPLAY, UI_MENU_TAB_GRAPHICS, UI_MENU_TAB_GAME,
                                               UI_MENU_TAB_SOUND, UI_MENU_TAB_CONTROLS, UI_MENU_TAB_ADVANCED,
-                                              UI_MENU_TAB_MODS, UI_MENU_TAB_CHEATS};
+                                              UI_MENU_TAB_MODS, UI_MENU_TAB_CREDITS, UI_MENU_TAB_CHEATS};
 static int g_tab;               // the tab shown
 static uint64_t g_registered_epoch;
 static char g_registered_owner[65];
@@ -2243,6 +2290,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
             case TAB_CONTROLS: tab_controls(scale); break;
             case TAB_ADVANCED: tab_advanced(scale); break;
             case TAB_MODS: mods_page(scale,bottom,focus_page); break;
+            case TAB_CREDITS: tab_credits(scale, bottom); break;
             case TAB_CHEATS: tab_cheats(scale); break;
             }
             ImGui::EndTabItem();
@@ -2791,7 +2839,7 @@ static struct {
 
 // the tabs' names in the plan's "tab <name>" line and its log lines
 static const char *const kTabIds[TAB_COUNT] = {"display", "graphics", "game", "sound", "controls", "advanced", "mods",
-                                               "cheats"};
+                                               "credits", "cheats"};
 
 // A plan's wait in seconds: a plain number from 0 to a day, or -1.
 static double plan_secs(const char *s) {

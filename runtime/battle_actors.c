@@ -8,6 +8,9 @@
 // a handle with bit 31 set takes 12 index bits and the table's second block, 0x1a028 bytes in. An actor's position is
 // at +0x50; its current target is the handle at +0x138 (main+0x4e13c, which the AI's target natives use; 0 none); bit
 // 5 of the halfword at +0xb6 is set while it is in a fight.
+// Where its body is: *(actor+0xa0) is its model part, whose *(+0x1f0) keeps two world points that follow the model: the
+// top of the body at +0x30 (a person 1.6 to 1.9 m over the feet, a Skell 7.5 m) and its middle at +0x50 (1.0 and 4.1 m;
+// 0.3 to 10 m on the 12 kinds of enemy read on 2026-12-11).
 // The leader: the party's slot 0 at [main+0x1d55110], the actor handle at +0xc on foot (+0x16 set), else +0x10.
 #include "battle_actors.h"
 #include "host.h"
@@ -58,8 +61,6 @@ static int read_actor(uint64_t table, uint32_t h, uint32_t side, BattleActor *a)
     return isfinite(a->pos[0]) && isfinite(a->pos[1]) && isfinite(a->pos[2]);
 }
 
-uint64_t battle_actor_of(uint32_t handle) { return resolve(handles(), handle); }
-
 uint64_t battle_actor_leader(void) {
     uint64_t table = handles(), party = table ? rd64(MAIN + PARTY_GOT) : 0;
     uint8_t foot = 0;
@@ -69,6 +70,27 @@ uint64_t battle_actor_leader(void) {
 int battle_actor_fights(uint64_t act) {
     uint16_t fl = 0;
     return act && rd(act + 0xb6, &fl, 2) && ((fl >> 5) & 1);
+}
+
+int battle_actor_read(uint32_t handle, uint32_t side, BattleActor *out) {
+    return read_actor(handles(), handle, side, out);
+}
+
+// A quarter of the way from the middle to the top: a person's chest (1.2 m), a Skell's (5 m). Three reads. A point that
+// cannot be read or is nowhere near the feet (a model still loading) gives the height a person or a Skell would have.
+void battle_actor_body(const BattleActor *a, float out[3]) {
+    const uint64_t model = rd64(a->act + 0xa0), points = model ? rd64(model + 0x1f0) : 0;
+    float b[11];   // the top at 0, the middle at 8
+    if (points && rd(points + 0x30, b, sizeof b)) {
+        float p[3];
+        for (int i = 0; i < 3; i++) p[i] = b[8 + i] + 0.25f * (b[i] - b[8 + i]);
+        const float dx = p[0] - a->pos[0], dy = p[1] - a->pos[1], dz = p[2] - a->pos[2];
+        if (dx * dx + dy * dy + dz * dz < 200.0f * 200.0f) {   // false for a NaN too
+            memcpy(out, p, sizeof p);
+            return;
+        }
+    }
+    out[0] = a->pos[0], out[1] = a->pos[1] + (a->side == ACTOR_SKELL ? 5.0f : 1.2f), out[2] = a->pos[2];
 }
 
 int battle_actors(BattleActor *out, int max, int fighting) {
@@ -92,10 +114,10 @@ int battle_actors(BattleActor *out, int max, int fighting) {
     return n;
 }
 
-int battle_actors_refresh(BattleActor *list, int n) {
+int battle_actors_refresh(const BattleActor *list, int n, BattleActor *out) {
     uint64_t table = handles();
     int kept = 0;
     for (int i = 0; i < n; i++)
-        if (read_actor(table, list[i].handle, list[i].side, &list[kept]) && list[kept].fighting) kept++;
+        if (read_actor(table, list[i].handle, list[i].side, &out[kept]) && out[kept].fighting) kept++;
     return kept;
 }

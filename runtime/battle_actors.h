@@ -15,10 +15,12 @@ typedef struct {
 } BattleActor;
 
 int battle_actors_available(void);               // this game build has the addresses
-uint64_t battle_actor_of(uint32_t handle);       // handle -> actor, 0 when it is gone
 uint64_t battle_actor_leader(void);              // who the player drives: the leader on foot, or the Skell they pilot
 int battle_actor_fights(uint64_t act);
+int battle_actor_read(uint32_t handle, uint32_t side, BattleActor *out);   // one actor as it is now, 0 when it is gone
+void battle_actor_body(const BattleActor *a, float out[3]);   // its chest, whatever its size
 // Every actor of the three sides (fighting: only those in a fight), at most max. Reads every loaded actor.
 int battle_actors(BattleActor *out, int max, int fighting);
-// Reads the n actors of an earlier list again and drops the ones that are gone or no longer fight; the new count.
-int battle_actors_refresh(BattleActor *list, int n);
+// Reads the n actors of an earlier list again into out (room for n), without the ones that are gone or not fighting now;
+// the count. The list stays as it is, so an actor left out once is asked again next time.
+int battle_actors_refresh(const BattleActor *list, int n, BattleActor *out);

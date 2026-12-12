@@ -4,8 +4,8 @@
 
 enum { RT_TL_PARTY, RT_TL_ENEMY, RT_TL_ON_YOU, RT_TL_KINDS };
 typedef struct {
-    float from[3], to[3];          // world positions (feet) of the fighter and its target
-    int from_skell, to_skell;      // a Skell (taller: its arc starts higher)
+    float from[3], to[3];          // world positions: the chests of the fighter and its target
+    float from_feet, to_feet;      // the height (y) of their feet
     int kind;                      // RT_TL_*
     uint32_t from_id, to_id;       // the fighter and its target: the same pair keeps them from frame to frame
 } RtTargetLine;

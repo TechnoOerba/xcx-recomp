@@ -1,7 +1,7 @@
 """runtime/coop_hub.c through tests/coop_hub_check.c: the co-op hub on peers that exist only in memory. Four join, are
 routed between and leave; a fifth is refused; what the hub drops (wrong sender id, another generation, too long, a
-game packet to all, strangers); seats held after a leave, lost members, kicks, provisional seats, a second generation.
-No game files.
+game packet to all, strangers); seats held after a leave, lost members, kicks, provisional seats, cookies, a clock
+that steps back, a second generation; then random datagrams by the million. No game files.
 
     python tests/coop_hub_test.py       (needs clang: MSYS2 UCRT64, or XCX_CLANG=<path to clang>; it skips without
                                             one, unless XCX_REQUIRE_CLANG=1, as on CI, makes that a failure)

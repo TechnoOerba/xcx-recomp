@@ -64,10 +64,11 @@ right after that draw, so everything the game draws later covers them. At that p
 the arcs use this frame's own camera (`runtime/scene_camera.c`). The camera is captured only while arcs can show: the
 capture starts when the leader's fight starts and stops a second after it ends.
 
-Cost, measured on the overlay's thread in a suid fight with the whole party: drawing the arcs (the reads, the projection
-and the arcs' geometry) takes about 31 microseconds a frame on average, at most about 270. The frames read only the
-fighters already found; a full walk of every loaded actor (about 45 near a fight) runs every quarter second to find new
-ones. In the same fight the game held 120 fps with Off and with All. Outside fights the overlay checks the leader's
-fight flag each frame while the setting is on (a few memory reads). With the setting Off nothing is read and the camera
-is not captured. While the camera is captured, every draw costs a call, and each draw that binds a 0x300-byte block is
-compared with the frame's few candidate blocks and up to 64 blocks already turned down.
+Cost, measured in a suid fight with the whole party, at 1080p with the frame rate uncapped, on the thread that prepares
+the draws: the arcs (the reads, the projection, their geometry and the recording) take about 34 microseconds a frame on
+average; the slowest of 3,000 frames took 305. The frames read only the fighters already found; a full walk of every
+loaded actor (about 45 near a fight) runs every quarter second to find new ones. Outside fights the leader's fight flag
+is checked once a frame while the setting is on (a few memory reads). With the setting Off nothing is read and the
+camera is not captured. Capturing the camera is not in that number: while it runs, every draw costs a call, and each
+draw that binds a 0x300-byte block is compared with the frame's few candidate blocks and up to 64 blocks already turned
+down.

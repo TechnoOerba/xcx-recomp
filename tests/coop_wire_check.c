@@ -298,7 +298,29 @@ int main(void) {
     CHECK(split(9, 3000, 1016) == 3 && next == 2);
     for (int i = 0; i < 3; i++) CHECK(give(&join, 2 - i, &message, &size) == (i == 2));
     CHECK(size == 3000 && !memcmp(message, text, size));
+    // A refused part of a new message, with every slot busy, costs no other message its slot.
+    memset(&join, 0, sizeof join);
     first = 100;
+    for (int m = 0; m < COOP_WIRE_JOIN_SLOTS; m++)
+        CHECK(split((uint16_t)(110 + m), 2000, 1216) == 2 && give(&join, 0, &message, &size) == 0);
+    h = part_of(120, 2, 0);
+    CHECK(coop_wire_join(&join, &h, text, 0, &message, &size) == -1);
+    h = part_of(121, 16, 15);
+    CHECK(coop_wire_join(&join, &h, text, 257, &message, &size) == -1);
+    for (int m = 0; m < COOP_WIRE_JOIN_SLOTS; m++)
+        CHECK(split((uint16_t)(110 + m), 2000, 1216) == 2 && give(&join, 1, &message, &size) == 1 && size == 2000);
+    // A part that arrives again with another size is a repeat like any other: its message stays and completes.
+    CHECK(split(130, 2000, 1216) == 2 && give(&join, 0, &message, &size) == 0);
+    h = part_of(130, 2, 0);
+    CHECK(coop_wire_join(&join, &h, text, 7, &message, &size) == 0);
+    CHECK(coop_wire_join(&join, &h, text, 0, &message, &size) == 0);
+    CHECK(give(&join, 1, &message, &size) == 1 && size == 2000 && !memcmp(message, text, size));
+    // The joiner is no replay filter: a delivered message's parts, arriving again, are that message again, and a
+    // message in one datagram is delivered as often as it arrives.
+    CHECK(give(&join, 0, &message, &size) == 0 && give(&join, 1, &message, &size) == 1 && size == 2000);
+    h = carrier(140);
+    CHECK(coop_wire_join(&join, &h, text, 10, &message, &size) == 1);
+    CHECK(coop_wire_join(&join, &h, text, 10, &message, &size) == 1);
     h = carrier(105), h.parts = 0;
     CHECK(coop_wire_join(&join, &h, text, 10, &message, &size) == -1);    // a header coop_wire_get never returns
     // After all of that the joiner still works.

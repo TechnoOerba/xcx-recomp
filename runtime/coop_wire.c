@@ -2,8 +2,8 @@
 //
 // Why split here and not leave it to IP: the game fills each of its packets to the capacity its network backend
 // states, 1,400 bytes today, and about 1,200 bytes is what crosses any internet path in one piece. A transport
-// therefore sends most of the game's packets as two datagrams, each with its own header, so that the hub forwards a
-// part as it forwards any datagram and each part can be encrypted on its own.
+// therefore sends many of the game's packets as two datagrams (the measured share is in the doc), each with its own
+// header, so that the hub forwards a part as it forwards any datagram and each part can be encrypted on its own.
 //
 // No state but the caller's: the functions run on whatever thread calls them, and one CoopWireJoin belongs to one
 // caller at a time.
@@ -93,25 +93,27 @@ int coop_wire_join(CoopWireJoin *j, const CoopWireHeader *h, const uint8_t *payl
                              : j->slot[oldest].used && j->clock - j->slot[i].age > j->clock - j->slot[oldest].age)
             oldest = i;
     }
+    uint32_t bit = 1u << h->part;
+    int last = h->part == h->parts - 1;
+    size_t before = (size_t)(h->parts - 1);   // parts in front of the last one
+    if (at >= 0 && j->slot[at].have & bit) return 0;   // a repeat changes nothing, whatever its size
+    size_t stride = at < 0 ? 0 : j->slot[at].stride;
+    size_t tail = at >= 0 && j->slot[at].have >> before & 1 ? j->slot[at].last_size : 0;
+    if (!last && !stride) stride = n;
+    if (last) tail = n;
+    // Every part but the last has one size, none is empty, the last is no longer than the others, and it all fits.
+    if (!n || n > COOP_WIRE_MESSAGE_MAX || (!last && n != stride) || (stride && tail > stride) ||
+        stride * before + tail > COOP_WIRE_MESSAGE_MAX || (!stride && tail * h->parts > COOP_WIRE_MESSAGE_MAX)) {
+        if (at >= 0) j->slot[at].used = 0;
+        return -1;
+    }
+    // Only a part that passed takes a slot, so a refused part of a new message costs no other message its place.
     if (at < 0) {
         at = oldest;
         j->slot[at].used = 1, j->slot[at].kind = h->kind, j->slot[at].parts = h->parts, j->slot[at].last_at_end = 0;
         j->slot[at].split_id = h->split_id, j->slot[at].generation = h->generation, j->slot[at].first = first;
         j->slot[at].stride = 0, j->slot[at].last_size = 0, j->slot[at].have = 0, j->slot[at].age = j->clock++;
     }
-    uint32_t bit = 1u << h->part;
-    int last = h->part == h->parts - 1;
-    size_t before = (size_t)(h->parts - 1);   // parts in front of the last one
-    size_t stride = j->slot[at].stride, tail = j->slot[at].have >> before & 1 ? j->slot[at].last_size : 0;
-    if (!last && !stride) stride = n;
-    if (last) tail = n;
-    // Every part but the last has one size, none is empty, the last is no longer than the others, and it all fits.
-    if (!n || n > COOP_WIRE_MESSAGE_MAX || (!last && n != stride) || (stride && tail > stride) ||
-        stride * before + tail > COOP_WIRE_MESSAGE_MAX || (!stride && tail * h->parts > COOP_WIRE_MESSAGE_MAX)) {
-        j->slot[at].used = 0;
-        return -1;
-    }
-    if (j->slot[at].have & bit) return 0;
     if (!last) {
         j->slot[at].stride = (uint16_t)stride;
         memcpy(j->slot[at].data + h->part * stride, payload, n);

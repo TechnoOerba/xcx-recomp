@@ -63,7 +63,8 @@ typedef int (*CoopWireEmit)(void *context, const uint8_t *datagram, size_t size)
 unsigned coop_wire_split(const CoopWireHeader *h, const uint8_t *message, size_t size, size_t budget, CoopWireEmit emit,
                          void *context, uint32_t *next_sequence);
 
-// Joins one sender's split messages. One per remote peer, zeroed before first use. A receiver keeps it by the link the
+// Joins one sender's split messages. One per remote peer and per counter of that peer (to this game, to all), zeroed
+// before first use. A receiver keeps it by the link the
 // datagram arrived on, so parts of different senders never meet.
 typedef struct {
     struct {
@@ -83,10 +84,13 @@ typedef struct {
 // sender, split or not, in the order they arrive. Returns
 //    1  a whole message: *message and *size are set. For a message that came in one datagram they are the payload
 //       itself; for a joined one they point into j and hold until the next call with the same j.
-//    0  kept or ignored, nothing to deliver yet: a part of a message still incomplete, or a part that already arrived.
+//    0  kept or ignored, nothing to deliver yet: a part of a message still incomplete, or a part that message already
+//       has (whatever the size of the repeat).
 //   -1  refused, nothing kept: a part whose size contradicts the parts before it (every part but the last has one
 //       size, no part is empty, the last is not longer than the others) or a message longer than COOP_WIRE_MESSAGE_MAX,
-//       in one datagram or in parts. The message it belonged to is dropped.
+//       in one datagram or in parts. The message it belonged to is dropped; no other message is touched.
+// It is no replay filter: once a message is delivered, its parts arriving again are that message again, and a message
+// in one datagram is delivered as often as it arrives.
 // So a delivered message is never longer than COOP_WIRE_MESSAGE_MAX.
 // Parts may arrive in any order. A message's parts share split_id, kind, generation and parts, and each part's
 // sequence is the first part's plus its part number; a part that differs in one of those begins a new message. So

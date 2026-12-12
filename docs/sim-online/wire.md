@@ -36,9 +36,10 @@ the link a datagram arrived on, never from `src`.
 
 The game fills each of its packets to the capacity its network backend states, 1,400 bytes today, and the fullest size
 class is the most common one. About 1,200 bytes cross any internet path in one piece. So a transport with a 1,200-byte
-budget sends a quarter to a half of the game's packets as two datagrams.
+budget sends a quarter to a half of the game's packets as two datagrams (24 to 64 % of them were 1,088 bytes or
+longer in the sessions measured for #396). This is the one place that figure is kept.
 
-`coop_wire_split(header, message, size, budget, emit, context)` sends a message as datagrams of at most `budget` bytes,
+`coop_wire_split(header, message, size, budget, emit, context, next_sequence)` sends a message as datagrams of at most `budget` bytes,
 header included:
 
 - A message that fits goes as one datagram, part 0 of 1.
@@ -59,7 +60,12 @@ A sender that continues from that number never uses a sequence twice.
 
 A receiver keeps one `CoopWireJoin` per remote peer and hands it every datagram from that peer's link
 (`coop_wire_join`). A message that came in one datagram is returned as it is. Parts are kept until the last one is
-there, in any order of arrival; a part that arrives twice is ignored.
+there, in any order of arrival. While its message is unfinished, a part that arrives again is ignored, whatever its
+size.
+
+**The joiner is no replay filter.** Once a message is delivered its slot is free: late copies of its parts begin a
+new message, and with all of them that message is delivered a second time. A message in one datagram is delivered as
+often as it arrives. Dropping repeats is each backend's replay rule (below), before the joiner.
 
 What a joiner guarantees:
 
@@ -73,6 +79,8 @@ What a joiner guarantees:
   count match and each part's sequence is the first part's plus its part number; a part that differs in one begins
   another message. So when the split id comes round again, a part of the new message doesn't complete what is left of
   an old one: their sequences differ.
+- **A refused part costs no other message its slot.** A part is checked before it takes a slot, so a part that is
+  refused as the first of its message evicts nothing.
 - **Parts no sender of this code makes** are refused and their message dropped: an empty part, two different sizes
   among the parts in front of the last, a last part longer than the others, parts that add up to more than 4,096 bytes.
 
@@ -85,7 +93,11 @@ What a joiner guarantees:
 - **Which datagrams reach a joiner at all:** the sender is the link a datagram arrived on, a datagram of another
   generation is dropped before the joiner, and each backend states its replay rule.
 - **Counting.** The transport keeps one sequence and one split id per destination and continues the sequence from the
-  number the split reports.
+  number the split reports. "To all" (`dst` 0) is a destination of its own with its own two counters, and a receiver
+  keeps a second `CoopWireJoin` per remote peer for that peer's `dst` 0 datagrams. One joiner must never see two
+  counters of one sender: early in a session both are near 0, and a two-part message to all and a two-part message
+  to one peer could carry the same split id, first sequence and kind and join into one; later, 1,024 apart, each
+  stream would drop what is unfinished in the other. Nothing sends to all yet.
 
 ## Testing
 

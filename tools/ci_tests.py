@@ -69,6 +69,7 @@ TESTS = [
     (['tests/online_route_test.py', '-v'], BOTH, [], "the Online routing table and the co-op add-on registration"),
     (['tests/session_answers_test.py', '-v'], BOTH, [], "the answer table for the game's online checks"),
     (['tests/party_slots_test.py', '-v'], BOTH, [], 'party entries held by a co-op add-on'),
+    (['tests/coop_wire_test.py', '-v'], BOTH, [], "the co-op datagram's header, and splitting and joining messages"),
     (['tests/sim_online_hooks_test.py'], BOTH, [], "simulated online's patch sites and text rows clear of the "
      "native screen hooks (#419-#422)"),
     (['tests/sim_online_session_test.py', '-v'], BOTH, [], "the squad session, simulated and an add-on's at once"),

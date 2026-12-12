@@ -435,6 +435,29 @@ class ModState(unittest.TestCase):
         self.assertEqual(self.state()['save_time'], 1800)
         self.assertEqual(sum('the mod state follows' in line for line in out), 2)
 
+    def start(self, slot='gamedata01', time=1000):
+        # at start-up the game puts the newest save's data in place by itself, before it reads the title's files
+        return ['start', 'present 5', f'read {slot}', 'present 5', f'time {time}', 'present 5', 'title', 'present 30',
+                f'read {slot}', 'present 60']
+
+    def test_a_fast_travel_after_a_fresh_start_keeps_the_state(self):
+        self.run_script(f'set 1 {FLAG} 7', *self.save())
+        out = self.run_script(*self.start(), 'world', 'present 600', f'get 1 {FLAG}', 'time 1500', 'present 600',
+                              f'get 1 {FLAG}', 'time 1600', 'present 600', f'get 1 {FLAG}', *self.save(time=1700))
+        self.assertEqual(self.answers(out, 'get'), [['1', '7'], ['1', '7'], ['1', '7']])
+        self.assertEqual(self.state()['save_time'], 1700)
+        self.assertEqual(sum('the mod state follows' in line for line in out), 2)
+
+    def test_another_save_picked_after_a_fresh_start_does_not_get_the_newest_ones_state(self):
+        # an older save without a state file, one whose file is from an older save, and a New Game
+        self.run_script(f'set 1 {FLAG} 4', *self.save('gamedata03', 400))
+        self.run_script(f'set 1 {FLAG} 7', *self.save())
+        for picked in (['read gamedata02', 'time 500'], ['read gamedata03', 'time 600'], ['time 0']):
+            for gap in (1, 300):   # the world loads right away, or after a while
+                out = self.run_script(*self.start(), *picked, f'present {gap}', 'world', 'present 8000',
+                                      f'get 1 {FLAG}', f'set 1 {FLAG} 3', 'time 2500', 'present 600', f'get 1 {FLAG}')
+                self.assertEqual(self.answers(out, 'get'), [['1', '0'], ['1', '3']], (picked, gap))
+
     def menu_load(self, slot, time, time_first=True, gap=5):
         # the in-game menu's Load: the Load screen reads every slot to list them and the chosen one again, the game
         # data takes the save's time (before or after the request ends), the request ends, then the world files load

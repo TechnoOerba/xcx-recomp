@@ -116,6 +116,7 @@ static int held;                // the state is the one of the save the game hol
 static int pending_title;       // the slot was read at the title screen (a load), not in the world (the save screen)
 static uint32_t applied_world;  // romfs_mods_world_loads() when a slot's state was last applied
 static uint32_t stamp_world;    // the world load stamp belongs to (stamp_world_now() when it was taken)
+static int differ_title;        // the game data's save time left the stamp at the title: another save, not a fast travel
 // The slot read last, what became of it, and the stamp when it was read: the save a Load from the in-game menu loads
 static char last_read[MOD_STATE_SLOT_MAX];
 static enum { READ_WAITING, READ_NO_FILE, READ_APPLIED, READ_HELD } read_outcome;
@@ -140,10 +141,18 @@ static int enabled(void) {
     return !o;
 }
 
-// The world load a stamp taken now belongs to: the current one in the world; at the title, the one about to load.
+// The world load a stamp taken now belongs to: the current one in the world; at the title, the one about to load. The
+// game puts the newest save's data in place by itself at start-up, before it has read the title's files (scene 0): that
+// is the first world load, the one Continue makes.
 static uint32_t stamp_world_now(void) {
     uint32_t s = romfs_mods_scene();
-    return (s >> 1) + (s & 1);
+    return s ? (s >> 1) + (s & 1) : 1;
+}
+
+// In the world the stamp belongs to, with no title screen since. (Scene 0 for good: the game's files are not followed.)
+static int same_world(void) {
+    uint32_t s = romfs_mods_scene();
+    return s ? s == stamp_world * 2 : stamp_world == 1;
 }
 
 static void *grow(void *p, int *cap, int need, size_t size) {
@@ -1398,6 +1407,8 @@ void mod_state_update(void) {
         // stays. A save the game is writing ends the difference at its Commit. Another save is only reached through
         // the title screen: in the world with no title since, the difference is the game's own (a fast travel).
         uint32_t now = LD32(gd + GD_SAVE_TIME);
+        if (now == stamp) differ_title = 0;
+        else if (romfs_mods_at_title()) differ_title = 1;
         // (a load at the title whose file waits for the game data to hold its save time holds this off: a slow load
         // must not clear the state the file then brings)
         if (now == stamp || fs_save_busy() || nwritten || (pending[0] && pending_title)) {
@@ -1405,9 +1416,10 @@ void mod_state_update(void) {
         } else if (!differ_since) {
             differ_since = now_ms ? now_ms : 1;
             differ_gen = now_ms < load_until ? load_gen : ++gen;
-        } else if (now_ms - differ_since >= NEW_GAME_MS && held && romfs_mods_scene() == stamp_world * 2) {
+        } else if (now_ms - differ_since >= NEW_GAME_MS && held && same_world() && !differ_title) {
             // In the world, with no title screen since the state became this save's: the game moved its own save time
             // (a fast travel re-stamps it). The same play goes on: the state follows the new time and keeps its values.
+            // A time that moved at the title is another save or a New Game picked there, not this.
             static int said;
             if (active() && said++ < 4)
                 rt_log("mods: the save time moved in the world (%u -> %u): the mod state follows", stamp, now);

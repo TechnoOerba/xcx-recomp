@@ -45,6 +45,8 @@ the picture or over it, that end slides down its body, just far enough to stay i
 - A fighter that joins a fight gets its arc within a quarter second (see "How it works").
 - The arcs are not hidden by what stands in front of the fighters: a tree or a hill is behind them.
 - A frame in which the game draws no interface at all has no arcs either.
+- With a mod that replaces the shader the game brings the scene to the window with, that draw is not recognized and no
+  arcs are drawn.
 - The fighters' positions are read while the frame is drawn, and the game may be working on the next one by then: an end
   can be a frame ahead of a fighter that moves fast.
 
@@ -64,11 +66,11 @@ right after that draw, so everything the game draws later covers them. At that p
 the arcs use this frame's own camera (`runtime/scene_camera.c`). The camera is captured only while arcs can show: the
 capture starts when the leader's fight starts and stops a second after it ends.
 
-Cost, measured in a suid fight with the whole party, at 1080p with the frame rate uncapped, on the thread that prepares
-the draws: the arcs (the reads, the projection, their geometry and the recording) take about 34 microseconds a frame on
-average; the slowest of 3,000 frames took 305. The frames read only the fighters already found; a full walk of every
-loaded actor (about 45 near a fight) runs every quarter second to find new ones. Outside fights the leader's fight flag
-is checked once a frame while the setting is on (a few memory reads). With the setting Off nothing is read and the
-camera is not captured. Capturing the camera is not in that number: while it runs, every draw costs a call, and each
-draw that binds a 0x300-byte block is compared with the frame's few candidate blocks and up to 64 blocks already turned
-down.
+Cost, measured in a suid fight with the whole party, at 1080p on Windows with the frame rate uncapped, on the thread
+that prepares the draws: the arcs (the reads, the projection, their geometry and the recording) take about 34
+microseconds a frame on average; the slowest of 3,000 frames took 305. The frames read only the fighters already found;
+a full walk of every loaded actor (about 45 near a fight) runs every quarter second to find new ones. Outside fights the
+leader's fight flag is checked once a frame while the setting is on (a few memory reads). With the setting Off nothing
+is read and the camera is not captured. Capturing the camera is not in that number: while it runs, every draw costs a
+call, and each draw that binds a 0x300-byte block is compared with the frame's few candidate blocks and up to 64 blocks
+already turned down.

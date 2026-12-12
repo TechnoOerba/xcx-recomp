@@ -10,9 +10,10 @@ the same file, so the two never disagree. runtime/cfg_rows/README.md, "Credits",
 Checked: every setting row (a CFG_ROW outside the test rows) has a credit line for its row; a credit line names a
 setting that has a row and, for a value, one of the row's values, once; at most 16 names, each under 40 characters,
 all of them under 128 bytes (runtime/credits.c); parts name other values of the same row; every name
-in a credit line is a person of runtime/credits.inc, and so is each name a changelog entry credits (changelog/<n>.md,
-"(#n, by a and b)" at the end of a line), so a first-time contributor adds their own line; the README's People section
-is what --write would write.
+in a credit line is a person of runtime/credits.inc, by their GitHub name, and so is each name a changelog entry
+credits (changelog/<n>.md, "(#n, by a and b)" at the end of a line), so a first-time contributor adds their own line;
+no person is listed twice; the name someone goes by (CREDIT_CONTRIBUTOR_AS) is 1 to 39 bytes without a "|", and a
+line's names stay under 128 bytes with those; the README's People section is what --write would write.
 """
 import re
 import sys
@@ -26,14 +27,17 @@ INC = ROOT / 'runtime' / 'credits.inc'
 README = ROOT / 'README.md'
 BEGIN = '<!-- people: written by tools/credits.py from runtime/credits.inc; edit that file, then run it with --write -->'
 END = '<!-- people: end -->'
+# A contributor who goes by another name: (github name, shown name, what); the name fields stay under credits.c's 40 bytes.
+_AS = re.compile(r'^\s*CREDIT_CONTRIBUTOR_AS\s*\(\s*"([^"\\]*)"\s*,\s*"([^"\\]*)"\s*,\s*((?:"[^"\\]*"\s*)+)\)\s*(?://.*)?$')
 _LINE = re.compile(r'^\s*CREDIT_(COLLABORATOR|CONTRIBUTOR|PROJECT)\s*\(\s*"([^"\\]*)"\s*,\s*((?:"[^"\\]*"\s*)+)\)\s*(?://.*)?$')
 
 
 def people(path=INC):
-    """{'COLLABORATOR': [(name, what)], 'CONTRIBUTOR': [...], 'PROJECT': [...]} in file order. Anything but these lines, comments
-    and blank lines raises ValueError: a subset of what the compiler takes (no escaped quotes, no comment inside an entry
+    """{'COLLABORATOR': [(name, what)], 'CONTRIBUTOR': [...], 'PROJECT': [...], 'SHOWN': {name: shown name}} in file order,
+    name the GitHub name; SHOWN has the contributors who go by another one. Anything but these lines, comments and blank
+    lines raises ValueError: a subset of what the compiler takes (no escaped quotes, no comment inside an entry
     that goes on over lines), so the file stays simple to read and to check."""
-    out = {'COLLABORATOR': [], 'CONTRIBUTOR': [], 'PROJECT': []}
+    out = {'COLLABORATOR': [], 'CONTRIBUTOR': [], 'PROJECT': [], 'SHOWN': {}}
     lines = Path(path).read_text(encoding='utf-8').splitlines()
     n = 0
     while n < len(lines):
@@ -45,10 +49,16 @@ def people(path=INC):
         while not re.search(r'\)\s*(?://.*)?$', s) and n < len(lines) and lines[n].strip().startswith('"'):
             s += ' ' + lines[n].strip()
             n += 1
-        m = _LINE.match(s)
-        if not m:
-            raise ValueError(f'{Path(path).name}:{start}: not a CREDIT_COLLABORATOR / CREDIT_CONTRIBUTOR / CREDIT_PROJECT line: {s}')
-        out[m.group(1)].append((m.group(2), ''.join(re.findall(r'"([^"\\]*)"', m.group(3)))))
+        m, alias = _LINE.match(s), _AS.match(s)
+        if alias:
+            kind, name, what = 'CONTRIBUTOR', alias.group(1), alias.group(3)
+            out['SHOWN'][name] = alias.group(2)
+        elif m:
+            kind, name, what = m.groups()
+        else:
+            raise ValueError(f'{Path(path).name}:{start}: not a CREDIT_COLLABORATOR / CREDIT_CONTRIBUTOR / '
+                             f'CREDIT_CONTRIBUTOR_AS / CREDIT_PROJECT line: {s}')
+        out[kind].append((name, ''.join(re.findall(r'"([^"\\]*)"', what))))
     return out
 
 
@@ -58,7 +68,9 @@ def section(p=None):
     lines = [BEGIN, '']
     for title, kind in (('Collaborators', 'COLLABORATOR'), ('Contributors', 'CONTRIBUTOR')):
         lines += [f'**{title}**', '']
-        lines += [f'- [{name}](https://github.com/{name}): {what}' for name, what in p[kind]]
+        for name, what in p[kind]:
+            shown = f'{p["SHOWN"][name]} ({name} on GitHub)' if name in p['SHOWN'] else name
+            lines.append(f'- [{shown}](https://github.com/{name}): {what}')
         lines += ['']
     lines.pop()
     lines += ['', 'Each setting in the F1 menu names who added it under its description; the Credits tab lists the '
@@ -85,6 +97,16 @@ def problems(runtime=ROOT / 'runtime', readme=README, inc=INC, changelog=CHANGEL
     out = []
     p = people(inc)
     names = {n for n, _ in p['COLLABORATOR'] + p['CONTRIBUTOR']}
+    listed = [n for n, _ in p['COLLABORATOR'] + p['CONTRIBUTOR']]
+    for name in sorted({n for n in listed if listed.count(n) > 1}):
+        out.append(f'runtime/credits.inc: {name} is listed twice; one line each')
+    github = {shown: name for name, shown in p['SHOWN'].items()}   # to point a shown name at the GitHub one
+
+    def unknown(name, otherwise):
+        return f'use their GitHub name, {github[name]}' if name in github else otherwise
+    for name, shown in p['SHOWN'].items():
+        if not shown or '|' in shown or len(shown.encode('utf-8')) >= 40:
+            out.append(f'runtime/credits.inc: "{shown}", the name {name} goes by: 1 to 39 bytes, no "|"')
     rows = {key: (f, values) for f, _, kind, key, _, _, values, _ in cfg_rows.rows(runtime) if kind == 'ROW'}
     credited, seen = set(), set()
     for f, n, kind, key, value, by, extra in cfg_rows.credits(runtime):
@@ -106,11 +128,14 @@ def problems(runtime=ROOT / 'runtime', readme=README, inc=INC, changelog=CHANGEL
                     out.append(f'{where}: part "{part}" is not another value of {key}')
             continue
         parts = by.split('|')
+        if len('|'.join(p['SHOWN'].get(n, n) for n in parts).encode('utf-8')) >= 128 > len(by.encode('utf-8')):
+            out.append(f'{where}: the names these people go by are over 127 bytes together')
         if len(parts) > 16 or len(by.encode('utf-8')) >= 128 or any(not n or len(n) >= 40 for n in parts):
             out.append(f'{where}: at most 16 names, none empty, each under 40 characters, all under 128 bytes')
         for name in parts:
             if name not in names:
-                out.append(f'{where}: "{name}" is not a collaborator or contributor in runtime/credits.inc')
+                out.append(f'{where}: "{name}" is not a collaborator or contributor in runtime/credits.inc: '
+                           + unknown(name, 'add a CREDIT_CONTRIBUTOR line for them'))
     for key, (f, _) in sorted(rows.items()):
         if not f.startswith(cfg_rows.TEST_PREFIX) and key not in credited:
             out.append(f'{f}: {key} has no credit line: add CFG_CREDIT("{key}", NULL, "<GitHub name>", NULL) under its row')
@@ -122,7 +147,7 @@ def problems(runtime=ROOT / 'runtime', readme=README, inc=INC, changelog=CHANGEL
             for name in re.split(r',\s*|\s+and\s+', m.group(1)) if m else []:
                 if name not in names:
                     out.append(f'changelog/{entry.name}:{n}: "{name}" built this but is not a collaborator or contributor '
-                               f'in runtime/credits.inc: add a CREDIT_CONTRIBUTOR line for them')
+                               f'in runtime/credits.inc: {unknown(name, "add a CREDIT_CONTRIBUTOR line for them")}')
     try:
         text = Path(readme).read_text(encoding='utf-8')
         if readme_with(text, section(p)) != text:

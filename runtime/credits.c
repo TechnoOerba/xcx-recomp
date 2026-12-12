@@ -23,16 +23,19 @@ static const Credit lines[] = {
 #undef CFG_CREDIT
 #undef CFG_CREDIT_PARTS
 
-// The Credits tab's lists, in one table: each entry's kind, then its two fields.
+// The Credits tab's lists, in one table: each entry's kind, then its two fields as the tab shows them; for a person who
+// goes by another name, also their GitHub name and that one (shown_name).
 enum { COLLABORATOR, CONTRIBUTOR, PROJECT };
-#define CREDIT_COLLABORATOR(n, w) {COLLABORATOR, n, w},
-#define CREDIT_CONTRIBUTOR(n, w) {CONTRIBUTOR, n, w},
-#define CREDIT_PROJECT(n, w) {PROJECT, n, w},
-static const struct { int kind; const char *a, *b; } entries[] = {
+#define CREDIT_COLLABORATOR(n, w) {COLLABORATOR, n, w, NULL, NULL},
+#define CREDIT_CONTRIBUTOR(n, w) {CONTRIBUTOR, n, w, NULL, NULL},
+#define CREDIT_CONTRIBUTOR_AS(n, s, w) {CONTRIBUTOR, s " (" n " on GitHub)", w, n, s},
+#define CREDIT_PROJECT(n, w) {PROJECT, n, w, NULL, NULL},
+static const struct { int kind; const char *a, *b, *github, *shown; } entries[] = {
 #include "credits.inc"
 };
 #undef CREDIT_COLLABORATOR
 #undef CREDIT_CONTRIBUTOR
+#undef CREDIT_CONTRIBUTOR_AS
 #undef CREDIT_PROJECT
 
 // Add-ons' credits (credit_set): written before the game starts, read by the menu later. The count is published after
@@ -122,7 +125,16 @@ static void put(char *out, size_t cap, size_t *n, const char *fmt, const char *a
     if (k > 0) *n += (size_t)k < cap - *n ? (size_t)k : cap - *n - 1;
 }
 
-// by ("a|b|c") as "a, b and c" into names: w->sep between names, w->last before the last; empty names are skipped.
+// The name a credit line shows for the GitHub name in the n bytes at p: the one the person goes by, or NULL for the
+// GitHub name itself.
+static const char *shown_name(const char *p, size_t n) {
+    for (size_t i = 0; i < sizeof entries / sizeof *entries; i++)
+        if (same_n(entries[i].github, p, n)) return entries[i].shown;
+    return NULL;
+}
+
+// by ("a|b|c") as "a, b and c" into names, each as shown_name has it: w->sep between names, w->last before the last;
+// empty names are skipped.
 static void names_join(const char *by, const CreditWords *w, char *names, size_t cap) {
     const char *seg[CREDIT_NAMES_MAX];
     size_t len[CREDIT_NAMES_MAX], k = 0;
@@ -136,7 +148,9 @@ static void names_join(const char *by, const CreditWords *w, char *names, size_t
     names[0] = 0;
     for (size_t i = 0; i < k; i++) {
         char one[CREDIT_NAME_MAX];
-        snprintf(one, sizeof one, "%.*s", (int)len[i], seg[i]);
+        const char *as = shown_name(seg[i], len[i]);
+        if (as) snprintf(one, sizeof one, "%s", as);
+        else snprintf(one, sizeof one, "%.*s", (int)len[i], seg[i]);
         put(names, cap, &n, "%s%s", i == 0 ? "" : i == k - 1 ? w->last : w->sep, one);
     }
 }
@@ -153,7 +167,7 @@ size_t credit_text(const char *key, const char *value, const char *(*name)(const
     key = bare(key);
     const Credit *c = credit_find(key, value);
     if (!c) return 0;
-    char names[CREDIT_BY_MAX * 2], part[64];
+    char names[CREDIT_NAMES_MAX * (CREDIT_NAME_MAX + 8)], part[64];   // every name at its longest, with separators
     size_t n = 0;
     if (c->value && c->parts) {   // each part that has a credit, in the parts' order
         for (const char *p = c->parts; *p;) {

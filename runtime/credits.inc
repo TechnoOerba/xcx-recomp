@@ -3,6 +3,9 @@
 //
 //   CREDIT_COLLABORATOR(github name, what they built)  the people who build XCX Recomp together, in the order listed
 //   CREDIT_CONTRIBUTOR(github name, what they built)   the people who contributed to it, in the order listed
+//   CREDIT_CONTRIBUTOR_AS(github name, shown name, what they built)
+//                                                      a contributor who goes by another name: the credit lines show it,
+//                                                      the tab and the README "shown name (github name on GitHub)"
 //   CREDIT_PROJECT(project, by)                        a project XCX Recomp builds on (the main ones of the README's
 //                                                      Credits list, which names them all with their licenses)
 //
@@ -24,8 +27,8 @@ CREDIT_COLLABORATOR("WarpedEdge", "Co-op from its first working version, the co-
                     "icons and their styles, Data > Load in the F1 menu, hair sparkle fixes, and the character creator's hairstyles "
                     "and facial hair, with the modify tool hair/facial for more user customization")
 
-CREDIT_CONTRIBUTOR("m90403", "The co-op engine: players in one game over the network, built on the game's own session "
-                   "system")
+CREDIT_CONTRIBUTOR_AS("m90403", "Fainted93", "Development of the seamless open-world co-op engine, including player "
+                      "synchronization, shared combat, Skell synchronization and multiplayer progression")
 CREDIT_CONTRIBUTOR("wdiasjunior", "The Linux port: the runtime built and run natively on Linux, the Linux setup as an "
                    "AppImage, the Steam Deck profile, picture fit on screens of other shapes, and cleaner shadows on AMD "
                    "and Intel GPUs")

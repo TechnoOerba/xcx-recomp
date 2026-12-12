@@ -148,6 +148,38 @@ class Made(unittest.TestCase):
         self.assertIn(('bob', 'The things bob built'), credits.people(self.inc())['CONTRIBUTOR'])
         self.assertEqual(self.found(), [])
 
+    def test_shown_name(self):
+        # a contributor who goes by another name: both in the README, the GitHub name in row files and the changelog
+        def named(shown):
+            self.inc().write_text(PEOPLE.replace('CREDIT_CONTRIBUTOR("bob", ', f'CREDIT_CONTRIBUTOR_AS("bob", "{shown}", '),
+                                  encoding='utf-8')
+            sec = credits.section(credits.people(self.inc()))
+            (self.dir / 'README.md').write_text(sec + '\n', encoding='utf-8')
+            return sec
+        self.assertIn('- [Bobby (bob on GitHub)](https://github.com/bob): The things bob built', named('Bobby'))
+        self.entry('- A thing (#12, by bob)')
+        self.assertEqual(self.found(), [])
+        self.entry('- A thing (#12, by Bobby)')
+        self.assertTrue(any(p.endswith('use their GitHub name, bob') for p in self.found()))
+        self.rows(ROWS.replace('"bob", NULL)', '"Bobby", NULL)'))
+        self.assertEqual(sum(p.endswith('use their GitHub name, bob') for p in self.found()), 2)
+        self.rows(ROWS)
+        self.entry('- A thing (#12, by bob)')
+        for bad in ('', 'a|b', 'x' * 40):
+            named(bad)
+            self.assertTrue(any('the name bob goes by' in p for p in self.found()), bad)
+
+    def test_shown_names_too_long_together(self):
+        people = [f'p{i}' for i in range(5)]
+        self.inc().write_text(PEOPLE + ''.join(f'CREDIT_CONTRIBUTOR_AS("{n}", "{n * 15}", "x")\n' for n in people),
+                              encoding='utf-8')
+        self.rows(ROWS.replace('"MODE", NULL, "alice", NULL', f'"MODE", NULL, "{"|".join(people)}", NULL'))
+        self.assertTrue(any('go by are over 127 bytes' in p for p in self.found()))
+
+    def test_listed_twice(self):
+        self.inc().write_text(PEOPLE + 'CREDIT_CONTRIBUTOR_AS("bob", "Bobby", "Again")\n', encoding='utf-8')
+        self.assertTrue(any('bob is listed twice' in p for p in self.found()))
+
     def test_changelog_names(self):
         # every name a changelog entry credits is a collaborator or contributor; issues, several names, the README skipped
         self.entry('- A thing (#12, by alice, bob and carol)')

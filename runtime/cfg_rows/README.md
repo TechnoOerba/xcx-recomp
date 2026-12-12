@@ -54,6 +54,9 @@ CFG_CREDIT_PARTS("KEY", "value", "value1|value2")         // a value made of oth
 - Names are GitHub names, joined by `|`, the lead first (at most 16, each under 40 characters). Each one is a
   `CREDIT_COLLABORATOR` or `CREDIT_CONTRIBUTOR` in `runtime/credits.inc` with a line on what they built, as they want it said; `python
   tools/credits.py --write` then updates the README's People section.
+- Someone who goes by another name than their GitHub one has a `CREDIT_CONTRIBUTOR_AS` line with both: credit lines and
+  the changelog still take the GitHub name; a setting's line shows the other (1 to 39 bytes), and the Credits tab and
+  the README show both.
 - Credit the person who built it, not the one who opened the pull request: code ported or reworked from someone else's
   names them in the line (and `Co-authored-by:` in the commits). A tool that wrote the code is never the credit.
 - An add-on that serves a value can give its own credit for it, which wins over the value's line (Online mode's

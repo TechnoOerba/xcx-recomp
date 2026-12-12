@@ -69,7 +69,7 @@ Bug reports and crash reports carry the game state as ids and numbers, so it can
 
 **Contributors**
 
-- [m90403](https://github.com/m90403): The co-op engine: players in one game over the network, built on the game's own session system
+- [Fainted93 (m90403 on GitHub)](https://github.com/m90403): Development of the seamless open-world co-op engine, including player synchronization, shared combat, Skell synchronization and multiplayer progression
 - [wdiasjunior](https://github.com/wdiasjunior): The Linux port: the runtime built and run natively on Linux, the Linux setup as an AppImage, the Steam Deck profile, picture fit on screens of other shapes, and cleaner shadows on AMD and Intel GPUs
 - [valentderah](https://github.com/valentderah): TotK Recomp, which XCX Recomp is forked from. Here: stability on AMD GPUs, reports when the GPU is lost, 3D compressed textures and Linux fixes
 - [JulienLEUILLIER](https://github.com/JulienLEUILLIER): AMD FSR 4, the shared upscaler layer it plugs into beside DLSS, the HDR shadow curve, and a fix for RDNA 4 GPUs

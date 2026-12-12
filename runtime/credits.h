@@ -27,13 +27,15 @@ void credit_set(const char *key, const char *value, const char *by);
 // The words of a credit line, in the menu's language: added "Added by %s", part "%s by %s" (the value's name, the
 // names), based " · based on %s", last " and " (before the last name), sep ", " (between the others).
 typedef struct { const char *added, *part, *based, *last, *sep; } CreditWords;
-// key's credit line at value into out (cap bytes, always terminated): the value's own credit with its name, a value
+// key's credit line at value into out (cap bytes, always terminated), each person by the name they go by
+// (CREDIT_CONTRIBUTOR_AS), else their GitHub name: the value's own credit with its name, a value
 // credited as parts with each credited part one after the other (" · " between), else the row's; "" when there is
 // none. name(value, ctx) gives a value's shown name (NULL: the value itself). Returns strlen(out).
 size_t credit_text(const char *key, const char *value, const char *(*name)(const char *value, void *ctx), void *ctx,
                    const CreditWords *w, char *out, size_t cap);
 
-// The Credits tab's lists (runtime/credits.inc), in their order: *a and *b get the fields, 0 past the end.
+// The Credits tab's lists (runtime/credits.inc), in their order: the fields as the tab shows them (a contributor who goes
+// by another name: "name (github name on GitHub)"), 0 past the end.
 int credit_collaborator(int i, const char **name, const char **what);
 int credit_contributor(int i, const char **name, const char **what);
 int credit_project(int i, const char **project, const char **by);

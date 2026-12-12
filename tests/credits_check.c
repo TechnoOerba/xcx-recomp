@@ -1,7 +1,7 @@
 // runtime/credits.c on made-up row files: the credit line's text for 1, 2 and 3 names, a value's own credit, a value
-// credited as parts with 0, 1 and 2 parts credited, an add-on's credit over a value's line, the limits, and the Credits
-// tab's lists. Built by tests/credits_test.py with a cfg_rows_list.h of its own (rows.inc beside it; the people and
-// projects are runtime/credits.inc's). No game files.
+// credited as parts with 0, 1 and 2 parts credited, an add-on's credit over a value's line, a name shown for a
+// GitHub one, the limits, and the Credits tab's lists. Built by tests/credits_test.py with a cfg_rows_list.h of its own
+// (rows.inc beside it; the people and projects are runtime/credits.inc's). No game files.
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -104,6 +104,12 @@ int main(void) {
     strcpy(by, "zed");
     LINE("MODE", "two", "Two by ivy");
 
+    // a contributor who goes by another name: that one in a credit line, for the whole GitHub name only
+    credit_set("MODE", "one", "m90403|WarpedEdge");
+    LINE("MODE", "one", "One by Fainted93 and WarpedEdge");
+    credit_set("MODE", "one", "m9040|m904033");
+    LINE("MODE", "one", "One by m9040 and m904033");
+
     // the Credits tab's lists (runtime/credits.inc itself, which credits.c includes from its own folder): in order, every
     // entry once, 0 past the end and before the start
     const char *a, *b;
@@ -111,7 +117,9 @@ int main(void) {
           !strcmp(a, "TechnoOerba"));
     int people = 0, contributors = 0, projects = 0;
     while (credit_collaborator(people, &a, &b)) people++;
-    while (credit_contributor(contributors, &a, &b)) contributors++;
+    int both = 0;
+    while (credit_contributor(contributors, &a, &b)) contributors++, both += !strcmp(a, "Fainted93 (m90403 on GitHub)");
+    CHECK(both == 1);
     people += contributors;
     while (credit_project(projects, &a, &b)) projects++;
     CHECK(people >= 3 && projects >= 3 && people + projects == (int)(sizeof entries / sizeof *entries));

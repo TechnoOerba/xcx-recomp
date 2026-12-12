@@ -17,6 +17,12 @@ typedef struct {
 int battle_actors_available(void);               // this game build has the addresses
 uint64_t battle_actor_leader(void);              // who the player drives: the leader on foot, or the Skell they pilot
 int battle_actor_fights(uint64_t act);
+// A party member with a Skell is two actors, and the game leaves the one they are not in with its target and, in a fight,
+// its fight flag: the pilot inside the Skell, or the Skell they got out of. out: for each such member the handle in use
+// and the one that is not. The count.
+enum { BATTLE_PARTY = 4 };
+typedef struct { uint32_t used, idle; int seated; } BattlePilot;   // seated: in the Skell, so idle is the pilot
+int battle_actor_pilots(BattlePilot out[BATTLE_PARTY]);
 int battle_actor_read(uint32_t handle, uint32_t side, BattleActor *out);   // one actor as it is now, 0 when it is gone
 void battle_actor_body(const BattleActor *a, float out[3]);   // its chest, whatever its size
 // Every actor of the three sides (fighting: only those in a fight), at most max. Reads every loaded actor.

@@ -89,6 +89,14 @@ int rt_target_lines(int mode, RtTargetLine *out, int max) {
     while (me < nf && its < nf && f[its].handle != f[me].target) its++;
     BattleActor t;   // asked in every mode, so a change to All in a fight knows whether the target fought
     if (me < nf && early_target(f[me].target, &t) && mode == 3 && its == nf && nf < MAXF) f[nf++] = t;
+    // a member and their Skell have one arc, from the one in use; an attack on the pilot inside is one on the Skell
+    BattlePilot pilot[BATTLE_PARTY];
+    const int np = battle_actor_pilots(pilot);
+    for (int i = 0; i < nf; i++)
+        for (int p = 0; p < np; p++) {
+            if (f[i].handle == pilot[p].idle) f[i].target = 0;
+            if (pilot[p].seated && f[i].target == pilot[p].idle) f[i].target = pilot[p].used;
+        }
     float body[MAXF][3];   // read for the fighters an arc joins
     uint8_t have[MAXF] = {0};
     int n = 0;

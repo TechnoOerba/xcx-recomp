@@ -53,7 +53,9 @@ the picture or over it, that end slides down its body, just far enough to stay i
 `runtime/battle_actors.c` reads the game's actor registry with plain memory reads; no game code is called and nothing is
 written. Each actor keeps its current target as a handle at +0x138, an in-fight flag in its flags at +0xb6 and, through
 its model, world points at the middle and the top of its body. Pressing attack sets that flag on your character at once,
-before the enemy's. The party leader comes from the party's first slot. `runtime/target_lines.c` picks the arcs the setting asks for and `runtime/target_arcs.c` gives them their
+before the enemy's. The party's slots say who the player controls, and for a member with a Skell whether they are in it:
+the game leaves the other of the two, the pilot inside or the parked Skell, marked as fighting with a target, and it
+gets no arc. `runtime/target_lines.c` picks the arcs the setting asks for and `runtime/target_arcs.c` gives them their
 shape and motion.
 
 `runtime/vk_lines.c` draws them. The game draws its whole interface into the window image, after the one draw that

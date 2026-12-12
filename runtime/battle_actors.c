@@ -11,7 +11,8 @@
 // Where its body is: *(actor+0xa0) is its model part, whose *(+0x1f0) keeps two world points that follow the model: the
 // top of the body at +0x30 (a person 1.6 to 1.9 m over the feet, a Skell 7.5 m) and its middle at +0x50 (1.0 and 4.1 m;
 // 0.3 to 10 m on the 12 kinds of enemy read on 2026-12-11).
-// The leader: the party's slot 0 at [main+0x1d55110], the actor handle at +0xc on foot (+0x16 set), else +0x10.
+// The party: four slots of 0x14 bytes at [main+0x1d55110] +0xc, the leader's first: the member's actor handle, their
+// Skell's at +4 (0 without one; it stays there while they are out of it), and the byte at +0xa is 1 while they are on foot.
 #include "battle_actors.h"
 #include "host.h"
 #include "platform/platform.h"
@@ -59,6 +60,20 @@ static int read_actor(uint64_t table, uint32_t h, uint32_t side, BattleActor *a)
     memcpy(a->pos, b, 12), memcpy(&fl, b + 0x66, 2), memcpy(&a->target, b + 0xe8, 4);
     a->act = act, a->handle = h, a->side = side, a->fighting = (fl >> 5) & 1;
     return isfinite(a->pos[0]) && isfinite(a->pos[1]) && isfinite(a->pos[2]);
+}
+
+int battle_actor_pilots(BattlePilot out[BATTLE_PARTY]) {
+    uint64_t party = battle_actors_available() ? rd64(MAIN + PARTY_GOT) : 0;
+    uint8_t b[BATTLE_PARTY * 0x14];
+    int n = 0;
+    if (!party || !rd(party + 0xc, b, sizeof b)) return 0;
+    for (int i = 0; i < BATTLE_PARTY; i++) {
+        uint32_t h[2];   // the member, their Skell
+        memcpy(h, b + i * 0x14, sizeof h);
+        const int foot = b[i * 0x14 + 0xa] != 0;
+        if (h[0] && h[1]) out[n++] = (BattlePilot){h[foot ? 0 : 1], h[foot ? 1 : 0], !foot};
+    }
+    return n;
 }
 
 uint64_t battle_actor_leader(void) {

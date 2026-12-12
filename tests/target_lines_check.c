@@ -315,6 +315,25 @@ int main(void) {
         WANT(L[i].to[1] == (L[i].to_id == skell.h ? 6.0f : 2.2f), "an end without a body point: %g", L[i].to[1]);
     }
 
+    // the game leaves the pilot inside fighting, with a target; so it does the Skell they get out of
+    fights(cross, 1), target(cross, foe.h), n = arcs_walk();
+    WANT(n == 3, "the pilot in the Skell has an arc too: %d", n);
+    for (int i = 0; i < n; i++) WANT(L[i].from_id != cross.h, "an arc from the pilot in the Skell");
+    target(foe, cross.h), n = arcs();
+    WANT(n == 3 && kinds(n, RT_TL_ON_YOU) == 1, "an attack on the pilot in the Skell: %d", n);
+    drive(cross, 1), n = arcs();
+    WANT(n == 3 && kinds(n, RT_TL_ON_YOU) == 1, "out of the Skell: %d", n);
+    for (int i = 0; i < n; i++) WANT(L[i].from_id != skell.h, "an arc from the empty Skell");
+    target(foe, skell.h), n = arcs();
+    WANT(n == 3 && kinds(n, RT_TL_ON_YOU) == 0, "an attack on the empty Skell is one on you: %d", n);
+    w32(PARTY_OBJ + 0xc + 0x14, elma.h), n = arcs();   // another member, without a Skell
+    WANT(n == 3, "a member without a Skell: %d", n);
+    w32(PARTY_OBJ + 0x10 + 0x14, skell.h), w32(PARTY_OBJ + 0x10, 0), n = arcs();   // and in one
+    WANT(n == 3, "another member in a Skell: %d", n);
+    for (int i = 0; i < n; i++) WANT(L[i].from_id != elma.h, "an arc from another pilot in a Skell");
+    w32(PARTY_OBJ + 0xc + 0x14, 0), w32(PARTY_OBJ + 0x10 + 0x14, 0);
+    drive(skell, 0), target(foe, skell.h), fights(cross, 0), arcs_walk();
+
     body(foe, 10), body(skell, 4.5f), n = arcs();
     WANT(n == 3, "arcs with body points: %d", n);
     for (int i = 0; i < n; i++) {

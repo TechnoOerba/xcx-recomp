@@ -92,7 +92,7 @@ static void strip(Mesh *o, const P2 *in, const float *in_half, const uint32_t *i
     float half[TARGET_ARC_POINTS];
     uint32_t col[TARGET_ARC_POINTS];
     int n = 0;
-    for (int i = 0; i < in_n; i++) {   // points closer together than the stroke is wide would fold it over itself
+    for (int i = 0; i < in_n; i++) {   // points much closer together than the stroke is wide would fold it over itself
         if (n) {
             const float x = in[i].x - p[n - 1].x, y = in[i].y - p[n - 1].y, gap = (in_half[i] + 1.0f) * 0.5f;
             if (x * x + y * y < gap * gap) {

@@ -1,11 +1,12 @@
-// The scene camera: the view and projection the game drew the last frame with. The scene's draws share one 0x300-byte
-// vertex c3 block (vk_upscale.c "the scene camera block"): rows 0-2 the view (3x4, world to view), rows 3-6 an OpenGL
-// projection (row 6 = (0, 0, -1, 0)), rows 7-10 the view-projection. While something wants it (scene_camera_want: the
-// world probe's test lines; scene_camera_want_now: Target lines), vk_exec_draw hands every draw's c3 binding here; per
-// frame the perspective block the most draws used is the scene camera (light shadow cameras are perspective too, but
-// draw less). Works with or without DLSS, indoors and out. It is the frame as drawn, one game frame behind the game's
-// own camera while it moves. Until something asks, vk_exec_draw does not call in: nothing is captured. Target lines ask
-// frame by frame (scene_camera_want_now), and the capture stops a second after it last asked.
+// The scene camera: the view and projection the game drew the last frame with (scene_camera_now: the frame being
+// drawn). The scene's draws share one 0x300-byte vertex c3 block (vk_upscale.c "the scene camera block"): rows 0-2 the
+// view (3x4, world to view), rows 3-6 an OpenGL projection (row 6 = (0, 0, -1, 0)), rows 7-10 the view-projection.
+// While something wants it (scene_camera_want: the world probe's test lines; scene_camera_want_now: Target lines),
+// vk_exec_draw hands every draw's c3 binding here; per frame the perspective block the most draws used is the scene
+// camera (light shadow cameras are perspective too, but draw less). Works with or without DLSS, indoors and out. It is
+// the frame as drawn, which can be behind the game's own camera while it moves. Until something asks, vk_exec_draw does
+// not call in: nothing is captured. Target lines ask frame by frame (scene_camera_want_now), and the capture stops a
+// second after it last asked.
 #include "scene_camera.h"
 #include "host.h"
 #include "platform/platform.h"

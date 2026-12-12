@@ -9,7 +9,7 @@ the game's picture under its interface: speech bubbles, damage numbers and names
 | Value | What it shows |
 |---|---|
 | `off` (*Off*, the default) | nothing: the game as it is |
-| `on_you` (*Enemies on you*) | only the enemies attacking the character you control (or your Skell) |
+| `on_you` (*Enemies on you*) | only the enemies attacking the character you control (or the Skell you are piloting) |
 | `enemies` (*Only enemies*) | every enemy's arc, none of your party's |
 | `all` (*All*) | every fighter's arc, your party's included |
 

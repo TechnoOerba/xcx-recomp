@@ -1,6 +1,6 @@
 // Target lines (XCX_TARGET_LINES, the Game tab's row): off | on_you | enemies | all. While the party fights, an arc
 // from each fighter to its current target, colored by side, so a crowded fight reads at a glance; on_you shows only
-// the enemies whose target is the character the player controls (or their Skell), enemies every enemy's arc and none
+// the enemies whose target is the character the player controls (or the Skell they pilot), enemies every enemy's arc and none
 // of the party's (the party's short arcs beside their target can read as busy). This file picks the arcs from the
 // fighters battle_actors.c reads; target_arcs.c gives them their shape and vk_lines.c draws them under the game's
 // interface, with the scene camera from scene_camera.c. No game code is called; off reads nothing. XCX DE 2.0.0 only.
@@ -63,12 +63,14 @@ int rt_target_lines_live(void) {
 int rt_target_lines(int mode, RtTargetLine *out, int max) {
     // Finding the fighters reads every loaded actor (about 45 near a fight: about 47 us), so it runs every WALK_NS and
     // the frames between read only the ones found. A fighter that joins shows from the next walk, inside the arc's
-    // 1.2 s draw-on.
+    // 1.2 s draw-on. Someone who boards or leaves a Skell fights on as another actor, which the last walk may not have
+    // seen fighting: then the walk runs at once, or their arc would fade out and draw itself again.
     const uint64_t WALK_NS = 250000000ull;
     enum { MAXF = 96 };
     static BattleActor found[MAXF];   // the last walk's
     static int nfound, told_full;
     static uint64_t walk_ns;
+    static uint32_t in_use[BATTLE_PARTY];   // at the last walk: who of each member and their Skell is in use
     if (mode <= 0 || max <= 0) return 0;
     if (movie_playing()) return 0;
     uint32_t event = 0;   // the game's event state: 2 or more while a cutscene plays (frame_rate.c xcx_cutscene)
@@ -76,9 +78,14 @@ int rt_target_lines(int mode, RtTargetLine *out, int max) {
     // the lines are battle HUD: only while the player's own character fights (a few reads outside fights)
     const uint64_t leader = battle_actor_leader(), now = plat_now_ns();
     if (!battle_actor_fights(leader)) return nfound = 0, 0;
+    BattlePilot pilot[BATTLE_PARTY];
+    const int np = battle_actor_pilots(pilot);
+    uint32_t used[BATTLE_PARTY] = {0};
+    for (int p = 0; p < np; p++) used[p] = pilot[p].used;
     BattleActor f[MAXF];
     int nf;
-    if (!nfound || now - walk_ns >= WALK_NS) {
+    if (!nfound || now - walk_ns >= WALK_NS || memcmp(used, in_use, sizeof used)) {
+        memcpy(in_use, used, sizeof used);
         nf = nfound = battle_actors(found, MAXF, 1), walk_ns = now;
         memcpy(f, found, (size_t)nf * sizeof f[0]);
     } else nf = battle_actors_refresh(found, nfound, f);
@@ -90,8 +97,6 @@ int rt_target_lines(int mode, RtTargetLine *out, int max) {
     BattleActor t;   // asked in every mode, so a change to All in a fight knows whether the target fought
     if (me < nf && early_target(f[me].target, &t) && mode == 3 && its == nf && nf < MAXF) f[nf++] = t;
     // a member and their Skell have one arc, from the one in use; an attack on the pilot inside is one on the Skell
-    BattlePilot pilot[BATTLE_PARTY];
-    const int np = battle_actor_pilots(pilot);
     for (int i = 0; i < nf; i++)
         for (int p = 0; p < np; p++) {
             if (f[i].handle == pilot[p].idle) f[i].target = 0;

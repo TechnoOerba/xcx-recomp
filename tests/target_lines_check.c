@@ -22,7 +22,7 @@ enum {
 #define HEAP 0x400000000ull
 static uint8_t heap[HEAP_SIZE];
 static uint32_t event_state;
-static int reads, movie;
+static int reads, movie, no_slots;
 static uint64_t now = 1000000000ull;
 static unsigned version;
 static const char *setting = "off";
@@ -39,6 +39,7 @@ int plat_mem_read(uint64_t a, void *out, size_t n) {
     else if (a == MAIN + PARTY_GOT) v = HEAP + PARTY_OBJ;
     else if (a == MAIN + 0x1fefaf4) v = event_state;
     else {
+        if (no_slots && a == HEAP + PARTY_OBJ + 0xc && n > 4) return 0;
         if (a < HEAP || a - HEAP > HEAP_SIZE || n > HEAP_SIZE - (a - HEAP)) return 0;
         memcpy(out, heap + (a - HEAP), n);
         return 1;
@@ -106,7 +107,8 @@ static int kinds(int n, int kind) {
 // ---- the shape (target_arcs.c): a camera at the origin looking down -z, 90 degrees high, over a 1280 x 720 picture
 static const float CAM[24] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.5625f, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, -0.1f};
 static TargetArcVertex V[TARGET_ARCS_VERTICES];
-static int drawn_at(uint64_t t, const RtTargetLine *l, int n) { return target_arcs(l, n, CAM, 1280, 720, t, V); }
+static const float *cam = CAM;
+static int drawn_at(uint64_t t, const RtTargetLine *l, int n) { return target_arcs(l, n, cam, 1280, 720, t, V); }
 static RtTargetLine line_to(int kind, uint32_t from, uint32_t to, float x0, float x1) {
     return (RtTargetLine){{x0, 0, -10}, {x1, 0, -10}, -1.2f, -1.2f, kind, from, to};
 }
@@ -196,6 +198,21 @@ static void shape(void) {
     t += 1000 * MS, drawn_at(t, &g, 0), drawn_at(t += 16 * MS, &g, 1);
     for (int i = 0; i < 80; i++) n = drawn_at(t += 16 * MS, &g, 1);
     WANT(fabsf(V[n - 1].y - 0.22f * 720) < 3, "a giant: the end at %.1f of 720", V[n - 1].y);
+    // its feet over the picture's 22% line as well: the end stops 1.2 m over them
+    g.from_id = 89, g.to_feet = 8;
+    t += 1000 * MS, drawn_at(t, &g, 0), drawn_at(t += 16 * MS, &g, 1);
+    for (int i = 0; i < 80; i++) n = drawn_at(t += 16 * MS, &g, 1);
+    WANT(fabsf(V[n - 1].y - (360 - 9.2f * 36)) < 3, "a giant up a hill: the end at %.1f, not 1.2 m over its feet", V[n - 1].y);
+
+    // beside one with the camera looking 45 degrees up: its feet are behind the camera, its chest over the picture
+    const float c45 = 0.70710678f;
+    const float up45[24] = {1, 0, 0, 0, 0, c45, c45, 0, 0, -c45, c45, 0, 0.5625f, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, -0.1f};
+    g = line_to(RT_TL_PARTY, 90, 1, 0, 0);
+    g.from[1] = 3, g.from[2] = -3, g.from_feet = 1.8f, g.to[1] = 9, g.to[2] = -2, g.to_feet = -31.2f;
+    cam = up45, t += 1000 * MS, drawn_at(t, &g, 0), drawn_at(t += 16 * MS, &g, 1);
+    for (int i = 0; i < 80; i++) n = drawn_at(t += 16 * MS, &g, 1);
+    WANT(n > 4 && fabsf(V[n - 1].y - 0.22f * 720) < 3, "looking up at a giant: %d vertices, the end at %.1f", n, n ? V[n - 1].y : 0);
+    cam = CAM;
 
     // behind the camera, cut by it part way, and every arc at once
     RtTargetLine c = b;
@@ -225,6 +242,15 @@ static void shape(void) {
             const int joint = i && V[i].x == V[i - 1].x && V[i].y == V[i - 1].y;   // of two strips: no area
             if (!joint) spike = fmaxf(spike, sqrtf(x * x + y * y) / (2 * reach));
         }
+        int close = 0;   // points in nearly the same place are one
+        for (int i = 2; i + 3 < n; i += 2) {
+            const float x0 = (V[i].x + V[i + 1].x) / 2, y0 = (V[i].y + V[i + 1].y) / 2;
+            const float x1 = (V[i + 2].x + V[i + 3].x) / 2, y1 = (V[i + 2].y + V[i + 3].y) / 2, half = V[i].half;
+            const float step = sqrtf((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
+            const int plain = V[i].across == -V[i + 1].across && V[i + 2].across == -V[i + 3].across;   // no round join
+            close += plain && half > 3 && step > 0.01f && step < half * 0.4f;
+        }
+        WANT(!close, "along the view %d: %d points closer than the stroke allows", lean, close);
         WANT(n > 40 && spike < 1.2f, "along the view %d: %d vertices, %.2f times as wide as the stroke", lean, n, spike);
     }
 }
@@ -332,6 +358,22 @@ int main(void) {
     WANT(n == 3, "another member in a Skell: %d", n);
     for (int i = 0; i < n; i++) WANT(L[i].from_id != elma.h, "an arc from another pilot in a Skell");
     w32(PARTY_OBJ + 0xc + 0x14, 0), w32(PARTY_OBJ + 0x10 + 0x14, 0);
+    // aboard a Skell the last walk did not see fighting: the arcs go on in the next frame, not at the next walk
+    drive(cross, 1), fights(skell, 0), target(foe, cross.h), n = arcs_walk();
+    WANT(n == 3 && kinds(n, RT_TL_ON_YOU) == 1, "before boarding: %d", n);
+    drive(skell, 0), fights(skell, 1), n = arcs();
+    WANT(n == 3 && kinds(n, RT_TL_ON_YOU) == 1, "the frame after boarding: %d", n);
+    int from_skell = 0;
+    for (int i = 0; i < n; i++) from_skell += L[i].from_id == skell.h;
+    WANT(from_skell == 1, "the frame after boarding: %d arcs from the Skell", from_skell);
+    reads = 0, arcs();
+    const int refresh = reads;
+    reads = 0, arcs_walk();
+    WANT(refresh < reads, "the walk runs every frame aboard a Skell: %d reads, %d with a walk", refresh, reads);
+    no_slots = 1;   // the party's slots cannot be read: everyone the game says fights has an arc
+    BattlePilot none[BATTLE_PARTY];
+    WANT(battle_actor_pilots(none) == 0 && arcs_walk() == 4, "without the party's slots");
+    no_slots = 0;
     drive(skell, 0), target(foe, skell.h), fights(cross, 0), arcs_walk();
 
     body(foe, 10), body(skell, 4.5f), n = arcs();

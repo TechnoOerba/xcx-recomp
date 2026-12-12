@@ -851,8 +851,9 @@ static int lookup(const char *key, char *out, size_t cap, const char *mount) {
                          sim_text_serve(key, mount, has ? base : NULL, served[lang], sizeof served[lang]) ? 1 : -1,
                          __ATOMIC_RELAXED);
     }
-    int ok = state[lang] > 0 && strlen(served[lang]) < cap;
-    if (ok) strcpy(out, served[lang]);
+    size_t len = state[lang] > 0 ? strlen(served[lang]) : cap;
+    int ok = len < cap;
+    if (ok) memcpy(out, served[lang], len + 1);
     plat_mutex_unlock(&sim_lock);
     return ok ? 1 : lookup_mods(key, out, cap, mount);
 }

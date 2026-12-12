@@ -1,18 +1,426 @@
 // Guest side of the native Online-screen hooks for the pinned XCX DE 2.0.0 build. The generator (recomp/native_ui.py)
-// puts `rt_native_ui_hook(id, c)` at the entry of each checked function, and only in the 2.0.0 main it verified. A hook
-// answers only when its caller is the exact call site named below and the Online mode in effect asks for it. Otherwise
-// the original function runs. No guest pointer is kept.
+// puts `rt_native_ui_hook(id, c)` at the entry of each checked function; every hook answers only when its caller is the
+// exact call site named below and the Online mode asks for it (the connect entry: Co-op or Hybrid; the squad screen: an
+// add-on owns a card). Otherwise the original function runs. Guest access is synchronous on the calling guest thread and
+// no guest pointer is kept.
 #include "host.h"
+#define MESSAGE_TEXT_STORAGE // test builds keep the one copy of the message row table here (runtime/message_text.h)
+#include "message_text.h"
+#include "mod_native_ui.h"
+#include <stdatomic.h>
+#include <stdio.h>
+#include <string.h>
+extern const char rt_game_name[];
 #define MAIN 0x7000000000ull
-enum { HOOK_STORY };
-int rt_native_ui_hook(unsigned id, Cpu *c) {
-    // Every call to the game's flag reader comes through here: the caller test goes first.
-    if (id != HOOK_STORY || c->x[30] != MAIN + 0x8383e8) return 0;
-    // The connect entry's enabled check (+838324) asks the story condition 0x2280; only that question is answered.
-    if (c->x[0] != 0x2280 || c->x[1] != 0) return 0;
-    // Co-op and Hybrid only (online_mode() is Simulated when no add-on registered). Off and Simulated keep the story gate.
+enum { HOOK_STORY, HOOK_ONLINE, HOOK_FLAG, HOOK_SQUAD_IDLE, HOOK_SQUAD_INPUT, HOOK_SQUAD_STATE, HOOK_SQUAD_MESSAGE };
+enum { INPUT_CONFIRM = 4 };
+// recomp/native_ui.py hooks only the 2.0.0 main it checked; any other game has no hook to answer.
+int rt_native_ui_capable(void) { return !strcmp(rt_game_name, "2.0.0"); }
+static int readable_writable(uint64_t p, uint64_t n) {
+    RtMemoryInfo i;
+    return p && n && p <= UINT64_MAX - n && !mem_query(p, &i) && p >= i.base && p - i.base <= i.size &&
+           n <= i.size - (p - i.base) && (i.perm & 3) == 3;
+}
+// Nested guest calls use the caller's thread and stack, and restore the complete caller Cpu.
+static uint64_t call(Cpu *c, uint64_t fn, int n, uint64_t a, uint64_t b, uint64_t d) {
+    Cpu saved = *c;
+    uint64_t r = rt_call(c, MAIN + fn, n, a, b, d);
+    *c = saved;
+    return r;
+}
+// Squad screen's idle input handler runs the original option code on Confirm; offline that code refuses or dereferences
+// a missing online session. While a registration owns the screen, Confirm never reaches it: the pad is read without
+// consuming input, a new press runs the option's mod action, and the handler is skipped for as long as Confirm is held.
+// Navigation, Back and every other button still reach the original handler.
+// Create card and join card (options 2 and 3) are not swallowed: the game's own handler raises its
+// confirmation dialog (messages 0x12ef and 0x12f6) because the online query is answered for those two options, and the
+// state handler hook below takes over once the player answers the dialog. Option 0 and 1 keep the unavailable message.
+//
+// Which card the Online mode hands to the add-on. Each card has an Online option;
+// online_owner() says who answers it: the add-on (OWN_EXT, these hooks call its handler), simulated online (OWN_SIM, the game's own code
+// runs and simulated online answers below it) or the game (OWN_GAME, the offline refusal toast). The screen is ours only while an
+// add-on is registered (online_addon(), native or Lua) and at least one card is the add-on's; in Off, in Simulated and in Co-op or
+// Hybrid without the add-on every squad screen hook steps aside. The route is fixed at start, so rt_native_ui_route_fixed() reads it
+// once into `cards_owned` and the hooks test that one flag first.
+static const int card_option[MOD_NATIVE_OPTIONS] = {OPT_QUICK, OPT_FRIENDS, OPT_CREATE, OPT_PASSCODE};
+static int card_route(unsigned card) { return card < MOD_NATIVE_OPTIONS ? online_owner(card_option[card]) : OWN_GAME; }
+static int screen_ours(void) {
+    if (!online_addon()) return 0;
+    for (unsigned card = 0; card < MOD_NATIVE_OPTIONS; card++)
+        if (card_route(card) == OWN_EXT) return 1;
+    return 0;
+}
+static atomic_int cards_owned; // "an add-on owns a card": set once by rt_native_ui_route_fixed(); 0 until then
+// Called once from rt_boot, right after sim_online_init() (the Online mode applied: online_route_apply() or online_route_close()).
+// Mods have loaded by then (rt_mods_start waits for them before rt_boot) and a later add-on registration is refused, so the route
+// no longer changes.
+void rt_native_ui_route_fixed(void) {
+    int ours = screen_ours();
+    atomic_store_explicit(&cards_owned, ours, memory_order_relaxed);
+    rt_log("native ui: the squad screen is %s", ours ? "served by the add-on" : "the game's own");
+}
+// The add-on has a handler for the card. The struct has one for the friends option and the two private-squad options; none for the first card (the quick match into a public squad).
+static int card_handler(unsigned card) {
+    const OnlineAddon *a = online_addon();
+    if (!a) return 0;
+    return card == MOD_NATIVE_CREATE_PRIVATE ? a->create != NULL : card == MOD_NATIVE_PLAY_PRIVATE ? a->join != NULL :
+           card == MOD_NATIVE_PLAY_WITH_FRIENDS ? a->friends != NULL : 0;
+}
+static int dialog_option(unsigned option) {
+    return (option == MOD_NATIVE_CREATE_PRIVATE || option == MOD_NATIVE_PLAY_PRIVATE) && card_route(option) == OWN_EXT && card_handler(option);
+}
+extern uint64_t (*rt_native_ui_read64)(uint64_t); // defined below; the tests replace it
+// Calls the add-on's handler for a card on the game thread: create(buffer, its size), join(text) or friends(). The return
+// is the handler's: 0 refused, 1 done now, anything else pending (the answer comes later through the mod's report calls, read with
+// mod_native_ui_result). A 1 for Create or Join is answered here with mod_native_ui_addon_report (ok) for the wait `wait` the caller
+// opened; when that report is refused the call counts as a 0, unless the handler already answered OK itself (it reported and then
+// returned 1: the wait has its answer, so the 1 stands). No handler is a 0. A handler that goes through a mod's action
+// (host.online.register_addon) hands the open wait's number to the action (mod_native_ui_confirm).
+static int card_call(unsigned option, const char *text, unsigned wait) {
+    const OnlineAddon *a = online_addon();
+    char code[MOD_NATIVE_CODE_MAX + 1] = "";
+    int r = 0;
+    if (!a) return 0;
+    if (option == MOD_NATIVE_CREATE_PRIVATE && a->create) r = a->create(code, (int)sizeof code);
+    else if (option == MOD_NATIVE_PLAY_PRIVATE && a->join) r = a->join(text ? text : "");
+    else if (option == MOD_NATIVE_PLAY_WITH_FRIENDS && a->friends) r = a->friends();
+    code[sizeof code - 1] = 0;
+    if (r != 1 || option == MOD_NATIVE_PLAY_WITH_FRIENDS) return r; // nothing waits for the friends option: no answer to give
+    if (!mod_native_ui_addon_report(wait, MOD_NATIVE_OK, NULL)) {
+        if (mod_native_ui_result() == MOD_NATIVE_OK) return 1; // the handler reported OK itself before returning 1: the squad is up
+        rt_log("native ui: the add-on's answer for option %u was refused by the registry", option);
+        return 0;
+    }
+    return 1;
+}
+static atomic_int confirm_down;
+static atomic_uint_fast64_t confirm_view;
+static int squad_input(Cpu *c) {
+    uint64_t view = c->x[0];
+    if (!readable_writable(view, 0xc8)) return 0;
+    uint32_t input = (uint32_t)call(c, 0x40b93c, 1, 0, 0, 0);
+    if (!(input & INPUT_CONFIRM)) { atomic_store(&confirm_down, 0); return 0; }
+    unsigned selected = LD32(view + 0x90);
+    int route = card_route(selected);
+    if (dialog_option(selected)) { atomic_store(&confirm_down, 0); return 0; }
+    // A card simulated online owns: the game's own handler runs, and simulated online answers below it.
+    if (route == OWN_SIM) { atomic_store(&confirm_down, 0); return 0; }
+    if (atomic_exchange(&confirm_view, view) != view) atomic_store(&confirm_down, 0);
+    if (atomic_exchange(&confirm_down, 1)) return 1; // held; still skipped
+    if (route == OWN_EXT && card_handler(selected) && card_call(selected, NULL, 0)) {
+        // The original handler starts a Confirm with the button's "push" then "sel_loop" animation; replay only that so
+        // the press is visible. The strings are the ones the original passes (+717560).
+        call(c, 0x55faf4, 3, view + 0x48 + ((uint64_t)selected << 4), MAIN + 0x176ac54, MAIN + 0x178bee1);
+        rt_log("native ui: squad screen option %u confirmed", selected);
+    } else if (selected < MOD_NATIVE_OPTIONS && (route == OWN_GAME || selected < 2 || !card_handler(selected))) {
+        // A card the game owns, one of the first two cards the add-on has no handler for or refused, or a create or join card the add-on
+        // owns but has no handler for (its option bit is set, the handler is NULL): let the game's own handler answer as the friends
+        // option, which ends in the offline-refusal toast. Confirm is never swallowed without an answer. First card's own original code
+        // dereferences a missing online result and crashes offline. The nested call has a different caller than the
+        // hook's guarded one, so it is not intercepted; the highlight index is restored afterwards.
+        ST32(view + 0x90, 1);
+        call(c, 0x717460, 1, view, 0, 0);
+        ST32(view + 0x90, selected);
+        // That handler also started card 1's press animation. When first card is the card the player is on, undo it
+        // with the call the original makes on the card being left when the highlight moves (+717988: slot, string at
+        // +1773a83), so only the card the player is on stays lit.
+        if (selected != 1) call(c, 0x55f8d4, 2, view + 0x48 + (1u << 4), MAIN + 0x1773a83, 0);
+        rt_log("native ui: squad screen option %u answered by the game's unavailable message", selected);
+    } else {
+        rt_log("native ui: squad screen option %u confirmed with no add-on handler", selected);
+    }
+    return 1;
+}
+// The squad screen view's state byte (view+0x94). 0 is idle. 0xb and 0xe wait for the answer to the Create and Play in
+// Private squad dialogs; the game then sends its online request, which a mod cannot answer, so this takes over:
+// Confirm runs the option's mod action and waits in 0xc (create) or 0xf (join) for the mod's report, then the view
+// returns to idle on success or raises the game's own failure window on failure. Cancel returns to idle.
+// Both failures use state 0x17: it posts one message window and, once the player answers it, the original state 0xf code
+// returns the view to idle. State 0x16 (the offline-fallback join failure) is not used because after
+// its window the game leaves squad screen altogether (it ends in the "exit" state 1 and sets view+0x95). A failed Join
+// shows a different message than 0x12f5: the hook on the message post below swaps the id for that one window.
+enum { STATE_IDLE = 0, STATE_CREATE_DIALOG = 0xb, STATE_CREATE_WAIT = 0xc, STATE_JOIN_DIALOG = 0xe, STATE_JOIN_WAIT = 0xf,
+       STATE_FAILED = 0x17 };
+static const uint64_t WAIT_NS = 20000000000ull; // how long a Create or Join waits for the add-on's answer (real time, as the toast)
+// Messages of the game's own table: 0x12f5 is what state 0x17 posts. When a mod reports a failure with its own text, the text
+// goes into one of a small pool of spare rows of the English table the game holds in guest memory (runtime/message_text.h)
+// and the failure window shows that row's id instead. If the rows cannot be found (another language, a modified table) the
+// game's own text is used: 0x12f5 (create-failed) for Host, 0x156c (squad-not-found) for Join.
+enum { MESSAGE_CREATE_FAILED = 0x12f5, MESSAGE_SQUAD_NOT_FOUND = 0x156c };
+static unsigned failure_message; // message id for the next failure window, 0 = the game's own text
+
+// Where the guest memory to search is. The next scannable region (normal memory the game can read and write) at or after
+// `after`; a hook so the synthetic fixture can supply a small fake heap instead of the whole address space.
+enum { MEMORY_STATE_NORMAL = 5, ROW_COPIES = 8, ROW_SCANS = 4 };
+static int next_region(uint64_t after, uint64_t *base, uint64_t *size) {
+    while (after < (1ull << 39)) {
+        RtMemoryInfo i;
+        if (mem_query(after, &i) || i.base + i.size <= after) return 0;
+        if (i.state == MEMORY_STATE_NORMAL && (i.perm & 3) == 3) {
+            *base = after > i.base ? after : i.base;
+            *size = i.base + i.size - *base;
+            return 1;
+        }
+        after = i.base + i.size;
+    }
+    return 0;
+}
+int (*rt_native_ui_next_region)(uint64_t, uint64_t *, uint64_t *) = next_region;
+static uint64_t row_at[MESSAGE_ROWS][ROW_COPIES];       // guest addresses of every copy of each row
+static unsigned row_copies[MESSAGE_ROWS], row_scans, row_clock, row_used[MESSAGE_ROWS];
+static char row_text[MESSAGE_ROWS][MOD_NATIVE_TEXT_MAX + 1]; // what each row shows now; "" = the game's original text
+// The original bytes of each row, copied from the game's table when the row was found (its length and hash matched), so the row can
+// be put back. They live in memory only: the repository holds no game text, only each row's length and hash (runtime/message_text.h).
+static char row_original[MESSAGE_ROWS][MESSAGE_ORIGINAL_MAX];
+static int row_original_known[MESSAGE_ROWS];
+// Locates the pool's rows: the game's tables are found by their shape and each row by its ID, then checked by length and hash.
+// Copies found earlier are checked and dropped when they no longer hold what was written (the table was reloaded); a search of
+// memory happens only while a row has no live copy, and at most ROW_SCANS times, so another language or a modified table costs a
+// few searches and no more.
+static void ensure_rows(void) {
+    for (unsigned k = 0; k < MESSAGE_ROWS; k++) {
+        unsigned live = 0, length = message_text_row(k)->length;
+        for (unsigned i = 0; i < row_copies[k]; i++)
+            if (readable_writable(row_at[k][i], length + 1) && row_original_known[k] &&
+                message_text_holds((const uint8_t *)(uintptr_t)row_at[k][i], row_original[k], length, row_text[k]))
+                row_at[k][live++] = row_at[k][i];
+        if (!live) row_text[k][0] = 0; // a copy found later is the game's original again
+        row_copies[k] = live;
+    }
+    unsigned missing = 0;
+    for (unsigned k = 0; k < MESSAGE_ROWS; k++) missing += !row_copies[k];
+    if (!missing || row_scans >= ROW_SCANS) return;
+    row_scans++;
+    uint64_t found[MESSAGE_ROWS][ROW_COPIES];
+    unsigned have[MESSAGE_ROWS] = {0};
+    uint64_t base, size, after = 0;
+    while (rt_native_ui_next_region(after, &base, &size)) {
+        for (unsigned k = 0; k < MESSAGE_ROWS; k++) {
+            if (row_copies[k]) continue;
+            uint64_t at[ROW_COPIES];
+            unsigned n = 0;
+            message_text_find((const uint8_t *)(uintptr_t)base, size, message_text_row(k), at, ROW_COPIES - have[k], &n);
+            for (unsigned i = 0; i < n; i++) found[k][have[k]++] = base + at[i];
+        }
+        if (base + size <= after) break;
+        after = base + size;
+    }
+    for (unsigned k = 0; k < MESSAGE_ROWS; k++) {
+        for (unsigned i = 0; i < have[k]; i++) row_at[k][row_copies[k]++] = found[k][i];
+        if (have[k] && !row_original_known[k] && message_text_row(k)->length < sizeof row_original[k]) { // the bytes that matched the hash
+            memcpy(row_original[k], (const void *)(uintptr_t)found[k][0], message_text_row(k)->length);
+            row_original[k][message_text_row(k)->length] = 0;
+            row_original_known[k] = 1;
+        }
+    }
+    rt_log("native ui: message rows found: %u, %u and %u copies, toast row %u", row_copies[0], row_copies[1], row_copies[2],
+           row_copies[MESSAGE_TOAST_ROW]);
+}
+// The message id of a row that shows `text`: a row that already shows it, else the least recently used row, rewritten in
+// every copy. 0 when no row could be found.
+static unsigned custom_message_id(const char *text) {
+    ensure_rows();
+    int pick = -1;
+    for (unsigned k = 0; k < MESSAGE_POOL_ROWS; k++) // a row that already shows the text
+        if (row_copies[k] && !strcmp(row_text[k], text)) pick = (int)k;
+    if (pick < 0) // else the least recently used row (a row never used counts as oldest)
+        for (unsigned k = 0; k < MESSAGE_POOL_ROWS; k++)
+            if (row_copies[k] && (pick < 0 || row_used[k] < row_used[(unsigned)pick])) pick = (int)k;
+    if (pick < 0) return 0;
+    unsigned k = (unsigned)pick;
+    if (strcmp(row_text[k], text)) {
+        for (unsigned i = 0; i < row_copies[k]; i++) message_text_write((uint8_t *)(uintptr_t)row_at[k][i], message_text_row(k)->length, text);
+        snprintf(row_text[k], sizeof row_text[k], "%s", text);
+    }
+    row_used[k] = ++row_clock;
+    return message_text_row(k)->id;
+}
+// Reads one guest word. A hook so the synthetic fixture, which has no guest address space, can supply the dialog holder.
+static uint64_t read_guest_word(uint64_t address) { return LD64(address); }
+uint64_t (*rt_native_ui_read64)(uint64_t) = read_guest_word;
+// A toast with the mod's own words. The game raises its red offline-refusal toast by id: the squad screen input
+// handler calls f_7000928f20(manager, 0x241) at +7178b8 (manager = *(*(0x7001d54000 + 0xe40)), the same object that receives its
+// dialogs) and the toast shows row 0x23e of table 98 of the message file. A mod's text goes into that row, in the table copy the
+// game holds in guest memory (as for the failure window), the toast is requested the same way, and the row is put back after
+// TOAST_HOLD_NS of real time. The request only queues the id on the manager; the text is read when the toast is shown, so the
+// row must stay until then. Only one toast at a time; a text asked for meanwhile waits. If the row cannot be found the request
+// is dropped. The clock is real time, not frames: the squad screen update calls the state hook only outside idle (state 0),
+// so a frame count would stall after the first run; the idle hook ticks too.
+enum { TOAST_ID = 0x241 };
+static const uint64_t TOAST_HOLD_NS = 4000000000ull; // the toast stays up 2-3 s; 4 s keeps a margin
+static uint64_t toast_until; // kern_now_ns() at which the row is put back; 0 = no toast showing
+static void toast_restore(void) {
+    for (unsigned i = 0; i < row_copies[MESSAGE_TOAST_ROW]; i++)
+        if (readable_writable(row_at[MESSAGE_TOAST_ROW][i], message_text_row(MESSAGE_TOAST_ROW)->length + 1))
+            message_text_restore((uint8_t *)(uintptr_t)row_at[MESSAGE_TOAST_ROW][i], row_original[MESSAGE_TOAST_ROW],
+                                 message_text_row(MESSAGE_TOAST_ROW)->length);
+    row_text[MESSAGE_TOAST_ROW][0] = 0;
+}
+// Puts the row back once the hold has passed. Needs no registration: a withdrawn owner still gets its row restored.
+static int toast_expire(void) {
+    if (!toast_until || (int64_t)(kern_now_ns() - toast_until) < 0) return 0;
+    toast_until = 0;
+    toast_restore();
+    rt_log("native ui: toast row restored");
+    return 1;
+}
+static void toast_tick(Cpu *c) {
+    if (toast_until) { toast_expire(); return; }
+    char text[MESSAGE_TOAST_MAX + 1];
+    if (!mod_native_ui_take_toast(text, sizeof text)) return;
+    ensure_rows();
+    unsigned k = MESSAGE_TOAST_ROW;
+    if (!row_copies[k]) { rt_log("native ui: toast dropped: the toast row was not found"); return; }
+    uint64_t holder = rt_native_ui_read64(0x7001d54000ull + 0xe40);
+    uint64_t manager = holder ? rt_native_ui_read64(holder) : 0;
+    if (!manager) { rt_log("native ui: toast dropped: no message manager"); return; }
+    for (unsigned i = 0; i < row_copies[k]; i++) message_text_write((uint8_t *)(uintptr_t)row_at[k][i], message_text_row(k)->length, text);
+    snprintf(row_text[k], sizeof row_text[k], "%s", text);
+    call(c, 0x928f20, 2, manager, TOAST_ID, 0);
+    toast_until = kern_now_ns() + TOAST_HOLD_NS;
+    rt_log("native ui: toast shown");
+}
+static int waiting_option = -1;
+static uint64_t waiting_since; // kern_now_ns() when the wait began
+static int local_failure; // the add-on refused: the wait ends as a failure, after the same busy window
+// Asks the add-on for a Create or Join (the card's handler, through card_call) and puts the view into the matching wait state. A 0 from the
+// handler ends the wait as a failure through the same road as a bad passcode; a 1 was answered by card_call already; anything else is
+// pending and the wait reads mod_native_ui_result(). Returns the handler's value.
+static int start_card(Cpu *c, uint64_t view, unsigned option, const char *text) {
+    unsigned wait = mod_native_ui_begin(); // a new wait, with a number: no answer or text is left over, and the earlier wait takes no more answers
+    int r = card_call(option, text, wait);
+    local_failure = r == 0;
+    waiting_option = (int)option;
+    waiting_since = kern_now_ns();
+    ST8(view + 0x94, option == MOD_NATIVE_CREATE_PRIVATE ? STATE_CREATE_WAIT : STATE_JOIN_WAIT);
+    return r;
+}
+static int squad_state(Cpu *c) {
+    uint64_t view = c->x[0];
+    if (!readable_writable(view, 0xc8)) return 0;
+    toast_tick(c);
+    unsigned state = LD8(view + 0x94);
+    if (state == STATE_CREATE_DIALOG || state == STATE_JOIN_DIALOG) {
+        unsigned option = state == STATE_CREATE_DIALOG ? MOD_NATIVE_CREATE_PRIVATE : MOD_NATIVE_PLAY_PRIVATE;
+        if (card_route(option) != OWN_EXT) return 0; // simulated online's dialog (or the game's): its own code answers it
+        // The same two queries the original makes on the dialog (+716678, +716688): the global dialog holder is the
+        // guest word at 0x7001dc1410. The first reports an answer (0 until answered), the second consumes it.
+        uint64_t holder = rt_native_ui_read64(0x7001dc1410ull);
+        int32_t answer = (int32_t)call(c, 0x92a0d4, 1, holder, 0, 0);
+        if (!answer) return 1; // still open
+        call(c, 0x92a0a4, 1, holder, 0, 0);
+        if (answer == 1) { // Confirm
+            ensure_rows(); // find the message rows now, before the mod answers (the first search can take a moment)
+            int r = start_card(c, view, option, NULL);
+            rt_log("native ui: squad screen option %u confirmed in the game's dialog (%s)", option,
+                   r == 0 ? "the add-on refused it, it will end as a failure" : r == 1 ? "answered at once" : "pending");
+        } else if (answer == -1 || answer == 2) { // Cancel or Back
+            ST8(view + 0x94, STATE_IDLE);
+            rt_log("native ui: squad screen option %u dialog cancelled", option);
+        }
+        return 1;
+    }
+    if ((state == STATE_CREATE_WAIT || state == STATE_JOIN_WAIT) && waiting_option >= 0) {
+        unsigned result = local_failure ? MOD_NATIVE_FAILED : mod_native_ui_result();
+        if (result == MOD_NATIVE_PENDING && kern_now_ns() - waiting_since < WAIT_NS) return 1;
+        // The wait ends here, whatever the answer: closing it first means no later report settles it or a retry. An answer that came in
+        // between the read above and the close is the answer.
+        unsigned ended = mod_native_ui_end();
+        if (!local_failure) result = ended;
+        int timed_out = result == MOD_NATIVE_PENDING;
+        local_failure = 0;
+        int create = waiting_option == MOD_NATIVE_CREATE_PRIVATE;
+        waiting_option = -1;
+        if (result == MOD_NATIVE_OK) {
+            ST8(view + 0x94, STATE_IDLE);
+            rt_log("native ui: %s reported ready", create ? "host" : "join");
+        } else { // reported failure, or no answer in time
+            char text[MOD_NATIVE_TEXT_MAX + 1];
+            mod_native_ui_message(text, sizeof text);
+            unsigned id = text[0] ? custom_message_id(text) : 0;
+            failure_message = id ? id : create ? 0 : MESSAGE_SQUAD_NOT_FOUND;
+            ST8(view + 0x94, STATE_FAILED);
+            rt_log("native ui: %s %s; showing the game's failure message", create ? "host" : "join",
+                   result == MOD_NATIVE_FAILED ? "failed" : "did not answer");
+            // The game now calls the attempt failed, so the add-on is told to drop it (leave), once; it must not go on to host a squad
+            // that the game reported as failed. A refused or reported failure needs no such call: the add-on knows.
+            const OnlineAddon *a = online_addon();
+            if (timed_out && a && a->leave) a->leave();
+        }
+        return 1;
+    }
+    return 0;
+}
+// The message post inside state 0x17 (+716cb8) carries the id in the 16-bit field at +8 of its argument. When a failed
+// Join is being shown, the id is replaced once; the call itself still runs.
+// The argument is a local of the calling frame, so it is validated against the thread's own stack pointer (the memory
+// query does not report guest thread stacks as writable).
+static void squad_message(Cpu *c) {
+    unsigned replacement = failure_message;
+    failure_message = 0;
+    uint64_t arg = c->x[1];
+    if (!replacement) return;
+    if (!arg || (arg & 1) || arg < c->sp || arg - c->sp > 0x1000) {
+        rt_log("native ui: failure message post: argument %#llx is not in the caller's frame", (unsigned long long)arg);
+        return;
+    }
+    unsigned id = LD16(arg + 8);
+    rt_log("native ui: failure message post: id %#x replaced by %#x%s", id, replacement,
+           id == MESSAGE_CREATE_FAILED ? "" : " (skipped: unexpected id)");
+    if (id == MESSAGE_CREATE_FAILED) ST16(arg + 8, replacement);
+}
+// The connect entry's enabled check asks the story condition 0x2280 (+838324); only that question is answered, with yes, and only in
+// Online mode Co-op or Hybrid (online_mode() is Simulated when no add-on registered). Every call to the game's flag reader comes
+// through here, so the caller test goes first. It does not need a card: an add-on that serves only some cards still opens the entry.
+static int story_hook(Cpu *c) {
+    if (c->x[30] != MAIN + 0x8383e8 || c->x[0] != 0x2280 || c->x[1] != 0) return 0;
     int mode = online_mode();
     if (mode != ONLINE_COOP && mode != ONLINE_HYBRID) return 0;
     c->x[0] = 1;
     return 1;
+}
+int rt_native_ui_hook(unsigned id, Cpu *c) {
+    if (id == HOOK_STORY) return story_hook(c);
+    // The route is fixed at start: with no add-on card the game's own path costs this one test.
+    if (!atomic_load_explicit(&cards_owned, memory_order_relaxed)) return 0;
+    uint64_t caller = c->x[30];
+    switch (id) {
+    case HOOK_ONLINE: // the connect state machine's state 14 online check
+        if (caller == MAIN + 0x7174a4) { // Squad screen's input handler: yes for the two options with a mod action
+            uint64_t view = c->x[19];
+            if (!readable_writable(view, 0xc8) || !dialog_option(LD32(view + 0x90))) return 0;
+            c->x[0] = 1;
+            return 1;
+        }
+        if (caller != MAIN + 0x78b8e4) return 0;
+        // In Hybrid the connect option stays simulated online's: its patch on this function (+4e3ae8, sim_logged_in) must run, so
+        // this yes (which skips the function) is given only when simulated online does not own the connect option.
+        if (online_owner(OPT_CONNECT) == OWN_SIM) return 0;
+        c->x[0] = 1;
+        return 1;
+    case HOOK_FLAG: // the named flag the connect state machine's state 18 tests before building squad screen
+        // Gated on an add-on owning a card (the flag above), not on online_owner(OPT_CONNECT): simulated online has no patch on this function or
+        // its call site, so it does not depend on the check running, and when the flag already reads yes this answer changes nothing.
+        if (caller != MAIN + 0x78bab4) return 0;
+        c->x[0] = 1;
+        return 1;
+    case HOOK_SQUAD_IDLE: // Squad screen's per-frame idle connection check
+        if (caller != MAIN + 0x71632c) return 0; // the caller test first: 0xc8860 is the generic "online manager up?" query, any caller on any thread
+        toast_expire(); // a toast row of an add-on that has since been withdrawn is still put back
+        toast_tick(c); // the state hook is not called in idle (state 0), so the toast is driven from here too
+        c->x[0] = 1;
+        return 1;
+    case HOOK_SQUAD_INPUT:
+        if (caller != MAIN + 0x716338) return 0;
+        return squad_input(c);
+    case HOOK_SQUAD_STATE:
+        if (caller != MAIN + 0x71631c) return 0;
+        toast_expire();
+        return squad_state(c);
+    case HOOK_SQUAD_MESSAGE:
+        if (caller != MAIN + 0x716cb8) return 0;
+        squad_message(c);
+        return 0; // never answers: the original post runs with the (possibly replaced) id
+    }
+    return 0;
 }

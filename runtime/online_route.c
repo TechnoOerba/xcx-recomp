@@ -1,7 +1,7 @@
 // Who serves each Online option (docs/sim-online/coop.md): the routing table simulated online and a co-op add-on share.
 // The Online row (xcx.ini online_mode) picks a mode at start: Off (the default: the game's online as shipped), Simulated (the
 // options simulated online answers), Co-op (the add-on serves what it registered) or Hybrid (the add-on serves what it
-// registered except Connect to Server and Join Your Division, which stay simulated, as does the rest). The mode fills a
+// registered except Connect to Server and Quick Assignment, which stay simulated, as does the rest). The mode fills a
 // table of owners once, at start; simulated online's host functions ask it first (sim_online.c sim_owns), and an option
 // that isn't theirs gets the game's offline answer, so the add-on's own hooks of those screens can take it.
 //
@@ -27,8 +27,9 @@ static const char *const mode_names[] = {"off", "simulated", "coop", "hybrid"};
 
 // The options simulated online answers in this build. An option not listed stays the game's in every mode (its host
 // functions give the game's offline answers): each part of simulated online lists the options it serves, so a build
-// with only some parts never routes an option to code that isn't there. Here: Connect to Server and Join Your Division.
-static const unsigned char answered[OPT_COUNT] = {[OPT_CONNECT] = 1, [OPT_QUICK] = 1};
+// with only some parts never routes an option to code that isn't there. Here: Connect to Server, Quick Assignment
+// and the squad's member records.
+static const unsigned char answered[OPT_COUNT] = {[OPT_CONNECT] = 1, [OPT_QUICK] = 1, [OPT_MEMBERS] = 1};
 
 // The co-op add-on, as registered: a copy, with the fields the add-on's struct didn't have left zero.
 static OnlineAddon addon;
@@ -125,10 +126,10 @@ int online_route_apply(void) {
     // Co-op: the add-on's options are its own, the rest the game's (the add-on's hooks show the offline note on a card
     // it hasn't built). Hybrid: the add-on's options are its own, the rest simulated online's.
     for (int o = 0; o < OPT_COUNT; o++) {
-        // Hybrid keeps the division squad simulated: Connect to Server and Join Your Division stay ours.
-        unsigned theirs = mode == ONLINE_COOP     ? addon.options
-                          : mode == ONLINE_HYBRID ? addon.options & ~(1u << OPT_CONNECT | 1u << OPT_QUICK)
-                                                  : 0;
+        // Hybrid keeps Quick Assignment's squad simulated: Connect to Server, that card and the squad's records in the
+        // Player List stay ours.
+        const unsigned squad = 1u << OPT_CONNECT | 1u << OPT_QUICK | 1u << OPT_MEMBERS;
+        unsigned theirs = mode == ONLINE_COOP ? addon.options : mode == ONLINE_HYBRID ? addon.options & ~squad : 0;
         int ext = addon_on && (theirs & 1u << o);
         owners[o] = ext ? OWN_EXT : mode == ONLINE_SIMULATED || mode == ONLINE_HYBRID ? OWN_SIM : OWN_GAME;
     }

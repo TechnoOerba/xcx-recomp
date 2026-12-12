@@ -26,6 +26,16 @@
 //   vget <owner> <name>      a runtime value: "vget <found> <value>"
 //   feature <name>           "feature <found> <owner>" (mod_state_feature)
 //   loads                    "loads <mod_state_loads()> <mod_state_current()>"
+// The item box's collectible list (runtime/collect_box.c, which each present runs after mod_state_update):
+//   boxreset                 the game points the list at its block in the game data (a load or a New Game does)
+//   boxfill                  the block holds one of each of the game's 300 collectibles
+//   boxput <row> <count>     a pickup: the row's entry in the list gets the count (a new entry in the first free
+//                            one): "boxput <1 | 0 when the list is full>"
+//   boxdrop <row>            a sale or use of all of them: the row's entry is emptied
+//   box                      "box <capacity> <row>:<count> ..." of the list, then "block <row>:<count> ..." of
+//                            the block
+//   blockput <slot> <row> <count>  the block's entry in that slot (as a save's list holds it)
+//   blockslot <slot>         "slot <slot> <row>:<count>" of the block (0:0 for an empty slot)
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -69,6 +79,11 @@ uint64_t test_now_ns(void) { return fake_ns; }
 #endif
 
 static uint32_t claim_word;
+void collect_box_update(void);
+void *mem_kernel_alloc(uint64_t size, uint64_t align) {   // the runtime's guest-visible memory: here host memory is
+    (void)align;                                           // the guest's, as in the game
+    return calloc(1, size);
+}
 static int busy;
 static char committed[1100], working[1100];
 
@@ -161,6 +176,42 @@ void romfs_mods_load_started(void) { at_title = 1; }
 #define LOW (GAMEDATA_PTR & ~0xffffull)
 #define HIGH ((LEADER_POS + 0x10000) & ~0xffffull)
 static uint8_t gamedata[0x96000], region_obj[0x100];
+// The inventory collect_box.c reads (its pointer at main+0x1d55b58), mapped apart: the collectible list's record is
+// the inventory's tenth 40-byte record (begin, end, a flag, a counter pointer, then the capacity and the entry size).
+#define INVENTORY_SLOT (MAIN_BASE + 0x1d55b58ull)
+#define BOX_LOW (INVENTORY_SLOT & ~0xffffull)
+#define BOX_REC (inventory + 0x10 + 9 * 40 + 8)
+#define BOX_BLOCK (gamedata + 0x6FF60)
+static uint8_t inventory[0x400];
+
+static void *map_at(uint64_t low, uint64_t size) {
+#ifdef _WIN32
+    void *p = VirtualAlloc((void *)(uintptr_t)low, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+#else
+    void *p = mmap((void *)(uintptr_t)low, size, PROT_READ | PROT_WRITE,
+                   MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    if (p == MAP_FAILED) p = NULL;
+#endif
+    return p;
+}
+
+static void box_reset(void) {
+    uint64_t begin = (uint64_t)(uintptr_t)BOX_BLOCK;
+    memcpy(BOX_REC, &begin, 8);
+    memcpy(BOX_REC + 8, &(uint64_t){begin + 300 * 12}, 8);
+    memcpy(BOX_REC + 0x20, &(uint16_t){300}, 2);
+    memcpy(BOX_REC + 0x22, &(uint16_t){12}, 2);
+}
+
+static void box_print(const char *what, const uint8_t *list, uint32_t n) {
+    printf("%s", what);
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t w;
+        memcpy(&w, list + i * 12, 4);
+        if (w) printf(" %u:%u", w & 0x1fff, (w >> 19) & 0x3ff);
+    }
+    printf("\n");
+}
 
 static void map_guest(void) {
 #ifdef _WIN32
@@ -170,12 +221,14 @@ static void map_guest(void) {
                    -1, 0);
     if (p == MAP_FAILED) p = NULL;
 #endif
-    if (p != (void *)(uintptr_t)LOW) {
+    if (p != (void *)(uintptr_t)LOW || map_at(BOX_LOW, 0x10000) != (void *)(uintptr_t)BOX_LOW) {
         printf("fatal cannot map the guest addresses\n");
         exit(2);
     }
     *(uint64_t *)(uintptr_t)GAMEDATA_PTR = (uint64_t)(uintptr_t)gamedata;
     *(uint64_t *)(uintptr_t)REGION_PTR = (uint64_t)(uintptr_t)region_obj;
+    *(uint64_t *)(uintptr_t)INVENTORY_SLOT = (uint64_t)(uintptr_t)inventory;
+    box_reset();
 }
 
 static void copy_states(void) {   // the Commit's copy of the working copy's mods folder into the committed save
@@ -260,6 +313,7 @@ int main(int argc, char **argv) {
             for (unsigned long i = 0; i < u1; i++) {
                 fake_ns += step_ns;
                 mod_state_update();
+                collect_box_update();
             }
         } else if (!strcmp(cmd, "fps") && sscanf(line, "%*s %lu", &u1) == 1 && u1) {
             step_ns = 1000000000ull / u1;
@@ -283,6 +337,53 @@ int main(int argc, char **argv) {
             for (int i = 0; i < n; i++)
                 printf("place %u %s %s %s %s\n", r[i].number, r[i].mod, r[i].name,
                        r[i].spot[0] ? (r[i].before ? "before" : "after") : "-", r[i].spot[0] ? r[i].spot : "-");
+        } else if (!strcmp(cmd, "folder") && sscanf(line, "%*s %127s", a) == 1) {   // mod_ids_folder
+            char f[65];
+            int ok = mod_ids_folder(a, f, sizeof f);
+            printf("folder %d %s\n", ok, ok ? f : "-");
+        } else if (!strcmp(cmd, "boxreset")) {
+            box_reset();
+        } else if (!strcmp(cmd, "boxfill")) {
+            for (uint32_t i = 0; i < 300; i++)
+                memcpy(BOX_BLOCK + i * 12, &(uint32_t){(i + 1) | 27u << 13 | 1u << 19}, 4);
+        } else if ((!strcmp(cmd, "boxput") && sscanf(line, "%*s %lu %lu", &u1, &u2) == 2) ||
+                   (!strcmp(cmd, "boxdrop") && sscanf(line, "%*s %lu", &u1) == 1)) {
+            uint64_t begin;
+            uint16_t cap;
+            memcpy(&begin, BOX_REC, 8);
+            memcpy(&cap, BOX_REC + 0x20, 2);
+            uint8_t *list = (uint8_t *)(uintptr_t)begin, *e = NULL, *free_e = NULL;
+            for (uint32_t i = 0; i < cap; i++) {
+                uint32_t w;
+                memcpy(&w, list + i * 12, 4);
+                if (w && (w & 0x1fff) == u1) e = list + i * 12;
+                if (!w && !free_e) free_e = list + i * 12;
+            }
+            if (!strcmp(cmd, "boxdrop")) {
+                if (e) memset(e, 0, 12);
+                continue;
+            }
+            if (!e) e = free_e;
+            if (e) {
+                memcpy(e, &(uint32_t){(uint32_t)u1 | 27u << 13 | (uint32_t)u2 << 19}, 4);
+                memcpy(e + 4, &(uint32_t){0x50 + (uint32_t)u1}, 4);   // the entry's other words, to see them kept
+            }
+            printf("boxput %d\n", e != NULL);
+        } else if (!strcmp(cmd, "blockput") && sscanf(line, "%*s %lu %lu %lu", &u1, &u2, &u3) == 3 && u1 < 300) {
+            memcpy(BOX_BLOCK + u1 * 12, &(uint32_t){(uint32_t)u2 | 27u << 13 | (uint32_t)u3 << 19}, 4);
+        } else if (!strcmp(cmd, "blockslot") && sscanf(line, "%*s %lu", &u1) == 1 && u1 < 300) {
+            uint32_t w;
+            memcpy(&w, BOX_BLOCK + u1 * 12, 4);
+            printf("slot %lu %u:%u\n", u1, w & 0x1fff, (w >> 19) & 0x3ff);
+        } else if (!strcmp(cmd, "box")) {
+            uint64_t begin;
+            uint16_t cap;
+            memcpy(&begin, BOX_REC, 8);
+            memcpy(&cap, BOX_REC + 0x20, 2);
+            char head[32];
+            snprintf(head, sizeof head, "box %u", cap);
+            box_print(head, (const uint8_t *)(uintptr_t)begin, cap);
+            box_print("block", BOX_BLOCK, 300);
         } else if (!strcmp(cmd, "loads")) {
             printf("loads %u %d\n", mod_state_loads(), mod_state_current());
         } else if (!strcmp(cmd, "pos")) {

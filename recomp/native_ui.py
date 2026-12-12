@@ -1,4 +1,4 @@
-"""Verified XCX DE 2.0.0 hook points of the native Online screens.
+"""Verified XCX DE 2.0.0 hook points of the native Online screens, for Lua mods (docs/mods/05-native-ui-hooks.md).
 
 Each hook is one guest function entry that the generator starts with `if (rt_native_ui_hook(id, c)) return;`. The
 runtime (runtime/native_ui_adapter.c) answers a hook only when its caller is the one guarded call (`caller`, the return
@@ -14,14 +14,29 @@ BASE = 0x7000000000
 # (id, name, function entry, return address of the guarded call), main-relative offsets.
 HOOKS = (
     (0, 'connect.story', 0xc89f0, 0x8383e8),    # the story condition 0x2280 of the connect entry's enabled check
+    (1, 'connect.online', 0x4e3ae4, 0x78b8e4),  # the connect state machine's online query (state 14)
+    (2, 'connect.flag', 0x54ace0, 0x78bab4),    # the connect state machine's named-flag check (state 18)
+    (3, 'squad.idle_online', 0xc8860, 0x71632c),  # the squad screen view's idle connection query
+    (4, 'squad.input', 0x717460, 0x716338),     # the squad screen view's idle input handler
+    (5, 'squad.state', 0x716370, 0x71631c),     # the squad screen view's state handler (dialog answers and waits)
+    (6, 'squad.message', 0x9262a0, 0x716cb8),   # the message post inside the create-failure state (0x17)
 )
 NAMES = {name: hook_id for hook_id, name, _, _ in HOOKS}
 ENTRIES = {entry: f'if (rt_native_ui_hook({hook_id}, c)) return;' for hook_id, _, entry, _ in HOOKS}
+
+# The online query (hook 1) is also called by the squad screen input handler for every card; that call site is answered for
+# the create and join cards only, so the game's own confirmation window appears.
+SQUAD_INPUT_ONLINE = 0x7174a4
 
 # Original instruction words: each hooked function's first instruction, and the bl in front of each guarded return address.
 WORDS = {
     0xc89f0: 0xd10203ff,
     0x8383e4: 0x97e24183,
+    0x4e3ae4: 0xa9be7bfd, 0x54ace0: 0xd100c3ff, 0xc8860: 0xa9be7bfd, 0x717460: 0xa9ba7bfd, 0x716370: 0xa9ba7bfd, 0x9262a0: 0xa9be7bfd,
+    0x78b8e0: 0x97f56081, 0x78bab0: 0x97f6fc8c, 0x716328: 0x97e6c94e, 0x716334: 0x9400044b, 0x716318: 0x94000016, 0x716cb4: 0x94083d7b,
+    0x7174a0: 0x97f73191,
+    # the guest functions the input hook calls: the pad poll and the button animation
+    0x40b93c: 0xa9bd7bfd, 0x55faf4: 0xa9bd7bfd,
 }
 
 

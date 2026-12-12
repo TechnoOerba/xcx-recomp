@@ -101,7 +101,8 @@ Before anything is compared, in each mod's copy of each data table:
 - the mod's own (local) numbers get the given ones, in the cells known to hold that kind, and only where the mod's
   copy differs from the game's (the game's own values are never touched):
   - regions: columns named `zone` or `ZoneID` in any table, and the region columns of `FLD_WeatherRefer`,
-    `MNU_ZoneNameConvert`, `MNU_MapZoneInfo` and the location menu rows; the region-named new tables
+    `MNU_ZoneNameConvert`, `MNU_MapZoneInfo`, the location menu rows, `ITM_CollectList` and `collepediareward`; the
+    region-named new tables
     (`SEG_TerminalZone<id>`, `MNU_SegMapInfoZone<id>`, `SEG_ProbeListZone<id>`, `FLD_RegionSet<id>`) are renamed with
     the region;
   - flags: every 16- or 32-bit unsigned cell;

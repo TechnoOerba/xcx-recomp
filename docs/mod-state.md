@@ -128,8 +128,16 @@ A mod can add collectibles: new rows of `ITM_CollectList` past the game's 300, w
   a mod's row counts as done, so it never holds back those game-wide rewards. A mod's row placed on one of the game's
   continents is part of that continent's page, so it counts toward that page's own line and region rewards like the
   game's rows there.
+- **The item box.** The game holds collectibles in a list of 300 entries in its save, one per kind held, and its own
+  300 kinds fill it. While an enabled mod names collectible rows, the list gets room for them as well: the game's
+  entries still go to the save as before, and a mod's collectibles held go to the mod state as values of that mod
+  (`held/<name>` = the count, `held-b/<name>` and `held-c/<name>` = the rest of the entry). They come back with the
+  save and stay dormant while the mod is off.
+- **Pictures.** A named collectible's picture in the Collectopedia and the item info window comes from the mod's
+  `collectopedia/items/<name>.dds` ([collectopedia-pictures.md](collectopedia-pictures.md)).
 - A row the `mod.json` doesn't name, or whose name is too long for its marks' names (over 87 bytes, 80 for a reward
-  row), keeps its marks under `_undeclared`, by number (`collect/302`).
+  row), keeps its marks under `_undeclared`, by number (`collect/302`). In the item box it stays in the save's own
+  list, as the game keeps it there without this (one of its 300 entries).
 - `collect/` and `collect-reward/` begin the marks' names, so a mod's flag or reward whose name begins with them is
   not kept by its name: its values are kept by number under `_undeclared`, with a line in the log.
 
@@ -158,6 +166,14 @@ An instruction patch (a code cheat's, for example) at the mark test, the claim o
 there, so the generator refuses it. It refuses one at the claim's store (main+0x561f7c) too, as the claim's hook works
 for that store.
 
+`runtime/collect_box.c` points the inventory's collectible list (its record of begin, end and capacity) at a longer
+array of its own while a mod names collectibles. Every frame it writes the entries of rows no mod names back into the
+save's block, each in its own slot and only where one changed, and the named rows' entries into the mod state. A load
+or a New Game, which put the list back on the block, makes the array again; a named row that the save's own list
+holds (from play while the mod was off, or before it named the row) moves to the mod state then, added to what that
+holds, and leaves the list in the same step. The mods' rows take the slots past the game's 300, so the game's entries
+keep theirs. Between a load replacing the mod state and the game putting its list back, nothing is written.
+
 The runtime side is `runtime/mod_state.c`. `runtime/fs_host.c` tells it which slot files the game wrote and which one
 it read to the end (a load), and calls it right before each Commit. `runtime/romfs_mods.c` lists the enabled mods and
 tells from the files the game loads whether it is at the title screen or in the world (the game data stays in place
@@ -168,6 +184,10 @@ when the in-game menu's Data > Load loads a save. `runtime/boot.c` calls it once
 
 - A flag test or set of the game's own flags: one comparison. A mod flag: a lock and a search of the enabled mods'
   declarations and of the stored values (a few microseconds with a few hundred of each).
+- Collectibles, while a mod names some: once a frame a lock, a pass over the box's list (up to 300 + the mods' entries
+  of 12 bytes) and two compares of the save's 3.6 KB block; a value is written to the mod state only when a mod's
+  entry changes. At a load: one pass over the mod state's values for the mods' entries. With no mod naming
+  collectibles: the lock and a pointer compare a frame.
 - Once a frame: a lock and a few reads of game memory. Twice a second, while a mod with a `mod.json` is on: the party
   leader's position is sampled. The enabled mods' `mod.json` files are read when the enabled mods change, under the
   lock the mod flag calls wait on (a few milliseconds at most for small files).
@@ -189,6 +209,13 @@ when the in-game menu's Data > Load loads a save. `runtime/boot.c` calls it once
   row 301 into the paid mark of the game's reward row 1); they stay there and are not moved to the mod state. A value
   that such a build kept for a mod's flag or reward named `collect/<row>` or `collect-reward/<row>` is read as that
   row's mark.
+- Collectibles: at most 2048 kinds of mods' collectibles in the box, and a row number above 8191 doesn't fit an entry;
+  both are said in the log. A save the game writes in the same frame an item changes holds the box as it was the
+  frame before. Mods switched on or off while the game runs change the box at the next load (or at once, if no mod
+  had collectibles before); a mod switched off keeps its values as they were, and one switched back on gets the box's.
+  A mod's collectibles held live in the mod state, so a build without this, or the save loaded with the mod off,
+  shows none of them (they come back when the mod is on again on a build with it). Bits 29-31 of an entry's first
+  word are not kept for a mod's collectibles.
 - A load whose game data takes more than a minute to hold the save's time after its slot was read is not given its
   file.
 - The spot outside mod land is the last one sampled; a save made on a mod's land in a session that never left it uses

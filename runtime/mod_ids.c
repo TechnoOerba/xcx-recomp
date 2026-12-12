@@ -555,6 +555,15 @@ BdatId *mod_ids_of(const char *mod, int *n) {
     return out;
 }
 
+int mod_ids_folder(const char *mod, char *out, size_t cap) {
+    ids_refresh();
+    plat_mutex_lock(&ids_lock);
+    int i = ids_find(mod, 0), ok = i >= 0 && snprintf(out, cap, "%s", ids_folder[i]) < (int)cap;
+    plat_mutex_unlock(&ids_lock);
+    if (!ok && cap) out[0] = 0;
+    return ok;
+}
+
 int mod_ids_regions(ModIdRegion *out, int cap) {
     ids_refresh();
     plat_mutex_lock(&ids_lock);

@@ -32,6 +32,7 @@ extern "C" {
 
 extern "C" {
 #include "cfg.h"
+#include "dev_state.h"   // the test plan's until / press / skipif conditions
 #include "cheats.h"
 #include "ov.h"
 #include "mods.h"
@@ -45,6 +46,8 @@ extern "C" {
 #include "romfs_mods.h"
 #include "swkbd.h"
 #include "sysinfo.h"
+#include "scene_camera.h"
+#include "target_lines.h"
 #include "test_hooks.h"
 #include "bug_report.h"
 #include "ui/menu.h"
@@ -56,8 +59,8 @@ void vk_queue_lock(void);
 void vk_queue_unlock(void);
 void res_sizes(unsigned out[2], unsigned scene[2]);
 double frame_step_limit_hz(void);
-const char *vk_upscale_mode(void);   // vk_upscale.c: "DLAA", "Quality", ... as DLSS last ran; NULL while off
-const char *vk_upscale_started(void);   // vk_upscale.c: the temporal upscaler chosen at start ("dlss"), NULL none
+const char *vk_upscale_mode(void);   // vk_upscale.c: the mode the upscaler last ran in ("DLAA", "Native AA", "Quality", ...); NULL while off
+const char *vk_upscale_started(void);   // vk_upscale.c: the temporal upscaler chosen at start ("dlss", "fsr4"), NULL none
 int rt_day_length_state(void);
 int rt_battle_results_available(void);
 int rt_battle_music_available(void);
@@ -434,6 +437,18 @@ extern "C" void menu_vk_release(void) {
 //   probe <label>                  log the pad's raw and shaped sticks ("menu: test probe <label>: ...")
 //   shot <label>                   this frame to XCX_MENU_TEST_DIR as menu-shot-<step>-<name>-<label>.png
 //   hideui on|off                  skip the game's UI draws and the step box, for clean pictures
+//   until <cond> [<frames>]        wait until the condition holds, at most <frames> (default 600); logs
+//                                  "menu: test until <cond>: met after N frames" or "... timed out after N frames"
+//   press <BUTTON> <every> <cond> [<frames>]  press the button every <every> frames (8 at least) until the
+//                                  condition holds (checked every frame), at most <frames> (default 600); no press
+//                                  while it holds but waits out its /n frames; logs as until with the press count
+//   skipif <cond> <label>          when the condition holds now, go on after "label <label>" (forward only)
+//   label <name>                   a place skipif can go to; does nothing itself
+//                                  Conditions: flag:<bits>:<index><op><value> (op = == != >= <= > <; '=' is ==),
+//                                  event<op><value> (the game's event state: 0 normal play, 1 field talk, 2+ cutscene),
+//                                  or several joined by '|' (any holds); a trailing /<n> means it must hold n frames
+//                                  in a row (event==0/90: no talk for 1.5 s at 60 fps). A line that is not one of
+//                                  these shapes is refused at the start, as any line not understood
 //   tab <name>|off                 open the menu on that tab (kTabIds), or close it
 //   focus <XCX_KEY>                the cursor on that row; a row the open tab lacks is looked for on the next tabs
 //   button <NAME>[+<NAME2>] [n]    Switch button(s) held n frames on the fake pad (default 6)
@@ -878,8 +893,9 @@ static void tab_graphics(float scale) {
     static const UiTextId mode[] = {UI_MENU_MODE_DOCKED, UI_MENU_MODE_HANDHELD};
     opt_choice("XCX_OPERATION_MODE", UI_MENU_OPERATION_MODE, mode, 2, UI_MENU_OPERATION_MODE_DESC);
     row_render_scale();
-    static const UiTextId up[] = {UI_MENU_UPSCALER_FSR, UI_MENU_UPSCALER_BILINEAR, UI_MENU_UPSCALER_DLSS};
-    opt_choice("XCX_UPSCALER", UI_MENU_UPSCALER, up, 3, UI_MENU_UPSCALER_DESC);
+    static const UiTextId up[] = {UI_MENU_UPSCALER_FSR, UI_MENU_UPSCALER_BILINEAR, UI_MENU_UPSCALER_DLSS,
+                                  UI_MENU_UPSCALER_FSR4};   // in the order of cfg_rows/graphics.inc's values
+    opt_choice("XCX_UPSCALER", UI_MENU_UPSCALER, up, 4, UI_MENU_UPSCALER_DESC);
     opt_slider("XCX_SHARPNESS", UI_MENU_SHARPNESS, 0, 100, UI_MENU_SHARPNESS_DESC, 5, "%.0f %%");
     static const UiTextId aniso[] = {UI_MENU_ANISO_GAME, UI_MENU_ANISO_2X, UI_MENU_ANISO_4X, UI_MENU_ANISO_8X,
                                      UI_MENU_ANISO_16X};
@@ -932,6 +948,12 @@ static void tab_game(float scale) {
     static const char *const br_values[] = {"original", "streamlined"};
     const char *br_names[] = {menu_text(UI_MENU_DAY_ORIGINAL), menu_text(UI_MENU_BATTLE_RESULTS_STREAMLINED)};
     opt_choice_list("XCX_BATTLE_RESULTS", UI_MENU_BATTLE_RESULTS, br_values, br_names, 2, UI_MENU_BATTLE_RESULTS_DESC);
+    if (!rt_target_lines_available()) opt_disable_next(UI_MENU_NEEDS_GAME_200);
+    static const char *const tl_values[] = {"off", "on_you", "enemies", "all"};
+    const char *tl_names[] = {menu_text(UI_MENU_OFF), menu_text(UI_MENU_TARGET_LINES_ON_YOU),
+                              menu_text(UI_MENU_TARGET_LINES_ENEMIES), menu_text(UI_MENU_TARGET_LINES_ALL)};
+    opt_choice_list("XCX_TARGET_LINES", UI_MENU_TARGET_LINES, tl_values, tl_names,
+                    (int)(sizeof tl_values / sizeof *tl_values), UI_MENU_TARGET_LINES_DESC);
     {   // sim_online.c: the 2.0.0 update's online play with no server; greyed with its note on other game builds
         opt_group(UI_MENU_SIM_ONLINE_GROUP);
         // Online mode: Off / Simulated / Co-op / Hybrid, all four always listed. Without a
@@ -945,6 +967,20 @@ static void tab_game(float scale) {
         if (!sim_online_available()) opt_disable_next(UI_MENU_NEEDS_GAME_200);
         opt_choice_list("XCX_ONLINE_MODE", UI_MENU_SIM_ONLINE, mode_values, mode_names, 4, UI_MENU_SIM_ONLINE_DESC,
                         mode_cur, soon);
+        // The simulated online rows below follow the mode chosen in the row above (grayed, not hidden): Off has no
+        // online play and Co-op with an add-on has real players only, so neither uses them; Co-op without one runs as
+        // Simulated (online_route_apply). Read again after the row's change this frame.
+        mode_cur = online_mode_setting();
+        bool coop_real = mode_cur == ONLINE_COOP && online_coop_available();
+        UiTextId sim_unused = !sim_online_available()  ? UI_MENU_NEEDS_GAME_200
+                              : mode_cur == ONLINE_OFF ? UI_MENU_SIM_ACTIVITY_OFF
+                                                       : UI_MENU_SIM_COOP_NOTE;
+        bool sim_rows_off = !sim_online_available() || mode_cur == ONLINE_OFF || coop_real;
+        static const char *const act_values[] = {"quiet", "steady", "lively"};
+        const char *act_names[] = {menu_text(UI_MENU_SIM_ACTIVITY_QUIET), menu_text(UI_MENU_SIM_ACTIVITY_STEADY),
+                                   menu_text(UI_MENU_SIM_ACTIVITY_LIVELY)};
+        if (sim_rows_off) opt_disable_next(sim_unused);
+        opt_choice_list("XCX_SIM_ACTIVITY", UI_MENU_SIM_ACTIVITY, act_values, act_names, 3, UI_MENU_SIM_ACTIVITY_DESC);
     }
     opt_end();
 }
@@ -2474,20 +2510,27 @@ static void perf_label(UiTextId label, const ImVec4 &c) {
 
 static float perf_gb(float mb) { return mb < 0 ? -1 : mb / 1024; }
 
+// The menu's name of a temporal upscaler setting value ("dlss", "fsr4"), NULL for the others (FSR 1, bilinear).
+static const char *temporal_name(const char *v) {
+    return !v ? NULL : !strcmp(v, "dlss") ? menu_text(UI_MENU_UPSCALER_DLSS)
+                     : !strcmp(v, "fsr4") ? menu_text(UI_MENU_UPSCALER_FSR4) : NULL;
+}
+
 // The temporal upscaler that ran last (vk_upscale.c vk_upscale_mode): DLAA when DLSS draws at the game resolution
-// (render scale 100), DLSS with its quality mode, or off. The Scaling line is only how the present fits the picture to
-// the window, so with DLAA running it said "none (1:1)" and nothing said DLAA ran (#222). Upscaler = dlss chosen while
-// the game runs starts after a restart (vk_upscale_started); the line says so, as XC3's overlay does.
+// (render scale 100), DLSS or FSR 4 with its quality mode ("AMD FSR 4 Native AA" at the game resolution), or off. The
+// Scaling line is only how the present fits the picture to the window, so with DLAA running it said "none (1:1)" and
+// nothing said DLAA ran (#222). A temporal upscaler chosen while the game runs starts after a restart
+// (vk_upscale_started); the line says so, as XC3's overlay does.
 static void perf_upscaler(char *b, size_t n) {
     char run[48];
-    const char *mode = vk_upscale_mode();
+    const char *mode = vk_upscale_mode(), *started = vk_upscale_started(), *name = temporal_name(started);
     if (mode && !strcmp(mode, "DLAA")) snprintf(run, sizeof run, "%s", menu_text(UI_MENU_OV_TUP_DLAA));
-    else if (mode && *mode) snprintf(run, sizeof run, "%s %s", menu_text(UI_MENU_UPSCALER_DLSS), mode);
-    else if (mode) snprintf(run, sizeof run, "%s", menu_text(UI_MENU_UPSCALER_DLSS));
+    else if (mode && *mode && name) snprintf(run, sizeof run, "%s %s", name, mode);
+    else if (mode && name) snprintf(run, sizeof run, "%s", name);
     else snprintf(run, sizeof run, "%s", menu_text(UI_MENU_OV_TUP_OFF));
-    const char *started = vk_upscale_started();
-    if (!strcmp(cfg_value("XCX_UPSCALER"), "dlss") && !(started && !strcmp(started, "dlss")))
-        snprintf(b, n, menu_text(UI_MENU_OV_FMT_TUP_PENDING), run, menu_text(UI_MENU_UPSCALER_DLSS));
+    const char *want = cfg_value("XCX_UPSCALER");
+    if (temporal_name(want) && !(started && !strcmp(started, want)))
+        snprintf(b, n, menu_text(UI_MENU_OV_FMT_TUP_PENDING), run, temporal_name(want));
     else snprintf(b, n, "%s", run);
 }
 
@@ -2630,7 +2673,7 @@ static void perf_full_draw(const MenuTarget *t, float scale) {
 // ---- the test plan (XCX_MENU_TEST_CAL; test hooks, test_hooks.h; the lines are in the test hooks' comment above)
 // op: s step, k set, p pad, w wobble (ax[0] axis, ax[1] amplitude), c cal (ax[0] 1: nowait), C calwait, l clear,
 // u unplug, g plug, W world, S scriptdone, x close, z wait, r probe, h shot, T tab, F focus, B button, P padpress,
-// q click, Z hideui, e a line another file handles (run).
+// q click, Z hideui, 1 until, 2 press, 3 skipif, 4 label, e a line another file handles (run).
 enum { PLAN_MAX = 1024 };
 // How long a plan line waits before it logs that it is stuck and goes on: a calibration, a settings write, a pad
 // plugged back in; and the title and the save's load (a cold shader cache makes that slow).
@@ -2741,6 +2784,9 @@ static struct {
     uint64_t pp_start;
     int ck_phase;                   // click: 0 idle, 1 move there, 2 button down, 3 button up, 4 done (the input step
     float ck_x, ck_y;               // of menu_overlay_frame advances 1..3, one a frame); where
+    uint64_t cl_start, cl_held, cl_next;   // until / press: the frame it began, the first frame the condition held in
+    int cl_presses, cl_end, cl_nopad;      // the current run, the next press; presses so far; 1 met, 2 timed out
+    uint64_t cl_took;                      // (kept while a press's button is let go), and after how many frames
 } g_plan;
 
 // the tabs' names in the plan's "tab <name>" line and its log lines
@@ -2752,6 +2798,113 @@ static double plan_secs(const char *s) {
     char *end;
     double v = strtod(s, &end);
     return end != s && !*end && v >= 0 && v <= 86400 ? v : -1;
+}
+
+// until / press / skipif conditions. One term: flag:<bits>:<index><op><value> (a flag store value, dev_state.c
+// dev_state_flag) or event<op><value> (the game's event state, dev_state_event); terms joined by '|' hold when any
+// does; a trailing /<n> asks for n frames in a row. With check set, only whether the text is one (the plan's parse);
+// otherwise whether it holds now, a value that cannot be read counting as not holding.
+static int plan_term(const char *t, int check) {
+    uint32_t have = 0, bits = 0, index = 0;
+    const char *p;
+    if (!strncmp(t, "flag:", 5)) {
+        char *e;
+        if (!isdigit((unsigned char)t[5])) return 0;
+        bits = (uint32_t)strtoul(t + 5, &e, 10);
+        if (*e != ':' || !(bits == 1 || bits == 2 || bits == 4 || bits == 8 || bits == 16 || bits == 32)) return 0;
+        const char *d = e + 1;
+        if (!isdigit((unsigned char)*d)) return 0;
+        unsigned long long ix = strtoull(d, &e, 10);
+        if (ix > 0xFFFFFFFFull) return 0;
+        index = (uint32_t)ix;
+        p = e;
+        if (!check && !dev_state_flag(bits, index, &have)) return 0;
+    } else if (!strncmp(t, "event", 5)) {
+        p = t + 5;
+        if (!check && !dev_state_event(&have)) return 0;
+    } else return 0;
+    static const char *const ops[] = {"==", "!=", ">=", "<=", "=", ">", "<"};   // two-character ones first
+    int k = 0, n = 0;
+    for (; k < 7; k++)
+        if (!strncmp(p, ops[k], n = (int)strlen(ops[k]))) break;
+    if (k == 7 || !isdigit((unsigned char)p[n])) return 0;   // a whole number: no sign, no space
+    char *e;
+    unsigned long long vv = strtoull(p + n, &e, 10);
+    if (*e || vv > 0xFFFFFFFFull) return 0;
+    uint32_t v = (uint32_t)vv;
+    if (check) return !bits || dev_state_flag_ok(bits, index, v);   // the index and the value fit the width
+    const char *op = ops[k];
+    if (!strcmp(op, "=") || !strcmp(op, "==")) return have == v;
+    if (!strcmp(op, "!=")) return have != v;
+    if (!strcmp(op, ">=")) return have >= v;
+    if (!strcmp(op, "<=")) return have <= v;
+    if (!strcmp(op, ">")) return have > v;
+    if (!strcmp(op, "<")) return have < v;
+    return 0;
+}
+
+static int plan_count_ok(const char *w);
+
+// Any term holds now (check: every term is well formed, and the /<n> too).
+static int plan_cond_now(const char *cond, int check = 0) {
+    char buf[160];
+    if (snprintf(buf, sizeof buf, "%s", cond) >= (int)sizeof buf) return 0;
+    char *slash = strrchr(buf, '/');
+    if (slash) {
+        if (check && !plan_count_ok(slash + 1)) return 0;
+        *slash = 0;
+    }
+    if (check && !*buf) return 0;
+    for (char *t = buf; t;) {   // terms joined by '|'
+        char *bar = strchr(t, '|');
+        if (bar) *bar = 0;
+        int ok = plan_term(t, check);
+        if (check && !ok) return 0;
+        if (!check && ok) return 1;
+        t = bar ? bar + 1 : NULL;
+    }
+    return check;
+}
+
+// The condition has held for its /n frames (1 without one); tracks the run in g_plan.cl_held.
+static int plan_cond(const char *cond, uint64_t frame) {
+    const char *slash = strrchr(cond, '/');
+    uint64_t need = slash ? (uint64_t)strtoul(slash + 1, NULL, 10) : 1;
+    if (!plan_cond_now(cond)) { g_plan.cl_held = 0; return 0; }
+    if (!g_plan.cl_held) g_plan.cl_held = frame;
+    return frame - g_plan.cl_held + 1 >= (need ? need : 1);
+}
+
+static int plan_button_bit(const char *name);
+
+// A frame count in a plan line: digits only, 1 to 10000000 (about 46 hours at 60 fps)
+static int plan_count_ok(const char *w) {
+    if (!*w || strlen(w) > 12) return 0;
+    for (const char *c = w; *c; c++)
+        if (!isdigit((unsigned char)*c)) return 0;
+    long v = atol(w);
+    return v >= 1 && v <= 10000000;
+}
+
+// until / press / skipif / label lines whose words make sense, so a typo is refused at the start (logged with its line)
+// instead of a wait that only times out. The same shapes plan_frame reads: until <cond> [<frames>], press <BUTTON>
+// <every> <cond> [<frames>], skipif <cond> <label> (a condition held now, so no /<n>), label <name>.
+static int plan_closed_ok(char op, const char *rest) {
+    char buf[200], *w[6];
+    int n = 0;
+    if (snprintf(buf, sizeof buf, "%s", rest) >= (int)sizeof buf) return 0;
+    for (char *t = buf; *t;) {   // the words, split by spaces and tabs
+        if (*t == ' ' || *t == '\t') { *t++ = 0; continue; }
+        if (n == 6) return 0;
+        w[n++] = t;
+        t += strcspn(t, " \t");
+    }
+    if (op == '1') return (n == 1 || (n == 2 && plan_count_ok(w[1]))) && plan_cond_now(w[0], 1);
+    if (op == '2')
+        return (n == 3 || (n == 4 && plan_count_ok(w[3]))) && plan_button_bit(w[0]) >= 0 && plan_count_ok(w[1]) &&
+               plan_cond_now(w[2], 1);
+    if (op == '3') return n == 2 && !strchr(w[0], '/') && strlen(w[1]) < 64 && plan_cond_now(w[0], 1);
+    return n == 1 && strlen(w[0]) < 64;   // label <name>
 }
 
 static void plan_parse(void) {
@@ -2840,6 +2993,10 @@ static void plan_parse(void) {
         else if (!strcmp(op, "tab") && *rest) c.op = 'T';
         else if (!strcmp(op, "focus") && *rest) c.op = 'F';
         else if (!strcmp(op, "button") && *rest) c.op = 'B', g_plan.pad_input = 1;
+        else if (!strcmp(op, "until") && plan_closed_ok('1', rest)) c.op = '1';
+        else if (!strcmp(op, "press") && plan_closed_ok('2', rest)) c.op = '2', g_plan.pad_input = 1;
+        else if (!strcmp(op, "skipif") && plan_closed_ok('3', rest)) c.op = '3';
+        else if (!strcmp(op, "label") && plan_closed_ok('4', rest)) c.op = '4';
         else if (!strcmp(op, "padpress") && *rest) c.op = 'P', g_plan.pad_input = 1, g_plan.padpress = 1;
         else if (!strcmp(op, "click") && sscanf(rest, "%*s %15s", dir) == 1 && (!strcmp(dir, "left") || !strcmp(dir, "right")))
             c.op = 'q', g_plan.pad_input = 1;
@@ -3031,6 +3188,25 @@ static int plan_padpress(uint64_t frame, const char *text) {
 
 // Once per presented frame, behind TEST_HOOKS_ON(): runs the plan's lines until one has to wait (a new step's box,
 // the pad settling, a calibration and its write to xcx.ini, the world, a wait, a picture).
+// A step line: the step before it done (unless done is 0: already logged), the box and the log on the new one, and the
+// menu open on it (unless nomenu); the plan goes on 15 frames later, so the box shows the new step before anything
+// changes (it stays up all step)
+static void plan_step_begin(const char *text, uint64_t frame, int done = 1) {
+    if (done) plan_step_done();
+    g_plan.step++;
+    g_plan.cals = 0;
+    int nl = (int)strcspn(text, " ");
+    snprintf(g_plan.name, sizeof g_plan.name, "%.*s", nl, text);
+    for (char *p = g_plan.name; *p; p++) if (strchr("/\\:*?\"<>|", *p)) *p = '_';   // the pictures' file names
+    snprintf(g_plan.what, sizeof g_plan.what, "%s", text[nl] ? text + nl + 1 : "");
+    rt_log("menu: test step %d/%d %s: %s", plan_num(), g_plan.total, g_plan.name, g_plan.what);
+    if (!g_plan.nomenu) {
+        g_tab_request = TAB_CONTROLS;   // the step box and the stick rows from its start
+        if (!g_open.load()) set_open(1);
+    }
+    g_plan.resume = frame + 15;
+}
+
 static void plan_frame(uint64_t frame) {
     if (!plan_running()) return;
     if (g_plan.btn_up && frame >= g_plan.btn_up) {   // button / padpress: let go of the fake pad button
@@ -3063,19 +3239,7 @@ static void plan_frame(uint64_t frame) {
         const PlanCmd &c = g_plan.cmd[g_plan.pc++];
         switch (c.op) {
         case 's': {
-            plan_step_done();
-            g_plan.step++;
-            g_plan.cals = 0;
-            int nl = (int)strcspn(c.text, " ");
-            snprintf(g_plan.name, sizeof g_plan.name, "%.*s", nl, c.text);
-            for (char *p = g_plan.name; *p; p++) if (strchr("/\\:*?\"<>|", *p)) *p = '_';   // the pictures' file names
-            snprintf(g_plan.what, sizeof g_plan.what, "%s", c.text[nl] ? c.text + nl + 1 : "");
-            rt_log("menu: test step %d/%d %s: %s", plan_num(), g_plan.total, g_plan.name, g_plan.what);
-            if (!g_plan.nomenu) {
-                g_tab_request = TAB_CONTROLS;   // the step box and the stick rows from its start
-                if (!g_open.load()) set_open(1);
-            }
-            g_plan.resume = frame + 15;   // the box shows the new step before anything changes (it stays up all step)
+            plan_step_begin(c.text, frame);
             return;
         }
         case 'k': {
@@ -3194,6 +3358,76 @@ static void plan_frame(uint64_t frame) {
             else g_plan.resume = frame + (uint64_t)r;
             return;
         }
+        case '1':     // until <cond> <frames>
+        case '2': {   // press <BUTTON> <every> <cond> <frames>
+            char cond[160] = "", nm[32] = "";
+            int every = 45, limit = 600;
+            if (c.op == '1') sscanf(c.text, "%159s %d", cond, &limit);
+            else sscanf(c.text, "%31s %d %159s %d", nm, &every, cond, &limit);
+            if (!g_plan.cl_start)
+                g_plan.cl_start = frame, g_plan.cl_held = 0, g_plan.cl_next = frame, g_plan.cl_presses = 0,
+                g_plan.cl_end = 0, g_plan.cl_nopad = 0;
+            uint64_t took = g_plan.cl_end ? g_plan.cl_took : frame - g_plan.cl_start;
+            int met = g_plan.cl_end ? g_plan.cl_end == 1 : plan_cond(cond, frame);
+            if (g_plan.cl_end || met || took >= (uint64_t)limit) {
+                if (!g_plan.cl_end) g_plan.cl_end = met ? 1 : 2, g_plan.cl_took = took;
+                if (g_plan.btn_up) {   // a press still held: let go of it first (the release at the top of this)
+                    g_plan.pc--;
+                    g_plan.resume = frame + 1;
+                    return;
+                }
+                if (c.op == '1')
+                    rt_log("menu: test until %s: %s after %llu frames", cond, met ? "met" : "timed out", (unsigned long long)took);
+                else
+                    rt_log("menu: test press %s every %d until %s: %s after %llu frames, %d presses", nm, every, cond,
+                           met ? "met" : "timed out", (unsigned long long)took, g_plan.cl_presses);
+                g_plan.cl_start = 0;
+                g_plan.resume = frame + 1;
+                return;
+            }
+            // no press while the condition holds and only waits out its /n frames: a press then would reopen the
+            // talk that just closed (press A 45 event==0/30)
+            if (c.op == '2' && frame >= g_plan.cl_next && !g_plan.btn_up && !plan_cond_now(cond)) {
+                int bit = plan_button_bit(nm);
+                if (bit >= 0 && plan_hold(bit, frame + 6)) g_plan.cl_presses++;
+                else if (!g_plan.cl_nopad++) rt_log("menu: test press %s: no fake pad button gives it", nm);
+                g_plan.cl_next = frame + (uint64_t)(every > 8 ? every : 8);
+            }
+            g_plan.pc--;   // this line again next frame
+            g_plan.resume = frame + 1;
+            return;
+        }
+        case '3': {   // skipif <cond> <label>: forward to the line after "label <label>"
+            char cond[160] = "", lab[64] = "";
+            sscanf(c.text, "%159s %63s", cond, lab);
+            if (plan_cond_now(cond)) {
+                int to = -1;
+                for (int i = g_plan.pc; i < g_plan.n && to < 0; i++)
+                    if (g_plan.cmd[i].op == '4' && !strcmp(g_plan.cmd[i].text, lab)) to = i + 1;
+                rt_log("menu: test skipif %s: holds, %s", cond, to >= 0 ? "skipped to its label" : "no such label ahead");
+                if (to >= 0) {
+                    // steps passed over still count, so the box stays numbered; the last one is the step now
+                    int last = -1;
+                    for (int i = g_plan.pc; i < to && last < 0; i++)
+                        if (g_plan.cmd[i].op == 's') last = i;
+                    if (last >= 0) plan_step_done();   // the step the skipif is in, under its own number
+                    last = -1;
+                    for (int i = g_plan.pc; i < to; i++)
+                        if (g_plan.cmd[i].op == 's') {
+                            if (last >= 0) g_plan.step++;
+                            last = i;
+                        }
+                    g_plan.pc = to;
+                    if (last >= 0) {   // as the step line would: the box on it first
+                        plan_step_begin(g_plan.cmd[last].text, frame, 0);
+                        return;
+                    }
+                }
+            }
+            break;
+        }
+        case '4':
+            break;
         case 'B': {   // button <NAME>[+<NAME2>] [frames]: Switch button(s) pressed on the fake pad (default 6 frames);
                       // with +, the second is held together with the first (R+UP: the camera zoom)
             char nm[32] = "", nm2[16] = "";
@@ -3335,6 +3569,129 @@ static void plan_after_frame(bool open, const char **shot) {
     }
 }
 
+// Target lines (XCX_TARGET_LINES, target_lines.c): in a fight, an arc from each fighter to its current target, so a
+// crowded fight reads at a glance. The arc is a curve in the world, rising over the fighters (a quadratic from one
+// chest to the other through a point above the middle, a little higher the farther apart they are), so it does not
+// cover the characters it joins; projected with the scene camera of the last frame drawn (scene_camera.c). Colors from
+// the game's palette at even brightness: the party light blue (the HUD's TP blue), enemies salmon, an enemy attacking
+// you rose. A soft wide stroke under a 2 px core (at 720 lines), a ring at the fighter and a chevron at the head. A new
+// arc draws itself from the fighter to the target over 500 ms, eased out so most of the way is covered in the first 200
+// ms; an arc that ends fades out over 150 ms where it last was (also when a fight ends or a cutscene starts). Hidden at
+// once with the UI (the test hooks' hideui).
+// vk.h (a C header with Vulkan's types) declares it; this file needs only this one function from it
+extern "C" void gfx_fit_rect(int cw, int ch, int dw, int dh, int out[4]);
+static uint64_t target_lines_last_ns;   // the last frame that drew an arc: its fade-out keeps the overlay running
+static bool target_lines_live() {
+    return rt_target_lines_live() || (target_lines_last_ns && plat_now_ns() - target_lines_last_ns < 200000000ull);
+}
+static void target_lines_draw(const MenuTarget *t) {
+    const int mode = rt_target_lines_mode();
+    if (!mode || (TEST_HOOKS_ON() && test_hooks_hide_ui_on()) || !target_lines_live()) return;
+    scene_camera_want_now();   // the capture runs while arcs can show and lapses a second after (scene_camera.c)
+    float m[24];
+    if (!scene_camera_get(m, NULL)) return;
+    enum { MAXL = 64, CURVE = 24 };
+    RtTargetLine L[MAXL];
+    const int n = rt_target_lines(mode, L, MAXL);
+    static bool told_full;
+    if (n == MAXL && !told_full)
+        told_full = true, rt_log("target lines: %d arcs at once, the most it draws; any more are not drawn", MAXL);
+    // each pair: when it was first seen (the draw-on), when last seen and where (the fade-out)
+    static struct { uint32_t id; uint64_t first, last; RtTargetLine l; } seen[MAXL];
+    const uint64_t now = plat_now_ns();
+    const uint64_t DRAW_NS = 500000000ull, OUT_NS = 150000000ull;
+    int r[4];
+    // where the game picture sits in the window, as the present fits it (any aspect: 16:9, 21:9 output resolutions)
+    if (t->image_w > 0 && t->image_h > 0) gfx_fit_rect(t->image_w, t->image_h, (int)t->width, (int)t->height, r);
+    else gfx_fit_rect(16, 9, (int)t->width, (int)t->height, r);
+    const float X = (float)r[0], Y = (float)r[1], W = (float)r[2], H = (float)r[3], u = H / 720.0f;
+    // the projection's row 1 says which way the picture's y runs (a negative scale: down, as Vulkan's)
+    const float ydir = m[17] < 0 ? 1.0f : -1.0f;
+    auto proj = [&](const float p[3], ImVec2 *o) {
+        float v[3];
+        for (int i = 0; i < 3; i++) v[i] = m[4 * i] * p[0] + m[4 * i + 1] * p[1] + m[4 * i + 2] * p[2] + m[4 * i + 3];
+        const float w = -v[2];
+        if (w < 0.3f) return false;   // behind or at the camera
+        const float cx = m[12] * v[0] + m[13] * v[1] + m[14] * v[2] + m[15];
+        const float cy = m[16] * v[0] + m[17] * v[1] + m[18] * v[2] + m[19];
+        *o = ImVec2(X + (cx / w * 0.5f + 0.5f) * W, Y + (0.5f + ydir * cy / w * 0.5f) * H);
+        return fabsf(cx / w) < 4 && fabsf(cy / w) < 4;   // far off screen: the curve is cut there
+    };
+    ImDrawList *dl = ImGui::GetBackgroundDrawList();   // under every overlay window (the menu, the perf box)
+    // one arc drawn from its start to g (0-1 of the way), at opacity a
+    auto arc = [&](const RtTargetLine &l, float g, float a) {
+        // chest height over the feet: 1.2 m, a Skell's 4 m
+        auto lift = [](int skell) { return skell ? 4.0f : 1.2f; };
+        float p0[3] = {l.from[0], l.from[1] + lift(l.from_skell), l.from[2]};
+        float p2[3] = {l.to[0], l.to[1] + lift(l.to_skell), l.to[2]};
+        const float dx = p2[0] - p0[0], dz = p2[2] - p0[2], d = sqrtf(dx * dx + dz * dz);
+        // the curve's top over the middle of the two ends: clear of heads up close, a low hump far apart (a taller one
+        // leaves the screen when the camera is near)
+        const float rise = fminf(0.6f + 0.12f * d, 3.5f);
+        float p1[3] = {(p0[0] + p2[0]) * 0.5f, (p0[1] + p2[1]) * 0.5f + 2 * rise, (p0[2] + p2[2]) * 0.5f};
+        auto at = [&](float s, ImVec2 *o) {
+            const float a0 = (1 - s) * (1 - s), a1 = 2 * s * (1 - s), a2 = s * s;
+            const float q[3] = {a0 * p0[0] + a1 * p1[0] + a2 * p2[0], a0 * p0[1] + a1 * p1[1] + a2 * p2[1],
+                                a0 * p0[2] + a1 * p1[2] + a2 * p2[2]};
+            return proj(q, o);
+        };
+        ImVec2 pts[CURVE + 1];
+        bool ok[CURVE + 1];
+        for (int j = 0; j <= CURVE; j++) ok[j] = at(g * j / CURVE, &pts[j]);
+        static const int rgb[RT_TL_KINDS][3] = {{106, 203, 251}, {237, 160, 159}, {253, 87, 120}};   // RT_TL_*
+        const int *c = rgb[l.kind < 0 || l.kind >= RT_TL_KINDS ? RT_TL_PARTY : l.kind];
+        const ImU32 glow = IM_COL32(c[0], c[1], c[2], (int)(56 * a)), core = IM_COL32(c[0], c[1], c[2], (int)(235 * a));
+        for (int pass = 0; pass < 2; pass++) {   // the soft wide stroke first, the core over it
+            const float th = pass ? 2.0f * u : 7.0f * u;
+            const ImU32 col = pass ? core : glow;
+            for (int j = 0; j < CURVE;) {   // each visible run of the curve as one polyline
+                while (j <= CURVE && !ok[j]) j++;
+                int e = j;
+                while (e <= CURVE && ok[e]) e++;
+                if (e - j >= 2) dl->AddPolyline(&pts[j], e - j, col, ImDrawFlags_None, th);
+                j = e;
+            }
+        }
+        if (ok[0]) dl->AddCircle(pts[0], 3.0f * u, core, 12, 1.5f * u);
+        // the chevron rides the head while the arc draws and stops near the target
+        const float sc = fminf(g, 0.885f);
+        ImVec2 tail, tip;
+        if (sc > 0.05f && at(sc - 0.04f, &tail) && at(sc, &tip)) {
+            ImVec2 dir(tip.x - tail.x, tip.y - tail.y);
+            const float len = sqrtf(dir.x * dir.x + dir.y * dir.y);
+            if (len > 0.01f) {
+                dir.x /= len, dir.y /= len;
+                const float sz = 6.0f * u;
+                const ImVec2 nrm(-dir.y, dir.x);
+                const ImVec2 b1(tip.x - dir.x * sz + nrm.x * sz * 0.7f, tip.y - dir.y * sz + nrm.y * sz * 0.7f);
+                const ImVec2 b2(tip.x - dir.x * sz - nrm.x * sz * 0.7f, tip.y - dir.y * sz - nrm.y * sz * 0.7f);
+                dl->AddLine(b1, tip, core, 2.0f * u), dl->AddLine(b2, tip, core, 2.0f * u);
+            }
+        }
+    };
+    for (int i = 0; i < n; i++) {
+        const RtTargetLine &l = L[i];
+        int k = 0;
+        while (k < MAXL && seen[k].id != l.id) k++;
+        if (k == MAXL || now - seen[k].last > OUT_NS) {   // new, or back after it faded out: draw it on again
+            if (k == MAXL) {   // the slot used longest ago
+                k = 0;
+                for (int j = 1; j < MAXL; j++) if (seen[j].last < seen[k].last) k = j;
+            }
+            seen[k].id = l.id, seen[k].first = now;
+        }
+        seen[k].last = now, seen[k].l = l;
+        const float x = fminf(1.0f, (float)(now - seen[k].first) / (float)DRAW_NS);
+        arc(l, 1 - (1 - x) * (1 - x) * (1 - x), 1.0f);   // ease out (cubic)
+        target_lines_last_ns = now;
+    }
+    for (int k = 0; k < MAXL; k++) {   // arcs that ended this moment: fade out where they last were
+        if (!seen[k].last || seen[k].last == now || now - seen[k].last > OUT_NS) continue;
+        const float x = fminf(1.0f, (float)(seen[k].last - seen[k].first) / (float)DRAW_NS);
+        arc(seen[k].l, 1 - (1 - x) * (1 - x) * (1 - x), 1.0f - (float)(now - seen[k].last) / (float)OUT_NS);
+    }
+}
+
 static void perf_draw(const MenuTarget *t, float scale) {
     if (TEST_HOOKS_ON()) plan_draw(scale), perf_step_draw(scale);
     if (g_perf_mode == 2) return perf_full_draw(t, scale);
@@ -3402,9 +3759,10 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
             g_tab_request = 0;
             set_open(1);
             open = true;
-        } else if (!g_perf_mode && prep_pct < 0 && !(TEST_HOOKS_ON() && (plan_in_step() || rt_perf_step_status(NULL, 0)))) {
-            // nothing to show (no overlay, no preparation progress, no test plan or perf stepper box): the overlay alone
-            // costs nothing
+        } else if (!g_perf_mode && prep_pct < 0 &&
+                   !(TEST_HOOKS_ON() && (plan_in_step() || rt_perf_step_status(NULL, 0))) && !target_lines_live()) {
+            // nothing to show (no overlay, no preparation progress, no test plan or perf stepper box, no target arcs):
+            // the overlay alone costs nothing
             if (TEST_HOOKS_ON()) plan_after_frame(false, shot);   // a plan's pictures and quit, also before any step
             return 0;
         }
@@ -3495,6 +3853,7 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     } else if (open) {
         layout_menu(t->width, t->height, scale);
     }
+    target_lines_draw(t);   // into the background list: under the perf box and the menu
     perf_draw(t, scale);
     prep_draw(scale, prep_pct);
     ImGui::Render();

@@ -1,5 +1,5 @@
 // Temporal upscaling (vk_upscale.c): a temporal upscaler on the game's scene, chosen by the upscaler setting at start
-// (upscaler = dlss: NVIDIA DLSS, vk_dlss.c). Native anti-aliasing when the scene is drawn at the game resolution,
+// (upscaler = dlss: NVIDIA DLSS, vk_dlss.c; upscaler = fsr4: AMD FSR 4, vk_ffx.c). Native anti-aliasing when the scene is drawn at the game resolution,
 // upscaling at a smaller render scale. vk_upscale.c finds the scene in the frame, jitters it, builds the motion vectors
 // and the bias mask, and puts the upscaled picture in place of the game's FXAA; a backend (VkUpscaler below) runs the
 // upscaler itself.
@@ -8,7 +8,7 @@
 
 typedef struct VkExec VkExec;
 
-// The upscaler setting's value at start when it names a temporal upscaler ("dlss"), else NULL. Chosen while the game
+// The upscaler setting's value at start when it names a temporal upscaler ("dlss", "fsr4"), else NULL. Chosen while the game
 // runs, one applies after a restart: its device extensions can only be asked for at device creation.
 const char *vk_upscale_started(void);
 // vk_device.c: the backend's instance and device extensions join the lists (room for max names), and its device feature
@@ -60,12 +60,15 @@ void vk_mvcheck_output(VkCommandBuffer cb, VkImage out, uint32_t ow, uint32_t oh
 
 // ---- backends
 // One image an upscaler reads or writes: mip level 0, layer 0 of the view, in VK_IMAGE_LAYOUT_GENERAL (every image of
-// the back end stays there). image VK_NULL_HANDLE: not given.
+// the back end stays there). image VK_NULL_HANDLE: not given. level and layer: where the view starts in the image (the
+// game's targets may be a level or layer of a larger image; the upscaler's own images are 0, 0), for a backend whose
+// library takes images rather than views (vk_ffx.c).
 typedef struct {
     VkImage image;
     VkImageView view;   // depth: a depth-aspect view
     VkFormat format;
     uint32_t w, h;
+    uint32_t level, layer;
 } VkUpscaleImage;
 
 // A feature's sizes: the scene (render) size w x h, upscaled to ow x oh (w = ow: native anti-aliasing). The formats are
@@ -123,3 +126,4 @@ typedef struct {
 void vk_upscale_fail(const char *what, int code);
 
 extern const VkUpscaler vk_upscaler_dlss;   // vk_dlss.c: NVIDIA DLSS through the driver's NGX core
+extern const VkUpscaler vk_upscaler_fsr4;   // vk_ffx.c: AMD FSR 4 through the FidelityFX API

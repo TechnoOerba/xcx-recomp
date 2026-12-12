@@ -39,7 +39,13 @@ TESTS = [
     (['tests/installer_play_test.py', '-v'], BOTH, [r'the Linux location'], 'Play from Setup with a fake game'),
     (['tests/installer_gui_test.py'], BOTH, [r'build/install-test is absent'],
      'the installer window (its end-to-end cases need a finished install, build/install-test)'),
+    (['tests/beard_manifest_test.py', '-v'], BOTH, [],
+     'tools/beard_manifest.py: the manifest text, reading it back with its refusals, writing it in one step'),
+    (['tests/beard_mod_test.py', '-v'], BOTH, [],
+     'tools/beard_mod.py: counts, checking a finished mod, environment check, archive reader (on a made-up archive), writing a mod'),
     (['tests/worktree_test.py', '-v'], BOTH, [], "tools/worktree.py's links and the repository's .gitignore"),
+    (['tests/collect_sheets_test.py', '-v'], BOTH, [],
+     "runtime/collect_sheets.c growing a picture sheet made in the test"),
     (['tests/cheats_clash_test.py', '-v'], BOTH, [], "tools/cheats.py's pairs of cheats that cannot act together"),
     (['tests/cheats_groups_test.py', '-v'], BOTH, [], "the Cheats tab's group rows against the built-in cheat list"),
     (['tests/cheats_pace_test.py', '-v'], BOTH, [], "tools/cheats.py's frame-rate step for caves that add a constant each run"),
@@ -55,7 +61,7 @@ TESTS = [
     (['tests/providers/check.py'], LINUX, [r'native release gate'], 'native mod providers and their loader'),
     (['tests/actions/check.py'], LINUX, [r'native release gate'], 'the mod service ABI and Lua dispatch'),
     (['tests/menu/check.py'], BOTH, [], 'Lua menu registration'),
-    (['tests/native_ui/check.py'], BOTH, [], 'the native Online screen hook: its answer in each Online mode'),
+    (['tests/native_ui/check.py'], BOTH, [],'the native Online screen hooks: Lua registration and the hook answers'),
     (['tests/menu/check_docs.py'], BOTH, [], "the mod author guides' links and example"),
     (['tests/menu/test_validation.py', '-v'], BOTH, [], 'menu validation rejections'),
     (['tests/menu/load_menu_check.py'], LINUX, [], "the Load menu hooks on synthetic memory (it maps memory at the "
@@ -69,6 +75,8 @@ TESTS = [
      "native screen hooks (#419-#422)"),
     (['tests/sim_online_session_test.py', '-v'], BOTH, [], "the squad session, simulated and an add-on's at once"),
     (['tests/sim_online_saves_test.py', '-v'], BOTH, [], 'simulated online writes its own files only, none in saves'),
+    (['tests/collectopedia_pictures_test.py', '-v'], BOTH, [],
+     "tools/collectopedia_pictures.py's BC7 encoder, DDS files and banner grading, on pictures made in the test"),
 ]
 
 # (test, the OSes it is left out on, why)
@@ -85,8 +93,8 @@ LEFT_OUT = [
      'gimk_merge_test.py, file_patch_test.py', BOTH,
      'run by Data table merge tests'),
     ('tests/mods_archive_test.py, mods_library_test.py, mods_manager_test.py', BOTH, 'run by Mod manager tests'),
-    ('tests/day_length_test.py, battle_results_test.py, battle_music_test.py, region_book_test.py, menu_text_test.py, '
-     'ini_sections_test.py',
+    ('tests/day_length_test.py, battle_results_test.py, battle_music_test.py, region_book_test.py, '
+     'collect_regions_test.py, menu_text_test.py, ini_sections_test.py',
      BOTH, 'run by Content guard'),
     ('tests/cfg_rows_test.py, changelog_test.py, dev_build_test.py, emit_cache_test.py, release_tools_test.py, '
      'run_game_test.py, test_hooks_gate_test.py', BOTH, 'run by Content guard'),

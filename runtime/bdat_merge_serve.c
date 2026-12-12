@@ -912,6 +912,40 @@ static int serve(const char *mount, const char *key, const BdatModFiles *mods, i
                 on_note(&notes, line);
             }
     }
+    // A language's text file: a mod's English tables standing in where it has none of that language's (the last
+    // nfallback of its json; runtime/romfs_mods.c, gather). Only tables of only some rows stand in: a whole table would
+    // put English in every row of the language's table. Each gets an "english: <mod>: <table>: ..." line, a kind the
+    // Mods tab's status and tags pass over; the ones left out leave json[k] (and their digests with them).
+    int english[64] = {0};
+    for (int k = 0; k < n; k++) {
+        int c = 0, w = 0;
+        for (int x = 0; x < mods[k].njson; x++) {
+            if (reads->json_bad[k][x]) continue;
+            BdatJson e = json[k][c];
+            uint8_t d_e[32];
+            memcpy(d_e, reads->d_json[k][c], 32);
+            c++;
+            if (x >= mods[k].njson - mods[k].nfallback) {
+                int patch = bdat_json_is_patch(e.data, e.size);
+                char line[400];
+                snprintf(line, sizeof line, "english: %s: %s: %s", label[k], e.stem,
+                         patch ? "its rows from bdat/us/, as it has no copy of this table in this language"
+                               : "not used: only a table of only some rows (\"patch\": true) stands in for another "
+                                 "language, as a whole table would put English in every row");
+                for (char *ch = line; *ch; ch++)   // a file name can't start a line of its own in the report
+                    if ((unsigned char)*ch < 0x20) *ch = ' ';
+                add_line(&notes, line);
+                if (!patch) {
+                    free((void *)e.data);
+                    continue;
+                }
+                english[k]++;
+            }
+            memcpy(reads->d_json[k][w], d_e, 32);
+            json[k][w++] = e;
+        }
+        njson[k] = w;
+    }
     game = game_unpack(stored, stored_n, key, &game_n, why, sizeof why);   // takes stored
     stored = NULL;
     if (!game) goto done;
@@ -931,6 +965,12 @@ static int serve(const char *mount, const char *key, const BdatModFiles *mods, i
         for (int x = 0; x < njson[k]; x++) {
             sha256_update(&s, json[k][x].stem, strlen(json[k][x].stem) + 1);
             sha256_update(&s, reads->d_json[k][x], 32);
+        }
+        // English tables standing in (only then, so other merges keep their names): the same bytes as a mod's own
+        // copy, but another report
+        if (english[k]) {
+            sha256_update(&s, "e", 1);
+            sha256_update(&s, &english[k], sizeof english[k]);
         }
         hash_ids(&s, ids[k], nids[k]);
     }

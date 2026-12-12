@@ -155,12 +155,20 @@ int bdat_rewrite_check(const uint8_t *data, size_t size);
 // why. mount: the RomFS mount. For runtime/sim_text.c.
 uint8_t *bdat_game_copy(const char *mount, const char *key, size_t *n, char *why, size_t cap);
 
+// Whether a JSON table is a table of only some rows ({"patch": true, ...}; docs/bdat-merge.md). For the English
+// tables standing in for another language's text (bdat_merge_serve.c): only those may, as a whole table would put
+// English in every row.
+int bdat_json_is_patch(const uint8_t *data, size_t size);
+
 // One enabled mod's files for a data table: its full copy (host path, or NULL) and its bdat-toolset JSON tables.
 typedef struct {
     const char *id;
     const char *full;
     const char *const *json;   // host paths of <table>.json files
     int njson;
+    // the last nfallback of json are English tables (bdat/us/<file>/<table>.json) standing in for a language's text file
+    // where the mod has no copy of its own (runtime/romfs_mods.c, gather); the merge report names them
+    int nfallback;
 } BdatModFiles;
 
 // For runtime/romfs_mods.c: the host path of the merged copy of RomFS file key ("bdat/common.bdat") made from the

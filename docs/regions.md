@@ -146,6 +146,14 @@ Shortcuts). Its entry in `mod.json` ([mod-ids.md](mod-ids.md)) may name a neighb
   own. Wrecks a mod adds to a continent's own files are there while that continent's objects are loaded (see Limits).
   A continent's enemies spawn only while the party is on that continent's cells; those already spawned stay when it
   walks into the region ([mod-enemies.md](mod-enemies.md), "Where it spawns").
+- **Collectopedia** (By Region): a page per mod region whose collectibles `ITM_CollectList` holds (rows with the
+  region's id in `zoneID`), after the five continents, in the order the table first names them. Its banner shows the
+  region's name and percent, the banner list scrolls to it, and its rows, lucky panels and rewards (`collepediareward`
+  rows with its `zoneID`: lucky panel, whole row, whole region) work as the continents'. Give the page at least one
+  collectible in each of the ten categories: the game's page builder shows a stray cell in an empty category (the
+  merge report has a caveat naming the categories a region's page misses, counting each mod's rows on their own). Name
+  the rows in `mod.json` (`rows` of `ITM_CollectList` and `collepediareward`, [mod-state.md](mod-state.md),
+  "Collectibles"): their registered and reward marks are kept by those names. By Category keeps the five continents.
 
 ## The minimap's picture
 
@@ -175,6 +183,39 @@ the Mods tab) are sure to show from the next field load; until then a cell the o
 more gets a blank tile (the game tile's file with every block zero, which draws nothing), so the game never asks for a
 file that isn't there (a flagged cell with no file stops it with a crash). A DDS edited while the game runs is read
 again when the mods change or at the next start.
+
+## Collectopedia pictures
+
+A region's Collectopedia banner and its collectibles' icons are pictures of the mod's own, in the format of the cells
+of the game's own Collectopedia picture sheets: BC7 DDS files (DX10 header, `BC7_UNORM`) with every mip down to one
+pixel, 624 x 136 for a region banner and 80 x 80 for a collectible icon. `tools/collectopedia_pictures.py` makes both
+from ordinary pictures (it needs numpy and Pillow, as in `tools/requirements.txt`, and reads no game file). Where a
+mod puts them and how the game shows them is in [collectopedia-pictures.md](collectopedia-pictures.md): a collectible's
+icon as `mods/<id>/collectopedia/items/<collectible name>.dds`, a region's banner as
+`mods/<id>/collectopedia/regions/<region name>.dds`.
+
+    python tools/collectopedia_pictures.py icon   IN.png OUT.dds
+    python tools/collectopedia_pictures.py banner IN.png OUT.dds [--y Y | --crop X,Y,W,H] [--no-grade] [--png LOOK.png]
+
+- `icon` scales any picture, smaller or larger, to fit 80 x 80, keeping its shape: one that isn't square is centered on
+  transparency. Draw the object on a transparent background, as the game's own icons are; soft edges keep their alpha.
+- `banner` cuts a strip of the banner's shape from a screenshot (an in-game one is fine): the full width (the middle of
+  a picture wider than the banner's shape), centered at height `--y` (0 top, 1 bottom; 0.5 when left out), or exactly
+  the rectangle `--crop` gives in the input's pixels, scaled to 624 x 136 (a rectangle of another shape is stretched,
+  with a note saying the height that keeps it). It then grades it into the ranges of the game's own five region banners:
+  mean brightness 83 to 164 (of 255), contrast (its standard deviation) 28 to 56, mean saturation 0.23 to 0.52, each
+  moved only as far as the range's nearer end, and darker by 5% toward the bottom, where the name and percent sit. A
+  pixel made brighter has its color multiplied at most 4 times and the rest added as gray, so a dark screenshot's noise
+  doesn't become colored specks. The three columns at each side are transparent and the next one half, as on the game's
+  banners. `--no-grade` only cuts and scales.
+- `--png` also writes the picture before it is encoded, to look at.
+- Any picture Pillow reads will do: a camera photo is turned upright by its EXIF orientation first (`--crop` counts in
+  the upright picture), and a 16-bit gray picture is brought to 8 bits. One it can't read, or an output folder that
+  isn't there, stops it with a message (also for `--png`).
+
+The encoder is the tool's own (BC7 mode 6: one subset, endpoints from each 4 x 4 block's principal axis, refined once).
+It is made for pictures this size: a banner takes about a second, most of it starting Python and numpy. Mips are
+box-filtered in premultiplied alpha; at an odd size the last pixel joins the last pair, so the edges reach every mip.
 
 ## Setting
 
@@ -222,6 +263,13 @@ game.
   "Other", a zone with its own checkbox counts as a continent; and the label setter shows the region's name for the new
   labels. The game keeps the checks by position, as it does for its own boxes; whether it writes them to the save has
   not been traced.
+- The Collectopedia (`runtime/collect_regions.c`) builds its pages from `ITM_CollectList`'s `zoneID` but keeps zones
+  0-15 only, and fills the five continents' page entries (name, banner picture) by hand. Its nine `zoneID` reads go
+  through a hook that gives a mod region a free page slot (8-12, in the order the page list build first meets them;
+  By Category's two reads get a zone that view skips instead, so it keeps the game's pages),
+  and one entry and one banner name per mod region page are added after the game's five, the name from the game's own
+  region name. The banner list is the game's list control, whose count follows the entries, so it scrolls to the new
+  pages with no layout change. With no mod region in the table nothing changes.
 - The field-region test (`region > 24` means "no field") answers 0 for a far region; the discovery flag of a far
   region comes from its `flg`; a probe install also uncovers the hexagons its site names in `SEG_ProbeListZone<id>`.
 - Region sets: the game's table of region rows holds 32, 31 of them its own, and the loader has no bounds check. A mod
@@ -291,6 +339,12 @@ game.
 - Regions 0 and 20 get no Enemy Index checkbox: 0 most likely means "no zone", and the story and add-on bosses share
   20, so their enemies stay under "Other". Only a mod region gets one: a `BTL_EnBookZone` row for a zone without
   hexagons changes nothing.
+- The Collectopedia has pages for 5 mod regions (slots 8-12): the menu has room for 10 pages, and the five continents
+  take the others. A sixth region's collectibles have no page (the log says so once for each such region), nor does a
+  mod's row with a `zoneID` under 24 that none of the game's rows uses (a line once per zone). A category shows 8
+  collectibles at most (the merge report names a region with more). Its banner is the mod's
+  own or a plain one ([collectopedia-pictures.md](collectopedia-pictures.md)). With the mod state off (`mod_state = 0`)
+  no mod region gets a page: a mod row's marks would be the game's own flags.
 - Minimap tiles: rows stay below 100 and columns below 1000, since a tile's file name is its column and row written
   together and two cells would share one name past that: the grid reaches about 41 km south of Mira's center and about
   500 km east of it. Nothing covers z below -9984 (north of the game's map), where a row would be negative. The map

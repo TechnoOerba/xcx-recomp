@@ -28,14 +28,16 @@ void test_romfs_trace(const char *key) { (void)key; }
 // No game archive: data tables two mods have are served from the top mod, as when they can't be merged. What the
 // last call was asked to merge is kept, for the raster's checks.
 static char served_key[200], served_json[4][2][300];
-static int served_n, served_full[4], served_njson[4];
+static int served, served_n, served_full[4], served_njson[4], served_nfallback[4];   // served: calls so far
 int bdat_merge_serve(const char *mount, const char *key, const BdatModFiles *mods, int n, char *out, size_t cap) {
     (void)mount; (void)out; (void)cap;
+    served++;
     snprintf(served_key, sizeof served_key, "%s", key);
     served_n = n;
     for (int k = 0; k < n && k < 4; k++) {
         served_full[k] = mods[k].full != NULL;
         served_njson[k] = mods[k].njson;
+        served_nfallback[k] = mods[k].nfallback;
         for (int x = 0; x < mods[k].njson && x < 2; x++)
             snprintf(served_json[k][x], sizeof served_json[k][x], "%s", mods[k].json[x]);
     }
@@ -335,6 +337,46 @@ int main(void) {
     verify(lookup("zone/zone0001.atr", NULL, 0, NULL) == 1, "a mod with only paint files has the raster");
     plat_mutex_unlock_shared(&lock);
     verify(!romfs_mod_file("rom:/zone/zone0001.atr", out, sizeof out), "unmerged paint alone serves no file");
+
+    // English text standing in for a language's (gather): a has English names, help and 18 more tables (past the JSON
+    // list's first growth), a Japanese help of its own and a whole French file; b English names only
+    for (int t = 0; t < 18; t++) {
+        char rel[80];
+        snprintf(rel, sizeof rel, "a/romfs/bdat/us/common_ms/t%02d.json", t);
+        put(rel, "{}");
+    }
+    put("a/romfs/bdat/us/common_ms/name.json", "{}");
+    put("a/romfs/bdat/us/common_ms/help.json", "{}");
+    put("a/romfs/bdat/jp/common_ms/help.json", "{}");
+    put("a/romfs/bdat/fr/common_ms.bdat", "a's French text");
+    put("b/romfs/bdat/us/common_ms/name.json", "{}");
+    put("romfs-enabled.txt", "a\nb\n");
+    game_reads();
+    int before = served;
+    romfs_mod_file("rom:/bdat/jp/common_ms.bdat", out, sizeof out);
+    verify(served == before + 1 && !strcmp(served_key, "bdat/jp/common_ms.bdat") && served_n == 2,
+           "Japanese text is merged from both mods' English tables");
+    verify(served_njson[0] == 20 && served_nfallback[0] == 19 && strstr(served_json[0][0], "/bdat/jp/common_ms/help.json") &&
+               strstr(served_json[0][1], "/bdat/us/common_ms/name.json"),
+           "a's own Japanese table first, its 19 other English tables after it, marked as standing in");
+    verify(served_njson[1] == 1 && served_nfallback[1] == 1 && strstr(served_json[1][0], "/bdat/us/common_ms/name.json"),
+           "b's English names stand in");
+    romfs_mod_file("rom:/bdat/fr/common_ms.bdat", out, sizeof out);
+    verify(served == before + 2 && served_full[0] && served_njson[0] == 0 && served_nfallback[0] == 0,
+           "a whole French copy of a's own: none of its English tables");
+    verify(served_njson[1] == 1 && served_nfallback[1] == 1, "b's English names stand in for French all the same");
+    romfs_mod_file("rom:/bdat/ge/common_ms.bdat", out, sizeof out);
+    verify(served_njson[0] == 20 && served_nfallback[0] == 20, "German: all 20 of a's English tables");
+    romfs_mod_file("rom:/bdat/us/common_ms.bdat", out, sizeof out);
+    verify(served == before + 4 && served_njson[0] == 20 && served_nfallback[0] == 0 && served_nfallback[1] == 0,
+           "English itself: the mods' own tables, none standing in");
+    plat_mutex_lock_shared(&lock);
+    verify(fallbacks("bdat/xx/common_ms.bdat") == 0 && fallbacks("bdat/us/common_ms.bdat") == 0 &&
+               fallbacks("bdat/jp/common_ms.bdat") == 20 && fallbacks("bdat/fr/common_ms.bdat") == 1,
+           "English stands in only for the eight other language folders");
+    plat_mutex_unlock_shared(&lock);
+    verify(!romfs_mod_file("rom:/bdat/xx/common_ms.bdat", out, sizeof out) && served == before + 4,
+           "a folder that is no language gets nothing");
 
     if (!failures) printf("ok %d\n", checks);
     return failures;

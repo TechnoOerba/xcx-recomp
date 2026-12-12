@@ -137,6 +137,7 @@ class HookSites(unittest.TestCase):
         for off in (regions.SITE, regions.SEG_INIT, sorted(regions.SLOT_SITES)[0], sorted(regions.LOOP_SKIPS)[0],
                     sorted(regions.INTEL_COUNT_STORES)[0], regions.INTEL_FILL_CALL, regions.SET_LOAD,
                     regions.SET_ENTRIES[0], regions.SET_CURRENT_CALLS[0], regions.SET_ROW_CALLS[0], regions.BOOK_LIST,
+                    regions.PANE_UI2_CALLS[0], regions.PANE_INDEX_CALLS[0],
                     regions.BOOK_MATCH, regions.BOOK_ZONE, regions.BOOK_LABEL):
             with self.assertRaises(ValueError, msg=hex(off)):
                 regions.validate_patches(Table(off))
@@ -201,6 +202,7 @@ class HookSites(unittest.TestCase):
         for _, _, entry, caller in native_ui.HOOKS:
             self.assertIn(entry, native_ui.WORDS)
             self.assertIn(caller - 4, native_ui.WORDS)
+        self.assertIn(native_ui.SQUAD_INPUT_ONLINE - 4, native_ui.WORDS)
         self.refuses(native_ui, native_ui.WORDS)
 
     def test_render_lists(self):

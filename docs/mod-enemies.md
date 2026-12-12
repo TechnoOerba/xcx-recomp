@@ -42,8 +42,9 @@ other tables; a copied row keeps the game enemy's.
 
 **The enemy name table**: three columns, all by hash: `8C7DD24D` the row's key, `554EE944` (19 in every row of the
 game's), `DBAF43F0` the name. The game has one copy per language, in nine folders: `us` (English), `jp`, `fr`, `ge`,
-`it`, `sp`, `kr`, `cn` and `tw`. A mod adds the row to every one of them, with the English name where it has no
-other, and at the same row id in each.
+`it`, `sp`, `kr`, `cn` and `tw`. A mod adds the row to every one of them, with the name translated, and at the same
+row id in each. A language folder the mod leaves out gets the English row ([bdat-merge.md](bdat-merge.md), "Text in
+every language"), so the name is never missing, but it reads in English there.
 
 **`BTL_EnBook`**: copy the entry of the game enemy the row was copied from (its `BookID`) and change:
 
@@ -82,7 +83,8 @@ first one after the game's last row), and the cells that point at it say `@row:<
 }
 ```
 
-`romfs/bdat/us/common_ms/23786F1B.json`, and the same file in each other language folder:
+`romfs/bdat/us/common_ms/23786F1B.json`, and the same file, translated, in each other language folder
+(`bdat/jp/common_ms/23786F1B.json` and so on):
 
 ```json
 {

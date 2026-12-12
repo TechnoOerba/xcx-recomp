@@ -41,6 +41,18 @@ uint64_t mod_collect_reward_flag(uint64_t id);
 #define MOD_COLLECT_SET 0x30000u
 uint64_t mod_collect_flag_game_only(uint64_t id);
 uint64_t mod_collect_reward_flag_game_only(uint64_t id);
+// The collectible rows (ITM_CollectList past the game's) the enabled mods name: up to cap into out, sorted by owner and
+// name, and how many (with out NULL: how many there are). name is the row's name in its mod.json, owner its mod's id,
+// row the number it was given, held[] the item box entry kept for it in the mod state (runtime/collect_box.c): the
+// count and the entry's other two words, the mod's runtime values MOD_COLLECT_HELD<name>, ..._B<name>, ..._C<name>.
+#define MOD_COLLECT_HELD "held/"
+#define MOD_COLLECT_HELD_B "held-b/"
+#define MOD_COLLECT_HELD_C "held-c/"
+typedef struct { char owner[64], name[96]; uint32_t row, held[3]; } ModCollectRow;
+int mod_collect_rows(ModCollectRow *out, int cap);
+// runtime/collect_box.c, every present after mod_state_update: the item box's collectible list with room for the
+// mods' collectibles, their counts kept in the mod state.
+void collect_box_update(void);
 // The survey reward grant (main+0x561b90), at its claimed-mark test (word = the game's word for the row's mark, mask =
 // the row's bit in it, index = the row's flag_index) and at its claim (word = the word with the bit set, at = the
 // address the game stores it to; a mod row gets back the word read from there as the claim's last step): for a mod
@@ -86,4 +98,7 @@ void mod_state_set_value(const char *owner, const char *name, uint32_t v);
 // Bumped each time the state is replaced (a slot loaded, another save or a New Game, mods switched): read the values
 // again. mod_state_current: 1 while the state is the one of the save the game holds (0 during a load and before it).
 uint32_t mod_state_loads(void);
+// Bumped each time the enabled mods change (each such change bumps mod_state_loads too), so a reader tells a change
+// of mods while the game runs from a load.
+uint32_t mod_state_switches(void);
 int mod_state_current(void);

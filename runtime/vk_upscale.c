@@ -1,5 +1,6 @@
-// Temporal upscaling: the shared layer under every temporal upscaler (upscaler = dlss: vk_dlss.c). Ported from TotK
-// Recomp's runtime/vk_dlaa.c, which this fork shares its Vulkan back end with; the frame analysis below is XCX's own.
+// Temporal upscaling: the shared layer under every temporal upscaler (upscaler = dlss: vk_dlss.c; upscaler = fsr4:
+// vk_ffx.c). Ported from TotK Recomp's runtime/vk_dlaa.c, which this fork shares its Vulkan back end with; the frame
+// analysis below is XCX's own.
 //
 // This file finds the scene in XCX's frame, jitters its draws, builds the camera and per-object motion vectors and the
 // bias mask, keeps the work images per scene and output size, and puts the upscaler's picture in place of the game's
@@ -21,7 +22,7 @@
 #include "dlss_rgb_spv.h"
 #include "dlss_mv_spv.h"
 
-static const VkUpscaler *const backends[] = {&vk_upscaler_dlss};
+static const VkUpscaler *const backends[] = {&vk_upscaler_dlss, &vk_upscaler_fsr4};
 
 static const VkUpscaler *backend_named(const char *v) {
     for (size_t i = 0; i < sizeof backends / sizeof *backends; i++)
@@ -645,8 +646,8 @@ static void evaluate(VkExec *ex, const VkExecTarget *dst) {
         D.reset = 1;
     }
     if (D.last_color != t->image) D.reset = 1, D.last_color = t->image;
-    VkUpscaleEval in = {.color = {t->image, cv, t->format, w, h},
-                        .depth = {z->image, zv, z->format, w, h},
+    VkUpscaleEval in = {.color = {t->image, cv, t->format, w, h, t->level, t->base_layer},
+                        .depth = {z->image, zv, z->format, w, h, z->level, z->base_layer},
                         .motion = {e->mv, e->mv_view, VK_FORMAT_R16G16_SFLOAT, w, h},
                         .output = {e->out, e->out_view, VK_FORMAT_R16G16B16A16_SFLOAT, ow, oh},
                         .jitter = {jx, jy},

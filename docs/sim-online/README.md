@@ -11,15 +11,18 @@ to answer, on this computer. Nothing connects to the internet, and the game's sc
 It works with game version 2.0.0 and is off by default. One setting turns it on: Online mode, Simulated. Its cost and
 limits are in [design.md](design.md#cost-and-limits).
 
-This first part is the online shell: Connect to Server works and Join Your Division puts you in a squad, with nobody
-in it yet. One Online mode row decides who serves each Online option, so a co-op add-on can take over any of them.
-The squad's people, squad tasks and the rest arrive in the parts that follow, each with its own pages.
+Connect to Server works and Quick Assignment puts you in a squad of BLADEs generated on this computer: a pool of
+players with names, looks, levels, classes, gear and habits of their own, who come and go with the real clock and grow
+over real weeks, shown in the game's own Player List. One Online mode row decides who serves each Online option, so a
+co-op add-on can take over any of them. More parts follow, each with its own pages.
 
 ## Pages
 
 | Page | For | What it covers |
 |---|---|---|
-| [settings.md](settings.md) | players | the Online mode row, its `xcx.ini` key and what it changes |
+| [settings.md](settings.md) | players | every setting, its `xcx.ini` key and what it changes |
+| [squad-and-pool.md](squad-and-pool.md) | players, reviewers | connecting, the BLADE pool, the squad over the day, levels and pace |
+| [builds-and-looks.md](builds-and-looks.md) | players, reviewers | how each BLADE's class, gear, arts, skills, soul voices and look are chosen |
 | [coop.md](coop.md) | co-op authors, reviewers | the four modes, the routing table, the session, the answer table for the online checks, held party entries, the overlap check |
 | [wire.md](wire.md) | co-op authors, reviewers | the co-op datagram: its 16-byte header, splitting a message over datagrams and joining it |
 | [hub.md](hub.md) | co-op authors, reviewers | the co-op hub: a room's seats, what it forwards and drops, its control messages |

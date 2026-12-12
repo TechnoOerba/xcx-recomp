@@ -41,7 +41,7 @@ test hooks: on (XCX_FAKE_PAD XCX_MENU_TEST_CAL)
 | `XCX_DRAW_CALLERS=1\|2` | Tally the game's draw calls by the game code that made them, and log the table every 5 s (`draw callers: ...`). `1`: draws of more than one instance; `2`: every draw, indirect ones too. See [What a draw is](#what-a-draw-is). |
 | `XCX_NAV_TRACE=1` | Log the Mods tab's focus around each pad or arrow press (see [Debug traces](#debug-traces)). |
 | `XCX_ROMFS_TRACE=1`, `XCX_ROMFS_TRACE_STACK=<text>` | Write every distinct path the game looks up to `romfs-trace.txt` (see [Debug traces](#debug-traces)); with the second, the guest call chain for paths containing that text. |
-| `XCX_DEV_GRANT=<file>` | Grants through the game's own functions once the field is up after the first save load: a Skell, Skell flight, items, the event scripts' named settings, a ride in the Skell ([Game state](#game-state)). |
+| `XCX_DEV_GRANT=<file>`, `XCX_DEV_GRANT_LOADS=<n>` | Grants, most through the game's own functions, once the field is up after the first save load (or the n-th): a Skell, Skell flight, items, the event scripts' named settings, a ride in the Skell, fuel, gear, a story scene, a chapter title card ([Game state](#game-state)). |
 | `XCX_SAVE_META=1` | Writes the game data object out with a JSON of its known fields (funds, Miranium, Division, the save's place and time, the zone and leader now): 10 s after the party leader is first in the field after a save loaded from the title (`XCX_SAVE_META_SETTLE=<s>`, 0 to 600), after each save the game writes, every `XCX_SAVE_META_EVERY=<s>` seconds (0 to 3600, default 0: none), and at a plan's `meta` line. Into `XCX_SAVE_META_DIR` (default `<profile>/save-meta`; `run_game.py` deletes its profile copy, so give the run a folder); `XCX_SAVE_META_BYTES=<n>` (4096 to 16777216, default 720896: the whole object) and `XCX_SAVE_META_FIELDS=<name:offset:type ...>` ([Game state](#game-state)). |
 | `XCX_RENDER_LIST_WATCH=1` | The slot flip does not wait for the render job; the flips that meet a running job, and lists that close in another slot than they opened in, are logged ([architecture.md](architecture.md), "Threads and cores"). |
 | `XCX_RENDER_LIST_DELAY_MS=<ms>` | Once the render thread has flipped, the first five closes of a command list on another thread wait this long (at most 1500). With `XCX_RENDER_LIST_WATCH=1` it brings out the start-up crash the flip's wait prevents. |
@@ -49,6 +49,7 @@ test hooks: on (XCX_FAKE_PAD XCX_MENU_TEST_CAL)
 | `XCX_PERF_STEP_SETTING=<key>`, `XCX_PERF_STEP_VALUES=<v1,v2,...>` | The perf stepper: once started (a plan's `perfstep start`, or `XCX_PERF_STEP_AUTOSTART=<s>`, 0 to 86400: that many seconds after the save loads; one run a process), sets one live setting to each of up to 32 values (each one the menu allows for it, up to 31 characters) in turn for `XCX_PERF_STEP_SECS` whole seconds (default 60, at least 5; a run of at most 4 hours), with the perf log on, then puts its own settings back (one changed during the run, by a plan's `set` or the menu, is left as it is, logged) and writes a report: a row per value, averages of its seconds and the median of their 99th percentiles (seconds within `XCX_PERF_STEP_SETTLE` whole seconds of the step, at most the step's length less 2, default 5 or that, and seconds with a frame over 250 ms left out; a hitch column counts the seconds with a frame over 20 ms), compared with the newest of the 8 newest earlier reports of the same setting run with the same values, seconds per value and settle time, to `perf-run-<time>-<setting>.txt` in `XCX_PERF_STEP_DIR` (up to 1000 characters; default `perf-runs` in the log folder); the table goes to the log too (`perfrun: ...`). A box at the top left shows the value in effect (hidden with `XCX_HIDE_UI` or the plan's `hideui`); it draws the overlay every frame of the run, so a run's numbers include that small cost (the same for every value). A setting that needs a restart, or one the environment sets, is refused, unless every value is the one in effect: such a run only measures and labels it. `object_lod_range` runs with `object_lod_mode` fixed (refused when the environment sets the mode to anything but `fixed`). A run the game's quit cuts short (a plan's end, `--seconds`) writes no report and puts nothing back; the settings file it ran on (`XCX_INI`; without it nothing is written) keeps the stepped value only if something saved the settings during the run. `XCX_PERF_STEP_QUIT=1` quits after the report (or at once when an autostarted run is refused), `XCX_PERF_STEP_SHOTS=1` saves the last frame of each value beside it (`perf-shot-<time>-<setting>-<i>-<value>.png`, characters other than letters, digits, `.`, `-` and `_` made `_`; the next value is set one frame later, so each picture shows its own value). |
 | `XCX_SIM_JOINED=1` | Simulated online: in a squad as soon as the world loads, without Connect to Server; needs Online mode Simulated or Hybrid ([sim-online/README.md](sim-online/README.md)). |
 | `XCX_SIM_LEAVE_AFTER=<s>` | Simulated online: leave the squad that many seconds after joining; needs Online mode Simulated or Hybrid. |
+| `XCX_SIM_SEED=<hex>`, `XCX_SIM_DAYS=<days>`, `XCX_SIM_HOUR=<0-23>` | Simulated online: the squad pool's seed in place of the one `roster.txt` keeps (not saved), days added to the pool's age, and the local hour the squad's size follows ([sim-online/squad-and-pool.md](sim-online/squad-and-pool.md)). |
 | `XCX_ONLINE_OWNERS=<option>:<owner>,...` | Simulated online: override single Online options' owners after the Online mode's routing, `game`, `sim` or `ext` (for example `friends:game,create:ext`; [sim-online/coop.md](sim-online/coop.md#the-routing-table)). |
 
 The menu's older test switches (`XCX_MENU_TEST`, `XCX_MENU_TEST_SET`, `XCX_BUG_REPORT_TEST`, `XCX_SWKBD_TEST`) and the
@@ -95,6 +96,9 @@ shot result
 | `cal [nowait]`, `calwait`, `clear` | The Controls tab's Calibrate and Clear buttons; each calibration also saves `menu-cal-<step>-<name>-<n>.png`. |
 | `world <seconds>`, `scriptdone <seconds>`, `wait <frames>` | Wait until that long after the game starts loading a save (the title first), until that long after the input script's last press, or a number of frames. |
 | `probe <label>` | Log the pad's raw and shaped sticks. |
+| `until <cond> [<frames>]` | Wait until the condition holds, at most that many frames (default 600), then go on either way; logged as `menu: test until <cond>: met after N frames` or `timed out after N frames`. |
+| `press <BUTTON> <every> <cond> [<frames>]` | Press the fake pad button (as `button`, 6 frames) every `<every>` frames (8 at least) until the condition holds, at most that many frames (default 600); no press while the condition already holds and only waits out its `/<n>`, so a talk that just closed is not opened again. Logged as `until`, with the presses. |
+| `skipif <cond> <label>`, `label <name>` | When the condition holds now (no `/<n>`), go on after the next `label <name>` further down (a step passed over still counts in the box, and the last one passed over is the step from there, its box shown first as its step line would); a label does nothing itself. Logged when it holds, with `no such label ahead` when the label is missing. |
 | `shot <label>` | This frame as `menu-shot-<step>-<name>-<label>.png` in `XCX_MENU_TEST_DIR` (characters a file name can't hold become `_`). |
 | `hideui on\|off` | As `XCX_HIDE_UI`, from this point (the plan waits 3 frames for it to reach the picture). |
 | `cam <label>`, `pos <label>` | Log the camera, or the party leader's position, zone and facing. |
@@ -110,6 +114,17 @@ shot result
 | `fnrec <label> start\|stop` | Count every lifted game function the game runs between the two lines, written at `stop` to `fnrec-<label>.txt` (see [Debug traces](#debug-traces)). |
 | `watch <hex address>\|alias+<hex offset>\|main+<hex offset>` | Arm the `XCX_WATCH` write watchpoint on an address found while running (Windows; see [Debug traces](#debug-traces)). |
 | `meta <label>` | A dump of the game data object now, as `XCX_SAVE_META`'s, named after the label (letters, digits, `-` and `_`, up to 32; needs `XCX_SAVE_META=1`). |
+
+A condition (`until`, `press`, `skipif`) is one term or several joined by `|` (any of them holds), with an optional
+`/<n>`: it has to hold n frames in a row (n from 1 to 10000000). A term is `flag:<bits>:<index><op><value>`, a flag
+store value as `XCX_DEV_STATE` writes it (bits 1, 2, 4, 8, 16 or 32; a mission's state is `flag:2:<its index>`), or
+`event<op><value>`, the game's event state (0 in normal play, 1 in a field talk, 2 or more in a cutscene); `<op>` is
+`==` (or `=`), `!=`, `>=`, `<=`, `>` or `<`, and the value a whole number that fits the width. So
+`press A 45 event==0/40 2700` presses A through a talk until it has been closed for 40 frames, and
+`until flag:2:1234>=2 1800` waits for a mission step to be done. A value that cannot be read (another build than 2.0.0,
+the store not there yet) counts as not holding; a line whose words do not fit these shapes (a frame count is 1 to
+10000000) is refused when the plan is read, as any line not understood. Frames are the frames the game presents, so 600
+is 10 s at 60 fps. The presses go to the game only while our menu is closed: use `nomenu`, or `tab off` after a `step`.
 
 The party lines (`pos`, `warp`, `jump`, `spot`) work on the 2.0.0 game only, and the moves not together with
 `XCX_DEV_WARP`, whose warp after every load would undo theirs. `warp`, `jump` and `spot` first wait, up to 60 s, until the field is ready:
@@ -172,11 +187,18 @@ in a shell or a system setting that a game started by hand also sees, or that ga
   flags, mission states and accepted missions, written at every load before the field reads them. Its
   `data:<hex offset>:u8|u16|u32=<value>` lines (and `|=`, which sets bits and keeps the others in one atomic step)
   write a field of the game data object itself, such as a character's level: the offset below 0xB0000 and a multiple
-  of the width, the value decimal or `0x` hex and within the width.
-- `XCX_DEV_GRANT=<file>` (`runtime/dev_grant.c`): once per run, when the player has been in the field for 3 s after
-  the first save load, these run in order on the game thread (a long list over several frames, 256 of the game's calls
-  a frame), each checked by the game's own result or state. Numbers are decimal or `0x` hex; a line with a value out
-  of range or a word too many is refused, with its line number:
+  of the width, the value decimal or `0x` hex and within the width. `data:zero:<hex offset>:<hex length>` zeroes a
+  range of it (inside the same 0xB0000 bytes), such as a list the lines after it write again. `unaccept=<mission id>`
+  takes a mission out of the accepted list (the game finishes a mission left in it again once its state goes back to
+  taken), and `accepted=clear` empties the list so the `accept=` lines after it refill it in their order (all three
+  2.0.0 only, as the `data:` lines). A file holds up to 16384 settings (comments and blank lines not counted), room for
+  a whole save's non-zero values.
+- `XCX_DEV_GRANT=<file>` (`runtime/dev_grant.c`): once per run, when the player has been in the field for 3 s after the
+  first save load (the n-th time the field comes up with `XCX_DEV_GRANT_LOADS=<n>`, for a plan that saves and loads that
+  save first; each earlier load is logged, and any time the field goes down counts, a map jump too; a value that is not
+  a count from 1 to 100 is logged and taken as 1), up to 4096 grants run in order on the game thread (a long list over
+  several frames, 256 of the game's calls a frame), each checked by the game's own result or state. Numbers are decimal
+  or `0x` hex; a line with a value out of range or a word too many is refused, with its line number:
 
 | Line | What it does | The check in the log |
 |---|---|---|
@@ -184,11 +206,18 @@ in a shell or a system setting that a game started by hand also sees, or that ga
 | `item <type> <id> [count]` | The game's add-item call (type 0 to 255, id 1 to 65535), count times (1 to 999, default 1), without the pick-up notice. | `added` with how many the game took |
 | `status <NAME> <id> <value>` | The event scripts' named setter (`MONEY`, `ITM_PRECIOUS`, `RELATE`, ...: capitals, digits and `_`, up to 23), with the id and value the scripts pass (`ITM_PRECIOUS 104 1` adds key item 104). | the setter's `done`, or `NOT done` when it asks to be called again; it says `done` for a name it does not have too, so check the state it sets with `XCX_SAVE_META` |
 | `flight` | Skell flight, set as the story sets it (a flag, through the game's flag setter). | the flag read back |
+| `skell <preset> <owner> <fill> 0` | As `skell`, then the copies of the preset's parts that the game's call also puts in the item box taken back out, so a save whose item box the file writes line by line gets no extras. | as `skell`, and how many part copies were taken out |
+| `fuel full`, `fuel <amount>` | `full`: the field scripts' fuel top-up (`fld.dollFuelFull`'s call) for the four party slots. That call only queues an event for the Skell, so `<amount>` (0 or more, below 1e9) is a data write instead: that much fuel in every Skell in the hangar, not checked against the frame's maximum. | `full`, or how many Skells got the amount |
+| `equip <who> <type> <id>` | A data write, not a game function: the newest item of that type and id in the item box (grant it first with `item`) goes into the character's slot for the type (who: 0 Cross, else a party member's `pc_id`, up to 22; ground gear only: types 1 to 5 armor, 6 and 7 weapons; id 1 to 8191), as the equipment menu leaves it. The class's own limits are not checked. | `equipped`, or `not in the item box` |
+| `event <scene>` | A story or mission scene script (up to 23 characters) played the way a chapter's field script plays it, through the field's event requester; what it writes is the game's own doing. The lines after it wait until it ends and the field has been up for 3 s again (a scene may end in a load; when the field is not back within 30 s, the lines after it are left out); a scene still running after 4 minutes is ended by the grant, and one that changes nothing in the flag store for 60 s never started (its own conditions do not hold) and is given up. A scene runs as if its story point had come: played far from that point it can leave a state the story never reaches, and a few scenes played one after another from an earlier point crashed the game; play each from the point just before it. | `ended`, `NOT ended within the limit` or `given up`, with the time |
+| `chaptertitle <text id> [frames]` | The chapter title card, as the story shows it (text ids 1000 + 10 × chapter + 1: 1001 the prologue up to 1121 chapter 12), held for that many 1/60 s (default 150, up to 36000: wall time, not counted frames); the lines after it wait. | `shown`, then `closed` |
 | `ride <jump id> [mode]` | The map jump that lands the player seated in their Skell (1000: the Hangar; mode 1 to 255, default 1, as the script native passes). The lines after it wait for the field to be back (up to 30 s); when the game starts no load within 10 s, the ride is asked once more. | `landed in zone N`, or `NOT landed` and the rest left out |
 
 A grant runs once per run: loading a save again does not repeat it, so a save made after the grants and loaded again
 shows what the save kept. The list starts once no `warp` or `jump` is under way, and a plan's `warp`, `jump` or
-`spot` waits until it is done (rides landed included), so no move meets a grant; with `XCX_DEV_WARP` set, whose warp
+`spot` waits until it is done (rides landed included), up to its own 60 s, so no move meets a grant (a list with a
+long `event` or `chaptertitle` outlasts that: the plan line then logs the dev grant as still running and does not
+move); with `XCX_DEV_WARP` set, whose warp
 after the load would meet a ride, rides are left out (logged). The grants and the `data:` lines need the 2.0.0 game;
 another build logs that and does nothing. The field counts as up when the party leader is there and the zone reads
 non-zero, as for `XCX_DEV_WARP`: a save made in the open sea, where the zone reads 0, gets no grants.
@@ -345,7 +374,7 @@ function that applies a weather change (a few times per area, not per frame):
 
 | Where | How often | The check |
 |---|---|---|
-| `vk_exec_draw.c`, the draw setup | every replayed draw | `TEST_HOOKS_ON()` once before the draw-hide and hide-UI tests, and again before the world probe's camera capture |
+| `vk_exec_draw.c`, the draw setup | every replayed draw | `TEST_HOOKS_ON()` once before the draw-hide and hide-UI tests; the scene camera capture (`scene_camera.c`, which the world probe and Target lines ask for) has its own flag, one load per draw while nothing asks |
 | `nvn_api_cmd.c`, the draw calls | every recorded draw | before the draw-caller tally |
 | `nvn_api_obj.c`, `nvnQueuePresentTexture` | every present | before noting the presented image |
 | `vk_backend.c`, the present | every present | before the frame dump's capture key |

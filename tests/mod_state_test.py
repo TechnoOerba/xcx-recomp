@@ -45,7 +45,7 @@ class ModState(unittest.TestCase):
                 '#include <SDL3/SDL_clipboard.h>\nbool SDL_SetClipboardText(const char *t) { (void)t; return false; }\n')
             stub = [f'-I{sdl}', str(sdl / 'sdl_stub.c')]
         subprocess.run([clang(), '-O1', '-Wall', '-Wextra', '-Werror=implicit-function-declaration', f'-I{rt}',
-                        f'-I{rt / "platform"}', *stub, str(ROOT / 'tests/mod_state_check.c'),
+                        f'-I{rt / "platform"}', *stub, str(ROOT / 'tests/mod_state_check.c'), str(rt / 'collect_box.c'),
                         str(rt / f'platform/{plat}.c'), str(rt / 'platform/common.c'), *libs, '-o', str(cls.exe)],
                        check=True)
 
@@ -194,6 +194,141 @@ class ModState(unittest.TestCase):
         out = self.run_script('cflag 8856', 'creward 8971', env={'XCX_MOD_STATE': '0'})
         self.assertEqual(self.answers(out, 'cflag'), [['8856']])
         self.assertEqual(self.answers(out, 'creward'), [['8971']])
+
+    # ---- the item box (runtime/collect_box.c)
+
+    def box(self, out):
+        return [(line.split()[0], line.split()[1:]) for line in out if line.split()[0] in ('box', 'block')]
+
+    def box_mod(self):
+        # four rows in two mods; "melon/b" is a name of its own, apart from melon's entry words
+        self.mod('isle', {'id': 'isle', 'version': '2', 'regions': [24],
+                          'rows': [{'table': 'ITM_CollectList', 'name': 'melon', 'id': 301},
+                                   {'table': 'ITM_CollectList', 'name': 'fig', 'id': 302},
+                                   {'table': 'ITM_CollectList', 'name': 'melon/b', 'id': 304}]})
+        self.mod('reef', {'id': 'reef', 'version': '1', 'regions': [25],
+                          'rows': [{'table': 'ITM_CollectList', 'name': 'kelp', 'id': 303}]})
+        self.run_script(*self.save())   # a save with its state file, which the tests load
+
+    def test_the_item_box_stays_the_games_without_mod_collectibles(self):
+        # no enabled mod names a collectible: the list stays on the game's block, full with the game's 300
+        self.run_script(*self.save())
+        game = [f'{i}:1' for i in range(1, 301)]
+        out = self.run_script('boxfill', *self.load(), 'box', 'boxput 301 1')
+        self.assertEqual(self.box(out), [('box', ['300', *game]), ('block', game)])
+        self.assertEqual(self.answers(out, 'boxput'), [['0']])
+        self.assertNotIn('collect box', '\n'.join(out))
+
+    def test_mod_collectibles_get_room_in_the_item_box(self):
+        self.box_mod()
+        game = [f'{i}:1' for i in range(1, 301)]
+        out = self.run_script('boxfill', *self.load(), 'box', 'boxput 301 3', 'boxput 5 2', 'boxput 304 1',
+                              'boxput 303 2', 'present 1', 'box', 'vget isle held/melon', 'vget isle held-b/melon',
+                              *self.save())
+        self.assertIn("collect box: the collectible list has room for 304 (the game's 300 + 4 of mods), "
+                      '0 mod collectible(s) held', '\n'.join(out))
+        # the game's own entries go to its block, as it would hold them without mods; the mods' to the mod state
+        game2 = [('5:2' if g == '5:1' else g) for g in game]
+        self.assertEqual(self.box(out), [('box', ['304', *game]), ('block', game),
+                                         ('box', ['304', *game2, '301:3', '304:1', '303:2']), ('block', game2)])
+        self.assertEqual(self.answers(out, 'boxput'), [['1']] * 4)
+        self.assertEqual(self.answers(out, 'vget'), [['1', '3'], ['1', str(0x50 + 301)]])
+        mods = self.state()['mods']   # a word of 0 is not stored (unset reads 0)
+        self.assertEqual(mods['isle']['values'], {'held/melon': 3, 'held-b/melon': 0x50 + 301,
+                                                  'held/melon/b': 1, 'held-b/melon/b': 0x50 + 304})
+        self.assertEqual(mods['reef']['values'], {'held/kelp': 2, 'held-b/kelp': 0x50 + 303})
+        # the next session: the save's block, and the mods' collectibles back from the mod state (in the rows' order:
+        # by mod, then name); then a sale of all the melons and a first fig
+        out = self.run_script('boxfill', *self.load(), 'box', 'boxdrop 301', 'present 1', 'vget isle held/melon',
+                              'vget isle held/melon/b', 'boxput 302 1', 'present 1', 'vget isle held/fig', 'box')
+        self.assertIn('3 mod collectible(s) held', '\n'.join(out))
+        self.assertEqual(self.box(out)[0], ('box', ['304', *game, '301:3', '304:1', '303:2']))
+        self.assertEqual(self.answers(out, 'vget'), [['1', '0'], ['1', '1'], ['1', '1']])
+        self.assertEqual(self.box(out)[2:], [('box', ['304', *game, '302:1', '304:1', '303:2']), ('block', game)])
+        self.assertIn('collect box: isle held/melon: none held', '\n'.join(out))
+
+    def test_the_saves_entries_keep_their_slots_and_unnamed_rows_stay_in_the_save(self):
+        self.box_mod()
+        out = self.run_script('boxfill', *self.load(), 'boxdrop 5', 'present 1', 'blockslot 4', 'blockslot 5',
+                              'boxput 320 1', 'present 1', 'blockslot 4', 'boxput 321 1', 'present 1', 'box')
+        # a sale leaves its slot empty and the next entry where it was; row 320, which no mod.json names, goes to the
+        # save's list as the game keeps it, in the free slot; 321 finds none (300 kinds held) and is logged
+        self.assertEqual(self.answers(out, 'slot'), [['4', '0:0'], ['5', '6:1'], ['4', '320:1']])
+        self.assertEqual(self.answers(out, 'boxput'), [['1'], ['1']])
+        self.assertIn('collect box: row 321 has no room in the save\'s list (300 kinds held): not kept', '\n'.join(out))
+        self.assertEqual(self.box(out)[1][1][:6], ['1:1', '2:1', '3:1', '4:1', '320:1', '6:1'])
+
+    def test_a_named_row_in_the_saves_own_list_moves_to_the_mod_state(self):
+        # a save whose own list holds two of row 301 (melon) and five of 303 (kelp), from play while the mods were off;
+        # the mod state already holds one kelp: the counts add up, and both leave the save's list at once
+        self.box_mod()
+        self.run_script(*self.load(), 'boxput 303 1', 'present 1', *self.save())
+        out = self.run_script('blockput 0 301 2', 'blockput 1 303 5', *self.load(), 'blockslot 0', 'blockslot 1',
+                              'vget isle held/melon', 'vget reef held/kelp', 'box', *self.save())
+        logs = '\n'.join(out)
+        self.assertIn('collect box: isle\'s collectible "melon": 2 moved from the save\'s own list to the mod state '
+                      '(2 held)', logs)
+        self.assertIn('collect box: reef\'s collectible "kelp": 5 moved from the save\'s own list to the mod state '
+                      '(6 held)', logs)
+        self.assertEqual(self.answers(out, 'slot'), [['0', '0:0'], ['1', '0:0']])
+        self.assertEqual(self.answers(out, 'vget'), [['1', '2'], ['1', '6']])
+        self.assertEqual(self.box(out)[0], ('box', ['304', '301:2', '303:6']))
+        self.assertEqual(self.state()['mods']['reef']['values']['held/kelp'], 6)
+
+    def test_mods_switched_off_while_the_game_runs_keep_the_box_until_the_next_load(self):
+        self.box_mod()
+        game = [f'{i}:1' for i in range(1, 301)]
+        out = self.run_switching(['boxfill', *self.load(), 'boxput 301 1', 'present 1', 'off isle', 'off reef',
+                                  'present 30', 'boxput 5 2', 'boxput 301 2', 'present 1', 'box'])
+        # the game's change still reaches the save's list; the off mod's melon stays in the box, its value as it was
+        game2 = [('5:2' if g == '5:1' else g) for g in game]
+        self.assertEqual(self.box(out), [('box', ['304', *game2, '301:2']), ('block', game2)])
+
+    def test_a_sale_while_the_mod_is_off_holds_after_it_is_on_again(self):
+        # two melons; isle off, one sold, isle on again: the box's one is what the mod state keeps
+        self.box_mod()
+        self.run_script(*self.load(), 'boxput 301 2', 'present 1', *self.save())
+        out = self.run_switching([*self.load(), 'present 1', 'off isle', 'present 30', 'boxput 301 1', 'present 1',
+                                  'on isle', 'present 30', *self.save(time=1100)])
+        self.assertIn('collect box: isle held/melon: 1 held (row 301)', '\n'.join(out))
+        self.assertEqual(self.state()['mods']['isle']['values']['held/melon'], 1)
+
+    def test_another_save_loaded_writes_nothing_until_the_game_resets_its_list(self):
+        # save 1 holds two melons, save 2 one fig; save 2 is loaded while the list is still save 1's array: nothing of
+        # save 1's box reaches save 2's mod state, and the game's list reset makes save 2's box
+        self.box_mod()
+        self.run_script(*self.load(), 'boxput 301 2', 'present 1', *self.save('gamedata01', 1000))
+        self.run_script(*self.load(), 'boxdrop 301', 'boxput 302 1', 'present 1', *self.save('gamedata02', 2000))
+        out = self.run_script(*self.load('gamedata01', 1000), 'present 1', *self.load('gamedata02', 2000), 'present 5',
+                              'vget isle held/melon', 'vget isle held/fig', 'boxreset', 'present 1', 'box')
+        self.assertEqual(self.answers(out, 'vget'), [['1', '0'], ['1', '1']])
+        self.assertEqual(self.box(out)[-2], ('box', ['304', '302:1']))
+        # the same with the mods switched while the game has not put its list back yet
+        out = self.run_switching([*self.load('gamedata01', 1000), 'present 1', *self.load('gamedata02', 2000),
+                                  'present 5', 'off reef', 'present 40', 'on reef', 'present 40', 'vget isle held/melon',
+                                  'vget isle held/fig'])
+        self.assertEqual(self.answers(out, 'vget'), [['1', '0'], ['1', '1']])
+
+    def test_rows_past_the_limits_are_logged(self):
+        # one row, past the 8191 an entry's id holds: no room for it, said once
+        self.mod('isle', {'id': 'isle', 'version': '2', 'regions': [24],
+                          'rows': [{'table': 'ITM_CollectList', 'name': 'far', 'id': 9000}]})
+        self.run_script(*self.save())
+        out = self.run_script(*self.load(), 'box')
+        self.assertIn('collect box: isle\'s collectible "far" is row 9000, past the 8191 an item entry holds',
+                      '\n'.join(out))
+        self.assertEqual(self.box(out)[0], ('box', ['301']))
+
+    def test_a_load_puts_the_list_back_and_it_is_made_again(self):
+        self.box_mod()
+        out = self.run_script(*self.load(), 'boxput 302 4', 'present 1', 'boxreset', 'present 2', 'box')
+        # the game's list was reset to its block (a load of the same save); the array is made again from the mod state
+        self.assertEqual(self.box(out)[0], ('box', ['304', '302:4']))
+
+    def test_the_item_box_stays_the_games_with_the_mod_state_off(self):
+        self.box_mod()
+        out = self.run_script('boxfill', *self.load(), 'box', env={'XCX_MOD_STATE': '0'})
+        self.assertEqual(self.box(out)[0][1][0], '300')
 
     # ---- files
 
@@ -599,6 +734,15 @@ class ModState(unittest.TestCase):
         self.assertEqual([x for x in out if x.startswith('place ')],
                          ['place 24 isle #24 - -', 'place 20 low cove before primordia', 'place 26 low isle after cove',
                           'place 25 low #25 - -', 'place 30 low cape after isle/isle'])
+
+    def test_a_mods_folder_by_its_mod_json_id(self):
+        # an id mod.json renames is found under its folder; the folder's own name, an unknown id and a mod that is off
+        # are not
+        self.mod('reef-v2', {'id': 'coral', 'flags': [{'name': 'seen', 'type': 1}]})
+        self.mod('off', {'id': 'off'})
+        self.enable('isle', 'reef-v2', 'reef')
+        out, _ = self.handed('folder isle', 'folder coral', 'folder reef-v2', 'folder off', 'folder nobody')
+        self.assertEqual(self.answers(out, 'folder'), [['1', 'isle'], ['1', 'reef-v2'], ['0', '-'], ['0', '-'], ['0', '-']])
 
     def test_a_bad_place_is_left_out_and_the_mod_kept(self):
         # after/before is a hint for the lists: a value that can't be a name is logged and left out, never the file

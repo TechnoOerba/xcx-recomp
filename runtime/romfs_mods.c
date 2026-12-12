@@ -449,6 +449,47 @@ static const char *copy_of(const ModFile *f, const char *id) {
     return NULL;
 }
 
+// English text standing in for a language's: the game reads one text file per run, its language's
+// (bdat/<folder>/common_ms.bdat), so a mod's JSON tables under bdat/us/ alone would show nothing in another language.
+// For a language file key (bdat/<folder>/<name>.bdat, folder one of the eight beside us), the same file under bdat/us/
+// into us; 0 for any other key, us itself included.
+static int lang_fallback_key(const char *key, char *us, size_t cap) {
+    static const char folders[][3] = {"jp", "fr", "ge", "it", "sp", "kr", "cn", "tw"};
+    if (strncmp(key, "bdat/", 5) || !ends(key, ".bdat") || key[7] != '/' || strchr(key + 8, '/')) return 0;
+    for (size_t i = 0; i < sizeof folders / sizeof *folders; i++)
+        if (!strncmp(key + 5, folders[i], 2)) return (size_t)snprintf(us, cap, "bdat/us/%s", key + 8) < cap;
+    return 0;
+}
+
+// Whether mod id has its own copy of key's JSON table named name (bdat/<folder>/common_ms/<name>); under lock.
+static int own_json(const char *key, const char *name, const char *id) {
+    char k[1100];
+    size_t pre = json_prefix(key);
+    if ((size_t)snprintf(k, sizeof k, "%.*s/%s", (int)(pre - 1), key, name) >= sizeof k) return 1;
+    ModFile *f = find(k);
+    return f && copy_of(f, id);
+}
+
+// Whether the English copy f (bdat/us/<name>/<table>.json, prefix the length of bdat/us/<name>/) stands in for mod
+// id's table of language file key: the mod has the English table, no whole copy of key and no copy of that table of
+// its own. Per table: a mod that translated some tables keeps English for the rest. Under lock.
+static int stands_in(const char *key, const ModFile *f, size_t prefix, const char *id) {
+    ModFile *whole = find(key);
+    return is_json_of(f->key, prefix) && copy_of(f, id) && !(whole && copy_of(whole, id)) &&
+           !own_json(key, f->key + prefix, id);
+}
+
+// How many English tables stand in for a language file key's, over every enabled mod; under lock.
+static size_t fallbacks(const char *key) {
+    char us[1100];
+    if (!lang_fallback_key(key, us, sizeof us)) return 0;
+    size_t lo = 0, hi = 0, pre = json_prefix(us), n = 0;
+    json_range(us, &lo, &hi);
+    for (int m = 0; m < norder; m++)
+        for (size_t i = lo; i < hi; i++) n += (size_t)stands_in(key, &files[i], pre, order[m]);
+    return n;
+}
+
 static uint32_t fnv(uint32_t h, const void *p, size_t n) {
     for (const uint8_t *b = p; n--; b++) h = (h ^ *b) * 16777619u;
     return h;
@@ -560,39 +601,50 @@ static void refresh_sigs(void) {
     looked_here = 1;
 }
 
+// A copy of path onto a JSON list (*json, *n of *cap); 0 when out of memory.
+static int push_json(const char ***json, int *n, int *cap, const char *path) {
+    if (*n == *cap) {
+        const char **g = realloc(*json, (size_t)(*cap ? *cap * 2 : 16) * sizeof **json);
+        if (!g) return 0;
+        *json = g;
+        *cap = *cap ? *cap * 2 : 16;
+    }
+    return ((*json)[(*n)++] = strdup(path)) != NULL;
+}
+
 // Per enabled mod with a copy of data table key or JSON tables of it, in priority order: those files as in[] (the
 // count), with copies of the paths (in in[] itself: each mod's id, full copy and JSON list) for the caller to free with free_gathered; any number of JSON tables. *merge: 1
 // when they are to be merged (JSON tables, or two or more full copies). Under the map's lock.
 static int gather(const char *key, BdatModFiles *in, int *ok, int *merge) {
     ModFile *f = find(key);
-    size_t lo = 0, hi = 0, pre = json_prefix(key);
+    size_t lo = 0, hi = 0, pre = json_prefix(key), ulo = 0, uhi = 0, upre = 0;
     int nin = 0, full = 0, json_any = 0;
+    char us[1100];
     json_range(key, &lo, &hi);
+    if (lang_fallback_key(key, us, sizeof us)) {   // a language's text file: the mods' English tables where they have none
+        json_range(us, &ulo, &uhi);
+        upre = json_prefix(us);
+    }
     *ok = 1;
     for (int m = 0; m < norder; m++) {
         const char *copy_full = f ? copy_of(f, order[m]) : NULL;
         const char **json = NULL;
         int njson = 0, cap = 0;
-        for (size_t i = lo; i < hi; i++) {
+        for (size_t i = lo; i < hi && *ok; i++) {
             const char *p = is_json_of(files[i].key, pre) ? copy_of(&files[i], order[m]) : NULL;
-            if (!p) continue;
-            if (njson == cap) {
-                const char **g = realloc(json, (size_t)(cap = cap ? cap * 2 : 16) * sizeof *json);
-                if (!g) {
-                    *ok = 0;
-                    break;
-                }
-                json = g;
-            }
-            if (!(json[njson++] = strdup(p))) *ok = 0;
+            if (p && !push_json(&json, &njson, &cap, p)) *ok = 0;
         }
+        int own = njson;   // the English ones after the mod's own (BdatModFiles nfallback)
+        for (size_t i = ulo; i < uhi && *ok; i++)
+            if (stands_in(key, &files[i], upre, order[m]) && !push_json(&json, &njson, &cap, copy_of(&files[i], order[m])))
+                *ok = 0;
         if (!copy_full && !njson) {
             free(json);
             continue;
         }
         char *id = strdup(order[m]), *copy = copy_full ? strdup(copy_full) : NULL;
         if (!id || (copy_full && !copy)) *ok = 0;
-        in[nin++] = (BdatModFiles){id, copy, json, njson};
+        in[nin++] = (BdatModFiles){id, copy, json, njson, njson - own};
         full += copy_full != NULL;
         json_any |= njson > 0;
     }
@@ -668,6 +720,7 @@ static int lookup_from(const char *key, char *out, size_t cap, const char *mount
     if (table) {   // a data table's JSON tables, a placement file's records, the raster's paint files (<file>/<any>.json)
         json_range(key, &lo, &hi);
         for (size_t i = lo; i < hi; i++) nj += (size_t)is_json_of(files[i].key, json_prefix(key));
+        nj += fallbacks(key);   // a language's text file: English tables of mods with none of their own (gather)
     }
     // a placement file is combined when a mod has records for it or two mods have it whole, and the raster is painted
     // only from paint files or two or more whole copies; otherwise either is a file like any other, which a file patch

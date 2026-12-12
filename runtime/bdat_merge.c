@@ -1372,6 +1372,18 @@ done:
     return ok;
 }
 
+int bdat_json_is_patch(const uint8_t *data, size_t size) {
+    Arena arena = {0};
+    int yes = 0;
+    if (utf8_ok(data, size)) {
+        JParse jp = {(const char *)data, (const char *)data + size, 0, 0, &arena};
+        const JNode *root = jvalue(&jp), *patch = root ? jget(root, "patch", 5) : NULL;
+        yes = patch && patch->type == J_TRUE;
+    }
+    afree(&arena);
+    return yes;
+}
+
 // A JSON table as BDAT table bytes in out (the writer's layout), or 0 with the reason in why. in: the mod, whose
 // numbers a '@kind:name' string in an integer cell stands for (resolve). A "table" string names the table instead of
 // the file name (*named; '@kind:name' in it is resolved too).
@@ -1729,6 +1741,8 @@ static const uint32_t REGION_USES[][2] = {
     {ZONE_CONVERT, 0x8C44DF98u},
     {MAP_ZONE_INFO, 0x554A58C8u},
     {LOC_MENU, 0x554A58C8u},   // the map's location rows (one per landmark, camp and FrontierNav site; name not known)
+    {0xF18610CAu, 0x8C44DF98u},   // ITM_CollectList zoneID: a collectible's Collectopedia page
+    {0x8EDE4A54u, 0x8C44DF98u},   // collepediareward zoneID: the page its reward belongs to
 };
 static const char *const REGION_TABLES[] = {"SEG_TerminalZone", "MNU_SegMapInfoZone", "SEG_ProbeListZone",
                                              "FLD_RegionSet"};   // FLD_RegionSet<id>: runtime/regions.c, sets_setup
@@ -2242,6 +2256,52 @@ done:
     return ok;
 }
 
+// A mod region's Collectopedia page (runtime/collect_regions.c) shows a stray cell in a category none of its
+// collectibles has: the rows mod k adds to ITM_CollectList (past the game's 300) for a mod region (zoneID 24 and up),
+// and a caveat for each region (in number order) that misses one of the ten categories. Each mod's rows are counted on
+// their own, so two mods that fill one region's categories between them each get one. Read before mod k's numbers are
+// moved, so the region is the number its author wrote.
+#define COLLECT_LIST 0xF18610CAu
+#define COLLECT_ZONE 0x8C44DF98u        // ITM_CollectList zoneID
+#define COLLECT_CATEGORY 0x574B5FBEu    // ITM_CollectList category (1..10)
+
+static void collect_pages(Prep *p, int k, Events *ev) {
+    const File *f = &p->mf[k];
+    for (uint32_t j = 0; j < f->count && j < p->bf->count; j++) {
+        const Tab *t = &f->t[j], *g = &p->bf->t[j];
+        if (g->name != COLLECT_LIST || t->name != COLLECT_LIST || !same_cols(g, t) || t->rc <= g->rc) continue;
+        uint32_t zc = col_of(t, COLLECT_ZONE), cc = col_of(t, COLLECT_CATEGORY);
+        if (zc == NONE || cc == NONE) return;
+        uint16_t cats[256] = {0};   // by region: a bit per category its rows have
+        uint16_t count[256][10];    // by region and category: its rows
+        memset(count, 0, sizeof count);
+        for (uint32_t r = g->rc; r < t->rc; r++) {
+            int64_t zone = ival(t, r, zc), cat = ival(t, r, cc);
+            if (zone >= 24 && zone <= 255 && cat >= 1 && cat <= 10) {
+                cats[zone] |= (uint16_t)(1u << (cat - 1));
+                count[zone][cat - 1]++;
+            }
+        }
+        for (int zone = 24; zone <= 255; zone++)   // a category's group holds 8 cells (main+0x792590 places no more)
+            for (int c = 1; c <= 10; c++)
+                if (count[zone][c - 1] > 8)
+                    event(ev, CAVEAT, k,
+                          "region %d's Collectopedia page has %u collectibles in category %d: the page shows 8 of them "
+                          "(8 at most a category)", zone, count[zone][c - 1], c);
+        for (int zone = 24; zone <= 255; zone++) {
+            if (!cats[zone] || cats[zone] == 0x3FF) continue;
+            char miss[40] = "";
+            size_t m = 0;
+            for (int c = 1; c <= 10; c++)
+                if (!(cats[zone] & 1u << (c - 1)))
+                    m += (size_t)snprintf(miss + m, sizeof miss - m, "%s%d", m ? ", " : "", c);
+            event(ev, CAVEAT, k, "region %d's Collectopedia page has no collectible in categor%s %s: the page shows a "
+                  "stray cell there (give it one in each of the 10)", zone, strchr(miss, ',') ? "ies" : "y", miss);
+        }
+        return;
+    }
+}
+
 static void prepare(void *ctx, int k) {
     Prep *p = ctx;
     char *r = p->why[k];
@@ -2271,6 +2331,7 @@ static void prepare(void *ctx, int k) {
         }
         same = s;
     }
+    if (same) collect_pages(p, k, &ev);
     if (same && !move_locals(p, k, &ev)) p->kept[k].oom = 1;
     p->state[k] = same ? PREP_SAME_TABLES : PREP_OTHER_TABLES;
 }

@@ -285,6 +285,63 @@ class ModIds(unittest.TestCase):
         t, notes = self.merge(g, [('a', a, None), ('b', b, None)], {'a': [], 'b': []})
         self.has(notes, 'caveat: b: table FA12D19B column 2: a row it adds has 99', "as one of a's does")
 
+    # ---- the Collectopedia: a mod region's page needs a collectible in each of the ten categories
+
+    @staticmethod
+    def collect_game():
+        g = game()
+        g.append(Table(0xF18610CA, [(0x21, 9), (0x8C44DF98, 1), (0x574B5FBE, 1)],
+                       [(0xA000 + r, 2, 1 + r % 10) for r in range(300)]))                 # ITM_CollectList
+        return g
+
+    def test_a_mod_region_page_missing_categories_is_a_caveat(self):
+        g = self.collect_game()
+        m = [t.copy() for t in g]
+        m[6].rows += [(0xAA00, 30, 1), (0xAA01, 30, 4)]     # rows 301-302: region 30, categories 1 and 4
+        m[6].rows.append((0xAA02, 2, 5))                    # a continent's row: no page of its own to check
+        _, notes = self.merge(g, [('m', m, None)], {'m': []})
+        self.has(notes, "caveat: m: region 30's Collectopedia page has no collectible in categories 2, 3, 5, 6, 7, 8, "
+                 "9, 10: the page shows a stray cell there")
+        self.assertFalse([n for n in notes if 'region 2' in n], notes)
+
+    def test_a_mod_region_page_with_every_category_is_quiet(self):
+        g = self.collect_game()
+        m = [t.copy() for t in g]
+        m[6].rows += [(0xAA00 + c, 30, c) for c in range(1, 11)]   # rows 301-310: region 30, every category
+        m[6].rows.append((0xAB00, 31, 7))                          # region 31: only category 7
+        _, notes = self.merge(g, [('m', m, None)], {'m': []})
+        self.assertFalse([n for n in notes if "region 30's" in n], notes)
+        self.has(notes, "region 31's Collectopedia page has no collectible in categories 1, 2, 3, 4, 5, 6, 8, 9, 10")
+
+    def test_a_mod_region_category_past_eight_is_a_caveat(self):
+        g = self.collect_game()
+        m = [t.copy() for t in g]
+        m[6].rows += [(0xAA00 + c, 30, c) for c in range(1, 11)]   # rows 301-310: region 30, every category
+        m[6].rows += [(0xAB00 + i, 30, 4) for i in range(8)]       # and 8 more in category 4: 9 there
+        m[6].rows += [(0xAC00 + i, 30, 5) for i in range(7)]       # 8 in category 5: room for all
+        _, notes = self.merge(g, [('m', m, None)], {'m': []})
+        self.has(notes, "caveat: m: region 30's Collectopedia page has 9 collectibles in category 4: the page shows 8 of them")
+        self.assertFalse([n for n in notes if 'in category 5' in n], notes)
+
+    def test_a_moved_region_takes_its_collectibles_page_along(self):
+        # ITM_CollectList zoneID and collepediareward zoneID hold a region: a moved region's rows follow it
+        def with_collect(t, tag, zone):
+            t.append(Table(0xF18610CA, [(0x21, 9), (0x8C44DF98, 1), (0x574B5FBE, 1)],
+                           [(0xA000 + r, 2, 1 + r % 10) for r in range(300)] + [(mm3(b'%s gem' % tag), zone, 1)]))
+            t.append(Table(0x8EDE4A54, [(0x2A, 9), (0x8C44DF98, 1)],
+                           [(0xA800 + r, 2) for r in range(115)] + [(mm3(b'%s lucky' % tag), zone)]))
+            return t
+        g = with_collect(game(), b'game', 2)
+        g[6].rows.pop()
+        g[7].rows.pop()
+        a, b = with_collect(region_mod(b'a'), b'a', 24), with_collect(region_mod(b'b'), b'b', 24)
+        ids = {'a': ids_of(), 'b': ids_of(given=((26, 27), 0xC002, 0x8004, 33, 24))}
+        t, notes = self.merge(g, [('a', a, None), ('b', b, None)], ids)
+        gems = [r[1] for r in t[0xF18610CA].rows[300:]]
+        lucky = [r[1] for r in t[0x8EDE4A54].rows[115:]]
+        self.assertEqual(sorted(gems), [24, 26], (gems, notes))
+        self.assertEqual(sorted(lucky), [24, 26], (lucky, notes))
+
     # ---- FrontierNav sites: a site's number is its FnetVeinList row; its location and probe list rows are appended
 
     @staticmethod

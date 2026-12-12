@@ -1,5 +1,6 @@
 // Command-line driver for runtime/bdat_merge.c, for tests/bdat_merge_test.py and for checks against real files.
-//   bdat_merge_check rewrite FILE...                  rebuild every table, print how many differ from the file's own
+//   bdat_merge_check ispatch FILE                     1 when FILE is a JSON table of only some rows, else 0
+//   bdat_merge_check rewrite FILE...                rebuild every table, print how many differ from the file's own
 //   bdat_merge_check merge BASE OUT MOD...            merge (mods highest priority first), print the notes and counts
 //   bdat_merge_check gimk GAME OUT MOD...             a zone's placement files: each mod's JSON records put on its
 //                                                     copy (or the game's), then combined (runtime/gimk_merge.c)
@@ -153,6 +154,14 @@ int main(int argc, char **argv) {
         if (!f || fwrite(b, 1, n, f) != n) return 1;
         fclose(f);
         free(b);
+        return 0;
+    }
+    if (argc == 3 && !strcmp(argv[1], "ispatch")) {   // ispatch FILE: 1 for a table of only some rows, else 0
+        size_t n;
+        uint8_t *p = slurp(argv[2], &n);
+        if (!p) return 1;
+        printf("ispatch %d\n", bdat_json_is_patch(p, n));
+        free(p);
         return 0;
     }
     if (argc >= 3 && !strcmp(argv[1], "rewrite")) {

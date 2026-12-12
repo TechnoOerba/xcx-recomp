@@ -151,3 +151,19 @@ uint64_t region_book_list(Cpu *c, uint64_t sp, uint64_t list);
 uint64_t region_book_match(Cpu *c, uint64_t sp, uint64_t book, uint64_t code, uint64_t matched);
 uint64_t region_book_other_zone(uint64_t code, uint64_t zone);
 int region_book_label(Cpu *c);
+
+// The item info window's picture (runtime/collect_sheets.c): ui2 after the item row's UI2 read (table = the table read,
+// row = the item row), sets c->x[0] to a marker for a mod collectible whose picture the grown sheet holds; index before
+// the picture row's index read: 1 = answered (c->x[0] = the row), skip the call.
+void region_collect_pane_ui2(Cpu *c, uint64_t table, uint64_t row);
+int region_collect_pane_index(Cpu *c);
+
+// ---- The Collectopedia's pages for mod regions: runtime/collect_regions.c
+void region_collect_list_begin(void);                          // the page list build's entry (main+0x78ef90)
+#define COLLECT_BY_CATEGORY 2     // listing: By Category's group count read (0: a page read, 1: the page list build)
+#define COLLECT_CATEGORY_FILL 3   // listing: By Category's fill read
+uint64_t region_collect_zone(uint64_t value, int listing, uint64_t row);   // a zoneID the menu read (of that row):
+                                                                         // a mod region's page slot
+void region_collect_zone_call(Cpu *c, int listing, uint64_t row);         // the same on the getter's result in c->x[0]
+void region_collect_entries(Cpu *c, uint64_t menu);            // after the menu's five page entries
+void region_collect_names(Cpu *c, uint64_t list);              // after the banner list's five names

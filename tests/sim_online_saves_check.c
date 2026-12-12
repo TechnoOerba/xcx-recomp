@@ -14,6 +14,7 @@
 static int active, owners[OPT_COUNT];
 int sim_online_active(void) { return active; }
 int online_owner(int opt) { return opt >= 0 && opt < OPT_COUNT ? owners[opt] : OWN_GAME; }
+int sim_owns(int opt) { return online_owner(opt) == OWN_SIM; }
 
 static RtConfig config = {.profile = "PROFILE"};
 const RtConfig *rt_config(void) { return &config; }

@@ -340,7 +340,8 @@ int sim_online_joined(void);                                // the player is in 
 int sim_online_connected(void);                             // logged in (Connect to Server) or in a squad
 int sim_online_available(void);                             // this build has the sim_online patch set (2.0.0)
 int sim_online_active(void);                                // the set is on this run (Online mode)
-void sim_online_poll(void);                                 // every controller read: leaving, the test keys
+void sim_online_poll(void);                                 // sim_online_on_input: the members, leaving, the test keys
+void sim_online_on_input(Cpu *c);                          // every controller read (ov_input.c npad_states)
 // Who owns each Online option: the Online mode row fills a table of owners; the game's own code, us (the
 // simulation), or an external add-on such as co-op.
 enum { ONLINE_OFF, ONLINE_SIMULATED, ONLINE_COOP, ONLINE_HYBRID };
@@ -356,8 +357,12 @@ int online_coop_available(void);                            // a co-op add-on re
 // it registered; the squad screen's card hooks (jmars125/xcx-recomp#420) reach its handlers through online_addon().
 // Play with Friends, Create Private Squad and Play in Private Squad need friends, create and join: an option whose
 // handler is NULL is left out (logged) and stays with the mode's other owner. name must outlive the run. create and
-// join answer 2 (pending) while they are still setting up or connecting: the add-on then calls online_ext_session(1)
-// once the squad is up, and a failure goes through the card hooks' own report call.
+// join answer 2 (pending) while they are still setting up or connecting. The card hooks then wait for the add-on's answer:
+// online_addon_report(wait, ONLINE_ADDON_OK, NULL) once the squad is up, or online_addon_report(wait, ONLINE_ADDON_FAILED, text) when it
+// is not. Only that report ends the wait. An add-on that only starts its session (online_ext_session(1)) and reports nothing
+// gets the game's failure window after 20 seconds. online_ext_session tells the game about the squad; it is not the answer.
+// create, join, friends and leave run on the game's UI thread, inside the squad screen hook: return at once and hand slow work to
+// your own thread.
 typedef struct {
     unsigned size;                                     // sizeof(OnlineAddon) as the add-on built it, so the struct can grow
     const char *name;                                  // for the log
@@ -365,10 +370,24 @@ typedef struct {
     int  (*create)(char *passcode, int passcode_cap);  // Create Private Squad: 1 = created, 0 = failed, 2 = pending
     int  (*join)(const char *passcode);                // Play in Private Squad: 1 = joined, 0 = failed, 2 = pending
     int  (*friends)(void);                             // Play with Friends: 1 = session started
-    void (*leave)(void);                               // the player left the add-on's squad
+    void (*leave)(void);                               // drop the pending create or join: called once when its wait times out (leaving the squad comes later)
 } OnlineAddon;
 int online_addon_register(const OnlineAddon *addon);        // 1 = accepted; reads only the fields that fit in size
 const OnlineAddon *online_addon(void);                      // the registered add-on (fields it lacked are zero), or NULL
+// A toast with the add-on's own words (1 to 46 printable ASCII characters, one line), shown by the game's own toast while the
+// squad screen is open (mod_native_ui.c). 1 when accepted; 0 when no add-on is registered or the text is not valid. The latest
+// request wins while one has not been shown yet.
+int online_addon_toast(const char *text);
+// The add-on's answer to a pending create or join (mod_native_ui.c): ONLINE_ADDON_OK when the squad is up, ONLINE_ADDON_FAILED when it
+// is not. Every create or join opens a wait with a number. online_addon_wait() is the number of the open wait, 0 when none is open; read it
+// inside create or join, which run right after the wait opens, on the same thread, and pass it back to online_addon_report. Only a wait
+// that is open and has no answer yet takes one, once, so a late answer of an attempt that timed out cannot settle a retry. text, only
+// with ONLINE_ADDON_FAILED, may be NULL: the words of the failure window (1 to 75 printable ASCII characters, a newline is allowed);
+// without it the game's own failure text is shown. 1 when accepted; 0 when no add-on is registered, wait is 0, the text is not valid
+// for the answer, or when no wait is open or it already has its answer.
+enum { ONLINE_ADDON_FAILED = 0, ONLINE_ADDON_OK = 1 };
+unsigned online_addon_wait(void);
+int online_addon_report(unsigned wait, int ok, const char *text);
 int online_mode_setting(void);                              // online_route.c: the Online mode as set (ONLINE_*), for the menu row
 void online_route_close(void);                             // online_route.c: no patch set on this game build: Off
 int online_route_apply(void);                               // online_route.c, once at start: fill the table; 1 = an option is ours
@@ -401,6 +420,22 @@ int party_slot_listen(void (*fn)(int slot, int reserved));  // told of each entr
 void party_slots_reset(void);                               // back at the title: every entry released
 int sim_text_wanted(const char *key);                       // sim_text.c: key is the text file our lines go in (NULL: any)
 int sim_text_serve(const char *key, const char *mount, const char *base, char *out, size_t cap);
+const char *sim_text_mount(void);                           // sim_text.c: the RomFS mount its text file came from
+// The squad's BLADEs (sim_roster.c the pool and the squad, sim_build.c what each has played to, sim_looks.c looks)
+int sim_roster_squad(const char **names, int *divs, int *ids, int cap);   // sim_roster.c: the squad now
+void sim_roster_look_key(int id, uint64_t *key, int *sex_hint);   // sim_roster.c: a BLADE's look seed, name hint
+double sim_roster_days(void);                               // sim_roster.c: days since the roster was made (levels grow)
+void sim_build_name_traits(int id, unsigned *lv, int *quote);   // sim_build.c: what a BLADE's name follows
+int sim_build_level(int id);                                // sim_build.c: a BLADE's level
+int sim_build_arrived(int id);                              // sim_build.c: 1 once a BLADE is on Mira (latecomers)
+void sim_build_init(Cpu *c);                                // sim_build.c: read class, gear, arts, comment tables (once)
+void sim_build_put(uint8_t *block, uint64_t key);           // sim_build.c: level, class, gear, arts, profile into a record
+int sim_build_ready(void);                                  // sim_build.c: the tables were read and look right
+int sim_looks_ready(void);                                  // sim_looks.c: the creator's lists were read
+void sim_looks_init(Cpu *c);                                // sim_looks.c: read the creator's lists (once, in the world)
+void sim_look_put(uint8_t *avatar, uint64_t key, int sex_hint);   // sim_looks.c: a BLADE's look into its avatar block
+unsigned sim_table_cell(Cpu *c, unsigned table, const char *col, unsigned id);   // sim_tables.c: a game table cell
+unsigned sim_table_number(uint32_t hash);                   // sim_tables.c: a table's list number by name hash, or ~0u
 void frame_step_init(void);                                // after rt_patches_init: the real-time step's first value
 int frame_step_realtime(void);                             // the real-time step is on: presents ignore the interval
 int frame_rate_paced(void);                                // XCX: the game runs at the frame limit (frame_rate.c)

@@ -97,20 +97,21 @@ int main(void) {
     CHECK(online_route_apply() == 1 && online_mode() == ONLINE_HYBRID);
     for (int o = 0; o < OPT_COUNT; o++) CHECK(online_owner(o) == (o == OPT_FRIENDS ? OWN_EXT : SIMV(o)));
 
-    // Hybrid keeps the division squad simulated: an add-on that registers Connect to Server and Join Your Division
-    // too gets only the rest.
+    // Hybrid keeps Quick Assignment's squad simulated: an add-on that registers Connect to Server, that card and
+    // the squad's records too gets only the rest.
     reset("hybrid");
     a = fake();
-    a.options = PRIVATE | 1u << OPT_CONNECT | 1u << OPT_QUICK;
+    a.options = PRIVATE | 1u << OPT_CONNECT | 1u << OPT_QUICK | 1u << OPT_MEMBERS;
     CHECK(online_addon_register(&a) == 1);
     CHECK(online_route_apply() == 1);
     for (int o = 0; o < OPT_COUNT; o++) CHECK(online_owner(o) == (PRIVATE & 1u << o ? OWN_EXT : SIMV(o)));
     // ... while Co-op hands them over.
     reset("coop");
     a = fake();
-    a.options = PRIVATE | 1u << OPT_CONNECT | 1u << OPT_QUICK;
+    a.options = PRIVATE | 1u << OPT_CONNECT | 1u << OPT_QUICK | 1u << OPT_MEMBERS;
     CHECK(online_addon_register(&a) == 1);
-    CHECK(online_route_apply() == 0 && online_owner(OPT_CONNECT) == OWN_EXT && online_owner(OPT_QUICK) == OWN_EXT);
+    CHECK(online_route_apply() == 0 && online_owner(OPT_CONNECT) == OWN_EXT && online_owner(OPT_QUICK) == OWN_EXT &&
+          online_owner(OPT_MEMBERS) == OWN_EXT);
 
     // Simulated and Off: a registered add-on serves nothing.
     reset("simulated");

@@ -18,14 +18,14 @@ Two kinds of mod, as the library's index-3.json lists them (INDEX_FILE):
          moved up there if it should win.
 A game-file mod comes from its author's page as a zip or RAR (installer/archive.py), ideally in the Switch layout:
 romfs/<path>, or romfs/mod/<path> for mods made for the XCXDE mod loader, possibly inside top folders
-(atmosphere/contents/<title id>/romfs). exefs/ (Switch code) is not used. An archive without a romfs folder is read
-by installer/mod_layout.py, which finds the game's folders in it by the install's own game files and says what it will
+(atmosphere/contents/<title id>/romfs). exefs/ (Switch code) is not used. An archive without a romfs folder is read by
+installer/mod_layout.py, which finds the game's folders in it by the install's own game files and says what it will
 install; the window shows that before anything is written. The files the game reads from the mod's own folder (mod.json,
-cheats/, minimap/: mod_layout.MOD_ROOT) go to mods/<id>/ beside romfs/, from beside the archive's romfs folder. A
-library download must match the library's size and SHA-256 before anything is unpacked. Some sites allow downloads only
-from their own page ("download": "manual" in the index): the player downloads the file there and picks it, and the same
-size and SHA-256 check applies. A mod unpacked into mods/ by hand in any of those layouts is moved to mods/<id>/romfs
-the next time the mods are listed (normalise).
+cheats/, minimap/, collectopedia/: mod_layout.MOD_ROOT) go to mods/<id>/ beside romfs/, from beside the archive's romfs
+folder. A library download must match the library's size and SHA-256 before anything is unpacked. Some sites allow
+downloads only from their own page ("download": "manual" in the index): the player downloads the file there and picks
+it, and the same size and SHA-256 check applies. A mod unpacked into mods/ by hand in any of those layouts is moved to
+mods/<id>/romfs the next time the mods are listed (normalise).
 
 A library entry may come in parts ("parts" in the index): a full version and optional pieces, each its own file, as
 mods on Nexus Mods often do. Each part the player installs is a mod of its own, <entry id>.<part id>, so it switches
@@ -235,12 +235,12 @@ def is_link(path):
 
 
 def lift_root_files(old, final):
-    """Moves what the game reads from a mod's own folder (mod_layout.MOD_ROOT: mod.json, cheats/, minimap/) from old,
-    the folder that holds the mod's romfs folder, to final, the mod's folder (old itself: a name in another case gets
-    the game's spelling), where nothing of that name is yet. Names match in any case (the exact spelling first, else the
-    first in sorted order). Runs before the romfs folder moves (and, for a folder named after the mod, before it is
-    renamed), so a failed move (an OSError) leaves the romfs folder where the next listing finds it again and
-    retries."""
+    """Moves what the game reads from a mod's own folder (mod_layout.MOD_ROOT: mod.json, cheats/, minimap/,
+    collectopedia/) from old, the folder that holds the mod's romfs folder, to final, the mod's folder (old itself: a
+    name in another case gets the game's spelling), where nothing of that name is yet. Names match in any case (the
+    exact spelling first, else the first in sorted order). Runs before the romfs folder moves (and, for a folder named
+    after the mod, before it is renamed), so a failed move (an OSError) leaves the romfs folder where the next listing
+    finds it again and retries."""
     names = sorted(p.name for p in old.iterdir())
     for entry in mod_layout.MOD_ROOT:
         want = entry.rstrip('/')
@@ -550,8 +550,8 @@ def preview(dest, path, top=None, layout=None):
 
 def unpack_romfs(path, folder, dest=None, plan=None, layout=None):
     """Unpacks an archive's game files into folder/romfs/ by plan (default: preview's against dest), and the files the
-    game reads from the mod's own folder (mod.json, cheats/, minimap/) into folder; folder exists and is empty. Returns
-    the number of files."""
+    game reads from the mod's own folder (mod.json, cheats/, minimap/, collectopedia/) into folder; folder exists and is
+    empty. Returns the number of files."""
     p = plan or preview(dest or folder, path, layout=layout)
     picks = {name: 'romfs/' + g for name, g in p.files.items()}
     picks.update(p.root_files)

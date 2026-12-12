@@ -127,6 +127,7 @@ static char save_dir[1100];
 static char runtime_owners[MAX_OWNERS][64];   // mod_state_owner: sections always read, whatever mods are on
 static int nruntime_owners;
 static uint32_t loads;          // bumped whenever the state is replaced (mod_state_loads)
+static uint32_t switches;       // bumped when the enabled mods change (mod_state_switches)
 static _Thread_local uint32_t cur_reward;   // the mod reward row this thread's grant tested last (0: a game row)
 
 static int enabled(void) {
@@ -797,6 +798,49 @@ uint64_t mod_collect_reward_flag(uint64_t id) {
     return MOD_COLLECT_REWARD(v - MOD_COLLECT_REWARD_BASE);
 }
 
+static int collect_row_cmp(const void *a, const void *b) {
+    const ModCollectRow *x = a, *y = b;
+    int c = strcmp(x->owner, y->owner);
+    return c ? c : strcmp(x->name, y->name);
+}
+
+int mod_collect_rows(ModCollectRow *out, int cap) {
+    if (!enabled()) return 0;
+    int n = 0, total = 0;
+    plat_mutex_lock(&lock);
+    init_once();
+    for (int i = 0; i < ndecls; i++) {
+        if (decls[i].kind != K_COLLECT) continue;
+        total++;
+        if (!out || n >= cap) continue;
+        ModCollectRow *r = &out[n++];
+        memset(r, 0, sizeof *r);
+        snprintf(r->owner, sizeof r->owner, "%s", decls[i].owner);
+        snprintf(r->name, sizeof r->name, "%s", decls[i].name + strlen("collect/"));
+        r->row = decls[i].id;
+    }
+    if (n) {
+        // the held values, in one pass over the stored values: a row found by (owner, name) in the sorted rows
+        static const char *const prefix[3] = {MOD_COLLECT_HELD, MOD_COLLECT_HELD_B, MOD_COLLECT_HELD_C};
+        qsort(out, (size_t)n, sizeof *out, collect_row_cmp);
+        for (int i = 0; i < nvals; i++) {
+            if (!vals[i].runtime || strncmp(vals[i].name, "held", 4)) continue;
+            for (int k = 0; k < 3; k++) {
+                size_t pl = strlen(prefix[k]);
+                if (strncmp(vals[i].name, prefix[k], pl)) continue;
+                ModCollectRow key;
+                snprintf(key.owner, sizeof key.owner, "%s", vals[i].owner);
+                snprintf(key.name, sizeof key.name, "%s", vals[i].name + pl);
+                ModCollectRow *r = bsearch(&key, out, (size_t)n, sizeof *out, collect_row_cmp);
+                if (r) r->held[k] = vals[i].value;
+                break;
+            }
+        }
+    }
+    plat_mutex_unlock(&lock);
+    return out ? n : total;
+}
+
 void mod_reward_begin(void) { cur_reward = 0; }
 
 uint64_t mod_reward_test(uint64_t index, uint64_t word, uint64_t mask) {
@@ -1242,6 +1286,7 @@ static void follow_enabled_list(char *list) {
         i--;
     }
     loads++;   // a feature may have come or gone with its values
+    switches++;
     rt_log("mods: the enabled mods changed: %d with a mod.json", nmods);
 }
 
@@ -1433,6 +1478,13 @@ void mod_state_set_value(const char *owner, const char *name, uint32_t v) {
 uint32_t mod_state_loads(void) {
     plat_mutex_lock(&lock);
     uint32_t n = loads;
+    plat_mutex_unlock(&lock);
+    return n;
+}
+
+uint32_t mod_state_switches(void) {
+    plat_mutex_lock(&lock);
+    uint32_t n = switches;
     plat_mutex_unlock(&lock);
     return n;
 }

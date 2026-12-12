@@ -28,6 +28,16 @@ int test_key_set(const char *name) { (void)name; return 0; }
 const char *test_key(const char *name) { (void)name; return NULL; }
 void session_answers_log(void) {}
 void party_slots_reset(void) {}
+// The squad's BLADEs (sim_roster.c, sim_build.c, sim_looks.c): the Player List records, which the check never fills.
+int sim_roster_squad(const char **names, int *divs, int *ids, int cap) { (void)names, (void)divs, (void)ids, (void)cap; return 0; }
+void sim_roster_look_key(int id, uint64_t *key, int *sex_hint) { (void)id, *key = 0, *sex_hint = 0; }
+int sim_build_level(int id) { (void)id; return 1; }
+void sim_build_init(Cpu *c) { (void)c; }
+void sim_build_put(uint8_t *block, uint64_t key) { (void)block, (void)key; }
+void sim_looks_init(Cpu *c) { (void)c; }
+void sim_look_put(uint8_t *avatar, uint64_t key, int sex_hint) { (void)avatar, (void)key, (void)sex_hint; }
+int sim_looks_ready(void) { return 1; }
+int sim_build_ready(void) { return 1; }
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -41,7 +51,8 @@ int main(void) {
     online_ext_session(0);
     CHECK(online_session() == SESSION_NONE && !online_ext_on());
 
-    // Hybrid: the division squad joined, then the add-on's session. Ours is reported first; the add-on's still shows.
+    // Hybrid: Quick Assignment's squad joined, then the add-on's session. Ours is reported first; the add-on's
+    // still shows.
     join("check");
     CHECK(online_session() == SESSION_SIM && !online_ext_on());
     online_ext_session(1);

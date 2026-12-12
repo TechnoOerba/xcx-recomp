@@ -33,6 +33,9 @@ static const Line lines[] = {
     {TIPS, 1947596136u, "Your squad is simulated on this system.\nNo internet connection is needed."},
     // Tutorial: Online Mode and Offline Mode, the membership line
     {TIPS, 2198958457u, "Your squad is simulated on this system,\nso no internet connection is needed."},
+    // Squad screen: Quick Assignment's description (the game's own name for the card stays)
+    {SCREENS, 3024467750u, "Join a squad of BLADEs from across Mira.\n"
+                           "Recommended for players who want\nto enjoy the game at their own pace."},
     // Messages
     {SCREENS, 1549847829u, "Online mode is required to join a squad.\n(You can join a squad at any time from\n"
                            "Main Menu > Online > Connect to Server.)"},
@@ -54,11 +57,21 @@ static unsigned card_options(uint32_t table, uint32_t row) {
     }
 }
 
-// The line is for this run: no card it speaks for is served by an add-on.
+// A card's own line (its name or description) says what simulated online does with that card, so it is written only
+// while the card is ours: the card's option, 0 for other lines.
+static unsigned card_ours(uint32_t table, uint32_t row) {
+    if (table != SCREENS) return 0;
+    switch (row) {
+    case 3024467750u: return 1u << OPT_QUICK;   // Quick Assignment's description
+    default: return 0;
+    }
+}
+
+// The line is for this run: no card it speaks for is served by an add-on, and the card it describes is ours.
 static int for_world(int k) {
-    unsigned opts = card_options(lines[k].table, lines[k].row);
+    unsigned opts = card_options(lines[k].table, lines[k].row), mine = card_ours(lines[k].table, lines[k].row);
     for (int o = 0; o < OPT_COUNT; o++)
-        if (opts & 1u << o && online_owner(o) == OWN_EXT) return 0;
+        if ((opts & 1u << o && online_owner(o) == OWN_EXT) || (mine & 1u << o && !sim_owns(o))) return 0;
     return 1;
 }
 
@@ -151,10 +164,15 @@ int sim_text_wanted(const char *key) {
     return (!key || !strcmp(key, TEXT_KEY)) && sim_online_active();   // the switch as the run started
 }
 
+// The RomFS mount the game's text file came from: sim_build.c reads the game's other files from the same one.
+static char seen_mount[64];
+const char *sim_text_mount(void) { return seen_mount[0] ? seen_mount : NULL; }
+
 // The file with our lines, made from base (a host path: a text mod's copy or merge) or, without one, the game's own
 // copy from its archive, written to <profile>/sim-online/ and its path copied to out. 0 when it can't be made: the
 // caller serves what it would have served anyway.
 int sim_text_serve(const char *key, const char *mount, const char *base, char *out, size_t cap) {
+    if (mount) snprintf(seen_mount, sizeof seen_mount, "%s", mount);
     const RtConfig *cfg = rt_config();
     if (!cfg || !cfg->profile) return 0;
     uint64_t t0 = plat_now_ms();

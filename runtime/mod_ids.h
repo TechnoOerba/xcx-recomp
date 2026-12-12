@@ -93,6 +93,9 @@ typedef struct {
     int before;
 } ModIdRegion;
 int mod_ids_regions(ModIdRegion *out, int cap);
+// The folder (its name in romfs-enabled.txt) of the enabled mod whose mod.json id is mod, into out: 1, or 0 and "" when
+// no enabled mod.json has that id (or the folder doesn't fit cap).
+int mod_ids_folder(const char *mod, char *out, size_t cap);
 // Line i (from 0) of what the hand-out did, for the Mods tab; 0 past the
 // last: first a line per mod ("ashen-shoal: regions 24, 25; 46 flag(s), ...; 0 moved from its own number(s)"), then
 // one per number moved or name that got none. *kind: 0 nothing moved, 1 moved, 2 a name that got none.

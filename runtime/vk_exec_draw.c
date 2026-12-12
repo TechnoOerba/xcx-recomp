@@ -26,6 +26,7 @@
 #include "host.h"
 #include "nvn_api.h"
 #include "nvn_hmap.h"
+#include "scene_camera.h"
 #include "test_hooks.h"
 #include "vk.h"
 #include "appendage_glyph.h"
@@ -2444,8 +2445,9 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart, uint32
         B.st = s, B.st_valid = 1;
     }
     vk_bokeh_draw(ex);         // the scene projection, while far bokeh is on (vk_bokeh.c)
-    if (TEST_HOOKS_ON())       // the camera for the test hooks (world_probe.c)
-        world_probe_note_draw(ex->ubo[0][0].addr, ex->ubo[0][0].size, __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED));
+    if (__atomic_load_n(&scene_camera_on, __ATOMIC_RELAXED))   // the scene camera, once asked for (scene_camera.c)
+        scene_camera_note_draw(ex->ubo[0][0].addr, ex->ubo[0][0].size,
+                               __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED));
     vk_upscale_draw(ex, count);   // the scene camera and the jitter (vk_upscale.c)
     vk_mvsurvey_draw(ex);
     vk_mvprev_draw(ex);

@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # The files of simulated online that write a file, and what: each one's files live in <profile>/sim-online/.
 WRITERS = {
     'runtime/sim_text.c': 'common_ms.bdat, the text file with our sentences in, rebuilt at every start',
+    'runtime/sim_roster.c': "roster.txt, the pool's seed and when it was made",
 }
 WRITE_CALLS = re.compile(r'\b(plat_file_write\w*|plat_file_mkdir\w*|plat_file_rename\w*|plat_file_delete\w*|'
                          r'plat_file_open\w*|fopen|fwrite|_wfopen|CreateFile\w*|rename|remove|unlink)\s*\(')

@@ -51,9 +51,12 @@ int rt_render_job(Cpu *c);                 // render_lists.c: the render job and
 void rt_render_list_open(Cpu *c);
 void rt_render_list_close(Cpu *c);
 int rt_render_list_flip(Cpu *c);
+int rt_map_objects_frame(Cpu *c);       // render_lists.c: the map objects' frame step waits for their manager
 // Entry hook of the native Online screens (recomp/native_ui.py). Nonzero: the call is answered (result in x0) and the
 // generated function returns at once.
 int rt_native_ui_hook(unsigned id, Cpu *c);
+// Once from rt_boot after sim_online_init(): the Online mode is applied and the route is fixed (native_ui_adapter.c).
+void rt_native_ui_route_fixed(void);
 void rt_dispatch(Cpu *c);                 // call function at c->pc
 void rt_spin_gate(Cpu *c, uint64_t head);  // a pass of a spin wait loop (kernel.c, recomp/patches.py `spin`)
 void rt_svc(Cpu *c, uint32_t imm, uint64_t pc);

@@ -1,4 +1,4 @@
-// Target lines (target_lines.c reads the fighters, ui/menu.cpp target_lines_draw draws the arcs): XCX_TARGET_LINES
+// Target lines (target_lines.c picks the arcs, target_arcs.c shapes them, vk_lines.c draws them): XCX_TARGET_LINES
 #pragma once
 #include <stdint.h>
 
@@ -11,5 +11,5 @@ typedef struct {
 } RtTargetLine;
 int rt_target_lines_available(void);   // this game build has the addresses (the 2.0.0 update)
 int rt_target_lines_mode(void);        // 0 off, 1 enemies on you, 2 only enemies, 3 all
-int rt_target_lines_live(void);        // on and the player fights: the overlay runs its frame
+int rt_target_lines_live(void);        // on and the player fights
 int rt_target_lines(int mode, RtTargetLine *out, int max);   // the arcs to draw now (0 outside fights)

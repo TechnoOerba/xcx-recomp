@@ -1,5 +1,6 @@
-"""runtime/battle_actors.c and runtime/target_lines.c through tests/target_lines_check.c: who fights and who targets
-whom on a fake game memory, and the arcs each value of the Target lines setting gives. No game files.
+"""runtime/battle_actors.c, target_lines.c and target_arcs.c through tests/target_lines_check.c: who fights and who targets
+whom on a fake game memory, the arcs each value of the Target lines setting gives, and their shape and motion. No game
+files.
 
     python tests/target_lines_test.py      (needs clang: MSYS2 UCRT64, or XCX_CLANG=<path to clang>; it skips without
                                             one, unless XCX_REQUIRE_CLANG=1, as on CI, makes that a failure)

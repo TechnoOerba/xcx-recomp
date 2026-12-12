@@ -1,8 +1,8 @@
 # Target lines
 
 In a busy fight it is hard to tell who is attacking whom. Target lines draw an arc from each fighter to the one it is
-attacking, colored by side, so a crowded fight reads at a glance. The game has nothing like it; the arcs are drawn by
-our overlay.
+attacking, colored by side, so a crowded fight reads at a glance. The game has nothing like it. The arcs are drawn into
+the game's picture under its interface: speech bubbles, damage numbers and names cover them.
 
 **Target lines** (the F1 menu's Game tab, **Battle** group; `target_lines` in the `[game]` section of `xcx.ini`):
 
@@ -14,7 +14,7 @@ our overlay.
 | `all` (*All*) | every fighter's arc, your party's included |
 
 Your party's arcs are light blue (the HUD's TP blue) and enemies' arcs red. Each arc has a soft wide stroke under a
-2-pixel core (at 720 lines, scaled with the window) and tapers to a point at both ends. A party arc comes out of the
+2-pixel core (at 720 lines, scaled with the game's picture) and tapers to a point at both ends. A party arc comes out of the
 fighter at half opacity and stays a little see-through (85%), and enemies' arcs are drawn over the party's, so an attack
 on the party stands out. The arc of an enemy attacking you is thicker, so it reads without its color too.
 
@@ -43,18 +43,24 @@ the picture or over it, that end slides down its body, just far enough to stay i
 ## Limits
 
 - A fighter that joins a fight gets its arc within a quarter second (see "How it works").
-- The arcs follow the camera of the last frame drawn, one frame behind the game's own camera while it moves.
+- The arcs are not hidden by what stands in front of the fighters: a tree or a hill is behind them.
+- A frame in which the game draws no interface at all has no arcs either.
+- The fighters' positions are read while the frame is drawn, and the game may be working on the next one by then: an end
+  can be a frame ahead of a fighter that moves fast.
 
 ## How it works
 
 `runtime/battle_actors.c` reads the game's actor registry with plain memory reads; no game code is called and nothing is
 written. Each actor keeps its current target as a handle at +0x138, an in-fight flag in its flags at +0xb6 and, through
 its model, world points at the middle and the top of its body. Pressing attack sets that flag on your character at once,
-before the enemy's. The party leader comes from the party's first slot. `runtime/target_lines.c` picks the arcs the
-setting asks for. `runtime/ui/menu.cpp` (`target_lines_draw`) projects each arc with the scene camera of the last frame
-drawn (`runtime/scene_camera.c`) and draws it with the overlay, under the overlay's own windows. The overlay's frame
-runs while arcs can show (the leader fights), and the camera is captured only then: the capture starts when the leader's
-fight starts and stops a second after it ends.
+before the enemy's. The party leader comes from the party's first slot. `runtime/target_lines.c` picks the arcs the setting asks for and `runtime/target_arcs.c` gives them their
+shape and motion.
+
+`runtime/vk_lines.c` draws them. The game draws its whole interface into the window image, after the one draw that
+brings the finished scene there (the draw the test hooks' hide-UI option keeps, known by its program). The arcs go in
+right after that draw, so everything the game draws later covers them. At that point the frame's scene is drawn, so
+the arcs use this frame's own camera (`runtime/scene_camera.c`). The camera is captured only while arcs can show: the
+capture starts when the leader's fight starts and stops a second after it ends.
 
 Cost, measured on the overlay's thread in a suid fight with the whole party: drawing the arcs (the reads, the projection
 and the arcs' geometry) takes about 31 microseconds a frame on average, at most about 270. The frames read only the

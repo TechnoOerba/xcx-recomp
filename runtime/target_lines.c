@@ -2,8 +2,8 @@
 // from each fighter to its current target, colored by side, so a crowded fight reads at a glance; on_you shows only
 // the enemies whose target is the character the player controls (or their Skell), enemies every enemy's arc and none
 // of the party's (the party's short arcs beside their target can read as busy). This file picks the arcs from the
-// fighters battle_actors.c reads; ui/menu.cpp draws them (target_lines_draw) with the scene camera from
-// scene_camera.c. No game code is called; off reads nothing. XCX DE 2.0.0 only.
+// fighters battle_actors.c reads; target_arcs.c gives them their shape and vk_lines.c draws them under the game's
+// interface, with the scene camera from scene_camera.c. No game code is called; off reads nothing. XCX DE 2.0.0 only.
 #include "battle_actors.h"
 #include "cfg.h"
 #include "host.h"
@@ -47,8 +47,8 @@ static int early_target(uint32_t h, BattleActor *out) {
     return out->fighting || !early.fought;
 }
 
-// Whether the arcs may show now: the setting is on and the player's own character fights (a few reads, so the overlay
-// can ask every frame whether to draw at all: ui/menu.cpp target_lines_live). Overlay thread only.
+// Whether the arcs may show now: the setting is on and the player's own character fights (a few reads, so
+// vk_lines.c can ask every frame whether to draw at all). One thread only: the one that prepares the draws.
 int rt_target_lines_live(void) {
     if (!rt_target_lines_mode()) return 0;
     if (battle_actor_fights(battle_actor_leader())) return 1;
@@ -58,8 +58,8 @@ int rt_target_lines_live(void) {
 
 // The arcs to draw now: party and enemies in this fight with a target that is in it too (mode 3), only the enemies
 // (mode 2), or only enemies whose target is the leader (mode 1). The leader's own target counts from the attack on.
-// Returns the count (at most max); 0 outside fights, with the setting off, or while a cutscene or movie plays. Overlay
-// thread only (the fighters are kept).
+// Returns the count (at most max); 0 outside fights, with the setting off, or while a cutscene or movie plays. One
+// thread only, as rt_target_lines_live (the fighters are kept).
 int rt_target_lines(int mode, RtTargetLine *out, int max) {
     // Finding the fighters reads every loaded actor (about 45 near a fight: about 47 us), so it runs every WALK_NS and
     // the frames between read only the ones found. A fighter that joins shows from the next walk, inside the arc's

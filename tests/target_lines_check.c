@@ -1,9 +1,11 @@
 // runtime/battle_actors.c and runtime/target_lines.c on a fake game memory, for tests/target_lines_test.py: the actor
 // registry's walk, handles with their serials (on foot and the second block), the leader on foot and in a Skell, which
-// arcs each value of the setting gives, and fighters that join, fall or change target between two walks. No game files.
+// arcs each value of the setting gives, fighters that join, fall or change target between two walks, and the arcs'
+// shape and motion (runtime/target_arcs.c). No game files.
 #include <stdio.h>
 #include "../runtime/battle_actors.c"
 #include "../runtime/target_lines.c"
+#include "../runtime/target_arcs.c"
 
 static int fails, checks;
 #define WANT(cond, ...)                                                                                               \
@@ -90,7 +92,7 @@ static void set(const char *v) { setting = v, version++; }
 
 static RtTargetLine L[64];
 // the arcs a frame later, and after the next walk
-static int arcs(void) {   // as the overlay's frame asks (ui/menu.cpp)
+static int arcs(void) {   // as each frame asks (vk_lines.c)
     now += 16000000;
     return rt_target_lines_live() ? rt_target_lines(rt_target_lines_mode(), L, 64) : 0;
 }
@@ -101,7 +103,134 @@ static int kinds(int n, int kind) {
     return c;
 }
 
+// ---- the shape (target_arcs.c): a camera at the origin looking down -z, 90 degrees high, over a 1280 x 720 picture
+static const float CAM[24] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.5625f, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, -0.1f};
+static TargetArcVertex V[TARGET_ARCS_VERTICES];
+static int drawn_at(uint64_t t, const RtTargetLine *l, int n) { return target_arcs(l, n, CAM, 1280, 720, t, V); }
+static RtTargetLine line_to(int kind, uint32_t from, uint32_t to, float x0, float x1) {
+    return (RtTargetLine){{x0, 0, -10}, {x1, 0, -10}, -1.2f, -1.2f, kind, from, to};
+}
+// the stroke's farthest point to the right, its widest half width and strongest opacity, of the vertices [a, b)
+static float far_x(int a, int b) { float x = -1e9f; for (; a < b; a++) if (V[a].x > x) x = V[a].x; return x; }
+static float widest(int a, int b) { float w = 0; for (; a < b; a++) if (V[a].half > w) w = V[a].half; return w; }
+static uint32_t strongest(int a, int b) { uint32_t o = 0; for (; a < b; a++) if (V[a].rgba >> 24 > o) o = V[a].rgba >> 24; return o; }
+
+static void shape(void) {
+    const uint64_t MS = 1000000, t0 = 50000 * MS;
+    RtTargetLine a = line_to(RT_TL_PARTY, 1, 2, -5, 5), b = line_to(RT_TL_ENEMY, 2, 1, 5, -5);
+    const float right = 640 + 5 * 36;   // 5 m to the right at 10 m away
+    WANT(drawn_at(t0 - 100 * MS, &a, 0) == 0 && !target_arcs_fading(t0 - 100 * MS), "no arcs: something to draw");
+    // the draw-on: 1.2 s, behind the even pace at first, there at the end
+    int n = drawn_at(t0, &a, 1);
+    for (int i = 1; i <= 37; i++) n = drawn_at(t0 + (uint64_t)i * 16 * MS, &a, 1);
+    const float half_way = far_x(0, n);
+    WANT(half_way > 640 - 5 * 36 && half_way < 640, "half the time: the end at %.0f", half_way);
+    for (int i = 38; i <= 80; i++) n = drawn_at(t0 + (uint64_t)i * 16 * MS, &a, 1);
+    WANT(n == 2 * 2 * TARGET_ARC_POINTS + 2, "one whole arc: %d vertices", n);
+    WANT(fabsf(far_x(0, n) - right) < 3, "drawn: the end at %.1f, not %.1f", far_x(0, n), right);
+    WANT(V[0].half < 0.51f && V[n - 1].half < 0.51f && V[0].rgba >> 24 == 0 && V[n - 1].rgba >> 24 == 0, "no point at the ends");
+    WANT(fabsf(widest(2 * TARGET_ARC_POINTS + 2, n) - 1) < 0.01f, "the core's half width %.2f", widest(2 * TARGET_ARC_POINTS + 2, n));
+    WANT(strongest(0, n) == (uint32_t)(235 * 0.85f), "the party's strongest: %u", strongest(0, n));
+    WANT((V[n - 60].rgba & 0xffffff) == (106u | 203u << 8 | 251u << 16), "the party's color %06x", V[n - 60].rgba & 0xffffff);
+    int bad = 0;
+    for (int i = 0; i < n; i++) bad += !isfinite(V[i].x) || !isfinite(V[i].y) || fabsf(V[i].across) < V[i].half;
+    WANT(!bad, "%d bad vertices", bad);
+    uint64_t t = t0 + 80 * 16 * MS;
+
+    // a pair that attack each other: two arcs, the enemy's after the party's whatever the order they come in
+    const RtTargetLine pair[2] = {b, a};
+    for (int i = 0; i < 80; i++) n = drawn_at(t += 16 * MS, pair, 2);
+    const int one = 2 * 2 * TARGET_ARC_POINTS + 2;
+    WANT(n == 2 * one + 2, "a pair: %d vertices", n);
+    WANT((V[10].rgba & 0xff) == 106 && (V[n - 60].rgba & 0xff) == 232, "the enemy's arc is not on top");
+    // and they lie apart: the enemy's rises higher, seen from the side; each leans to its own right, seen along it
+    const int mid = TARGET_ARC_POINTS - 1;   // a strip's middle point: the first of its two vertices
+    const float up = V[mid].y - V[one + 2 + mid].y;
+    WANT(up > 8 && up < 20, "the enemy's arc is %.1f px higher", up);
+    WANT(V[mid].rgba >> 24 == (uint32_t)(56 * 0.85f), "the party's middle: opacity %u", V[mid].rgba >> 24);
+    WANT(V[16].rgba >> 24 < V[mid].rgba >> 24, "the party's arc does not start fainter");
+    {
+        RtTargetLine in = a, back = b;
+        in.from[0] = in.to[0] = back.from[0] = back.to[0] = 0;
+        in.from[2] = back.to[2] = -14, in.to[2] = back.from[2] = -6;
+        const RtTargetLine along[2] = {in, back};
+        for (int i = 0; i < 80; i++) n = drawn_at(t += 16 * MS, along, 2);
+        float left = 1e9f, right_x = -1e9f;
+        for (int i = 0; i < n; i++) {
+            if ((V[i].rgba & 0xff) == 106) left = fminf(left, V[i].x);
+            else right_x = fmaxf(right_x, V[i].x);
+        }
+        const float apart = fabsf(left - 640) + fabsf(right_x - 640);
+        WANT(apart > 25, "along the view the pair is %.1f px apart", apart);
+        for (int i = 0; i < 80; i++) n = drawn_at(t += 16 * MS, pair, 2);   // back to the side
+    }
+
+    // a change of target: the end goes over, half way in the middle of the time, and the arc is not drawn on again
+    a = line_to(RT_TL_PARTY, 1, 3, -5, 1);
+    n = drawn_at(t += 16 * MS, &a, 1);
+    WANT(fabsf(far_x(0, one) - right) < 3, "a new target: the end jumped to %.1f", far_x(0, one));
+    for (int i = 0; i < 31; i++) n = drawn_at(t += 16 * MS, &a, 1);   // 0.5 of 1 s
+    WANT(n == one && fabsf(far_x(0, n) - (640 + 3 * 36)) < 8, "half way: %d vertices, the end at %.1f", n, far_x(0, n));
+    for (int i = 0; i < 35; i++) n = drawn_at(t += 16 * MS, &a, 1);
+    WANT(fabsf(far_x(0, n) - (640 + 36)) < 3, "turned: the end at %.1f", far_x(0, n));
+
+    // an attack on the player is thicker, also when it turns into one with the same target (out of a Skell)
+    for (int i = 0; i < 80; i++) n = drawn_at(t += 16 * MS, &b, 1);
+    b.kind = RT_TL_ON_YOU;
+    for (int i = 0; i < 40; i++) n = drawn_at(t += 16 * MS, &b, 1);
+    WANT(n == one && fabsf(widest(2 * TARGET_ARC_POINTS + 2, n) - 1.5f) < 0.01f, "on you: half width %.2f", widest(2 * TARGET_ARC_POINTS + 2, n));
+
+    // a long frame: the arc goes on. A real end: it fades within 150 ms, and a new one draws on again
+    n = drawn_at(t += 700 * MS, &b, 1);
+    WANT(n == one && V[n - 60].rgba >> 24 == 235, "a long frame drew the arc on again");
+    n = drawn_at(t += 75 * MS, &b, 0);
+    WANT(n == one && target_arcs_fading(t) && strongest(0, n) > 100 && strongest(0, n) < 130, "fading: %u", strongest(0, n));
+    n = drawn_at(t += 100 * MS, &b, 0);
+    WANT(n == 0 && !target_arcs_fading(t), "faded: %d vertices", n);
+    n = drawn_at(t += 16 * MS, &b, 1);
+    WANT(strongest(0, n) == 0, "back after its end: not drawn on again");
+
+    // a giant: the end at its chest over the picture slides down to 22% of the height, and no farther than its knees
+    RtTargetLine g = line_to(RT_TL_PARTY, 88, 1, -5, 5);
+    g.to[1] = 30, g.to_feet = -8;
+    t += 1000 * MS, drawn_at(t, &g, 0), drawn_at(t += 16 * MS, &g, 1);
+    for (int i = 0; i < 80; i++) n = drawn_at(t += 16 * MS, &g, 1);
+    WANT(fabsf(V[n - 1].y - 0.22f * 720) < 3, "a giant: the end at %.1f of 720", V[n - 1].y);
+
+    // behind the camera, cut by it part way, and every arc at once
+    RtTargetLine c = b;
+    c.from_id = 77, c.from[2] = 5, c.to[2] = 8;
+    t += 1000 * MS, drawn_at(t, &c, 0), drawn_at(t += 16 * MS, &c, 1);
+    for (int i = 0; i < 80; i++) n = drawn_at(t += 16 * MS, &c, 1);
+    WANT(n == 0, "behind the camera: %d vertices", n);
+    c.to[2] = -8;
+    for (int i = 0; i < 80; i++) n = drawn_at(t += 16 * MS, &c, 1);
+    bad = 0;
+    for (int i = 0; i < n; i++) bad += !isfinite(V[i].x) || !isfinite(V[i].y) || fabsf(V[i].x) > 4000 || fabsf(V[i].y) > 4000;
+    WANT(n > 4 && n < one && !bad, "from behind the camera: %d vertices, %d bad", n, bad);
+    static RtTargetLine many[TARGET_ARCS_MAX + 8];
+    for (int i = 0; i < TARGET_ARCS_MAX + 8; i++) many[i] = line_to(RT_TL_ENEMY, 100 + (uint32_t)i, 1, -5 + 0.1f * (float)i, 5);
+    for (int i = 0; i < 80; i++) n = drawn_at(t += 16 * MS, many, TARGET_ARCS_MAX + 8);
+    WANT(n == TARGET_ARCS_MAX * (one + 2) - 2 && n <= TARGET_ARCS_VERTICES, "all arcs: %d of %d", n, TARGET_ARCS_VERTICES);
+
+    // along the view: the arc comes down where it went up, and is round at its top instead of a spike
+    for (int lean = 0; lean < 20; lean++) {
+        RtTargetLine e = line_to(RT_TL_ON_YOU, 300 + (uint32_t)lean, 1, 0.1f * (float)(lean - 10), 0);
+        e.from[2] = -18, e.to[2] = -4;
+        t += 1000 * MS, drawn_at(t, &e, 0), drawn_at(t += 16 * MS, &e, 1);
+        for (int i = 0; i < 80; i++) n = drawn_at(t += 16 * MS, &e, 1);
+        float spike = 0;
+        for (int i = 0; i + 1 < n; i += 2) {   // a pair: the stroke's two sides at one point
+            const float reach = V[i].half + 1, x = V[i].x - V[i + 1].x, y = V[i].y - V[i + 1].y;
+            const int joint = i && V[i].x == V[i - 1].x && V[i].y == V[i - 1].y;   // of two strips: no area
+            if (!joint) spike = fmaxf(spike, sqrtf(x * x + y * y) / (2 * reach));
+        }
+        WANT(n > 40 && spike < 1.2f, "along the view %d: %d vertices, %.2f times as wide as the stroke", lean, n, spike);
+    }
+}
+
 int main(void) {
+    shape();
     const Who cross = actor(2, 0, 1), elma = actor(2, 0, 2), skell = actor(4, 1, 3);
     const Who foe = actor(5, 1, 10), foe2 = actor(5, 1, 20), idle = actor(5, 1, 30), prop = actor(7, 0, 40);
     drive(cross, 1);

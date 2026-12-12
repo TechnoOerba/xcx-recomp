@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 enum {
+    COOP_MAX_PEERS = 4,             // members of a room; their peer ids are 1 to COOP_MAX_PEERS
     COOP_WIRE_VERSION = 1,
     COOP_WIRE_HEADER = 16,          // bytes of header at the start of every datagram
     COOP_WIRE_PARTS_MAX = 16,       // a message is split into at most this many datagrams

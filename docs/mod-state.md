@@ -62,8 +62,9 @@ that slot (one made without the recomp, or with mod state off) is never applied.
 The file is JSON with keys in a fixed order: `format` (1), `mods` (one section per mod: `flags`, `rewards`,
 `version`), `player`, `save_time`, `slot`, any top-level parts this version doesn't know, `written_by`, and a
 `checksum`: FNV-1a 64-bit, as 16 hex digits, over every byte before the line that holds it. A file whose checksum
-doesn't match (a hand edit voids it), or whose `format` is newer than this version writes, is not used and is renamed
-to `state-<slot>.json.bad`, so it is never overwritten; the log says so.
+doesn't match (a hand edit voids it), or whose `format` is newer than this version writes, is not used; the log says so.
+It stays in place until a save is made in that slot: then it is renamed to `state-<slot>.json.bad`, so it is never
+overwritten.
 
 ## Rules
 

@@ -857,7 +857,14 @@ class ModState(unittest.TestCase):
         out = self.run_script(*self.load(), f'get 1 {FLAG}')
         self.assertEqual(self.answers(out, 'get'), [['1', '0']])
         self.assertTrue(any('newer version of the mod state' in line for line in out))
-        self.assertTrue((self.working / 'mods' / 'state-gamedata01.json.bad').is_file())
+        # it stays where it is until a save replaces it, also while other slots are played
+        kept = p.read_bytes()
+        self.run_script('title', 'read gamedata02', 'read gamedata01', 'read gamedata03', 'time 500', 'present 600',
+                        'world', f'set 1 {FLAG} 3', *self.save('gamedata02', 600))
+        self.assertEqual(p.read_bytes(), kept)
+        self.run_script(f'set 1 {FLAG} 4', *self.save())
+        self.assertEqual((self.working / 'mods' / 'state-gamedata01.json.bad').read_bytes(), kept)
+        self.assertNotEqual(p.read_bytes(), kept)
 
     def test_unknown_parts_are_kept(self):
         self.run_script(f'set 1 {FLAG} 7', *self.save())

@@ -1013,6 +1013,8 @@ void mod_state_slot_written(const char *name) {
     plat_mutex_unlock(&lock);
 }
 
+static char *checked_text(const char *path, uint64_t *size, uint32_t *time, int replacing);
+
 void mod_state_before_commit(const char *work_root) {
     if (!enabled()) return;
     uint64_t gd = LD64(GAMEDATA_PTR);
@@ -1056,6 +1058,9 @@ void mod_state_before_commit(const char *work_root) {
     plat_file_mkdir_p(dir);
     for (int i = 0; i < n; i++) {
         snprintf(path, sizeof path, "%s/state-%s.json", dir, slots[i]);
+        uint64_t size;
+        uint32_t time;
+        if (plat_file_exists(path)) free(checked_text(path, &size, &time, 1));   // one it can't read is set aside
         int ok = plat_file_write(path, texts[i], strlen(texts[i]));
         free(texts[i]);
         rt_log("mods: state of %s (save of %u) %s%s", slots[i], t, ok ? "written" : "NOT written (write failed)",
@@ -1088,7 +1093,7 @@ static void read_section(J *j, const char *owner) {
 }
 
 // The file's text when its checksum checks, else NULL; *time = its save_time (0 when absent).
-static char *checked_text(const char *path, uint64_t *size, uint32_t *time) {
+static char *checked_text(const char *path, uint64_t *size, uint32_t *time, int replacing) {
     char *text = (char *)plat_file_read(path, size);
     if (!text) return NULL;
     char *t = realloc(text, *size + 1);   // NUL-terminated for sscanf (before any pointer into it is taken)
@@ -1102,13 +1107,18 @@ static char *checked_text(const char *path, uint64_t *size, uint32_t *time) {
     const char *fmt = strstr(text, "\n  \"format\": ");
     if (!ck || sscanf(ck, "\"checksum\": \"%16llx\"", &want) != 1 || ck < text + 2 ||
         fnv64(text, (size_t)(ck - 2 - text)) != want || !fmt || strtoul(fmt + 13, NULL, 10) > STATE_FORMAT) {
-        // Damaged (a hand edit voids the checksum) or written by a newer runtime: set aside, never overwritten.
-        char bad[1400];
-        snprintf(bad, sizeof bad, "%s.bad", path);
-        int kept = plat_file_replace(path, bad);
-        rt_log("mods: %s: %s; not used%s", path, fmt && strtoul(fmt + 13, NULL, 10) > STATE_FORMAT
-               ? "written by a newer version of the mod state" : "the checksum does not match",
-               kept ? " (kept as .bad)" : "");
+        // Damaged (a hand edit voids the checksum) or written by a newer runtime: not used, and set aside before a save
+        // replaces it. Until then it stays where it is, so a newer runtime still finds it.
+        const char *why = fmt && strtoul(fmt + 13, NULL, 10) > STATE_FORMAT
+                              ? "written by a newer version of the mod state" : "the checksum does not match";
+        static int said;   // (the title and the save screens look at every slot)
+        if (replacing) {
+            char bad[1400];
+            snprintf(bad, sizeof bad, "%s.bad", path);
+            rt_log("mods: %s: %s; %s", path, why, plat_file_replace(path, bad) ? "kept as .bad" : "could not be kept as .bad");
+        } else if (__atomic_fetch_add(&said, 1, __ATOMIC_RELAXED) < 8) {
+            rt_log("mods: %s: %s; not used", path, why);
+        }
         free(text);
         return NULL;
     }
@@ -1122,7 +1132,7 @@ static char *checked_text(const char *path, uint64_t *size, uint32_t *time) {
 static int read_state(const char *path, uint32_t g) {
     uint64_t size = 0;
     uint32_t t;
-    char *text = checked_text(path, &size, &t);
+    char *text = checked_text(path, &size, &t, 0);
     if (!text) return 0;
     clear_state(g);
     J j = {text, text + size, 0, 0};   // the checksum covers what comes before its own line
@@ -1187,7 +1197,7 @@ static void know_pending(void) {   // the pending slot's file save time, read on
     pending_known = 1;
     pending_want = 0;
     uint64_t size;
-    char *text = save_dir[0] && plat_file_exists(path) ? checked_text(path, &size, &pending_want) : NULL;
+    char *text = save_dir[0] && plat_file_exists(path) ? checked_text(path, &size, &pending_want, 0) : NULL;
     if (!text) pending_want = 0;
     free(text);
 }

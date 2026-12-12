@@ -64,8 +64,7 @@ unsigned coop_wire_split(const CoopWireHeader *h, const uint8_t *message, size_t
                          void *context, uint32_t *next_sequence);
 
 // Joins one sender's split messages. One per remote peer and per counter of that peer (to this game, to all), zeroed
-// before first use. A receiver keeps it by the link the
-// datagram arrived on, so parts of different senders never meet.
+// before first use. A receiver keeps it by the link the datagram arrived on, so parts of different senders never meet.
 typedef struct {
     struct {
         uint8_t used, kind, parts, last_at_end;

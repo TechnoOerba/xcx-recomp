@@ -7,7 +7,7 @@ typedef struct {
     float from[3], to[3];          // world positions (feet) of the fighter and its target
     int from_skell, to_skell;      // a Skell (taller: its arc starts higher)
     int kind;                      // RT_TL_*
-    uint32_t id;                   // the same fighter-target pair keeps its id from frame to frame
+    uint32_t from_id, to_id;       // the fighter and its target: the same pair keeps them from frame to frame
 } RtTargetLine;
 int rt_target_lines_available(void);   // this game build has the addresses (the 2.0.0 update)
 int rt_target_lines_mode(void);        // 0 off, 1 enemies on you, 2 only enemies, 3 all

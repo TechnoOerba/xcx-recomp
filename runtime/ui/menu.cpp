@@ -3597,7 +3597,7 @@ static void target_lines_draw(const MenuTarget *t) {
     if (n == MAXL && !told_full)
         told_full = true, rt_log("target lines: %d arcs at once, the most it draws; any more are not drawn", MAXL);
     // each pair: when it was first seen (the draw-on), when last seen and where (the fade-out)
-    static struct { uint32_t id; uint64_t first, last; RtTargetLine l; } seen[MAXL];
+    static struct { uint64_t first, last; RtTargetLine l; } seen[MAXL];
     const uint64_t now = plat_now_ns();
     const uint64_t DRAW_NS = 500000000ull, OUT_NS = 150000000ull;
     int r[4];
@@ -3672,13 +3672,13 @@ static void target_lines_draw(const MenuTarget *t) {
     for (int i = 0; i < n; i++) {
         const RtTargetLine &l = L[i];
         int k = 0;
-        while (k < MAXL && seen[k].id != l.id) k++;
+        while (k < MAXL && (!seen[k].last || seen[k].l.from_id != l.from_id || seen[k].l.to_id != l.to_id)) k++;
         if (k == MAXL || now - seen[k].last > OUT_NS) {   // new, or back after it faded out: draw it on again
             if (k == MAXL) {   // the slot used longest ago
                 k = 0;
                 for (int j = 1; j < MAXL; j++) if (seen[j].last < seen[k].last) k = j;
             }
-            seen[k].id = l.id, seen[k].first = now;
+            seen[k].first = now;
         }
         seen[k].last = now, seen[k].l = l;
         const float x = fminf(1.0f, (float)(now - seen[k].first) / (float)DRAW_NS);

@@ -42,6 +42,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MODS_STATE_UPDATE] = "Update available",
     [UI_MODS_NEEDS] = "On, not loaded: needs %s",
     [UI_MODS_NEEDS_BAD] = "On, not loaded: the requires list in its mod.json is not a list of names",
+    [UI_MODS_NUMBERED] = "On, not loaded: it numbers what it adds instead of naming it. %s",
     [UI_MODS_STATE_PARTS] = "%d of %d parts on",
     [UI_MODS_HIDDEN] = "%d more mods are not listed here: the list holds %d. XCX Setup's Mods window lists them all.",
     [UI_MODS_BY] = "by %s",
@@ -71,8 +72,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_CHEATS] = "Cheats",
     [UI_MENU_CHEATS_DESC] = "Shows the Cheats tab, where cheats are switched on one by one. Off keeps every cheat off; "
                             "the ones chosen are kept for the next time.",
-    [UI_CHEATS_CREDITS] = "Cheat codes by pspmaster, TomSwitch, ranma99vn, Nic87, zzpong and WiduraGoez, collected by "
-                          "Muezaa. Thank you!",
+    [UI_CHEATS_CREDITS] = "Cheat codes by pspmaster, TomSwitch, ranma99vn, Nic87, zzpong, WiduraGoez and TechnoOerba, "
+                          "collected by Muezaa. Thank you!",
     [UI_CHEATS_WARN] = "Cheats change the running game and the save it writes. Back up your saves first.",
     [UI_CHEATS_NONE] = "No cheats for this version of the game. A mod's cheats go in mods/<mod>/cheats/, in a file "
                        "named after the build below.",
@@ -158,6 +159,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_CHEATS_ALL_OFF_COUNT] = "%d on",
     [UI_CHEATS_ALL_OFF_NONE] = "none on",
     [UI_CHEATS_ALL_OFF_AGAIN] = "press again",
+    [UI_NATIVE_JOIN_CODE_PROMPT] = "Join code",
+    [UI_NATIVE_IN_SQUAD_LABEL] = "In squad",
     [UI_CHEATS_GROUP_SPEED] = "Moves this many times as fast.",
     [UI_CHEATS_GROUP_SOUL_VOICE] = "Gives more time to answer a Soul Voice prompt.",
     [UI_CHEATS_GROUP_AFFINITY] = "Raises affinity by this much each time it goes up.",
@@ -400,8 +403,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_BATTLE_RESULTS_STREAMLINED] = "Streamlined",
     [UI_MENU_TARGET_LINES] = "Target lines",
     [UI_MENU_TARGET_LINES_DESC] = "In a fight, an arc from each fighter to the one it is attacking: blue from your party, "
-                                  "salmon from enemies, rose from an enemy attacking you. Enemies on you shows only "
-                                  "the rose ones, Only enemies leaves out your party's. Shown while your character fights; hidden in cutscenes.",
+                                  "red from enemies, thicker from an enemy attacking you. Enemies on you shows only "
+                                  "the thicker ones, Only enemies leaves out your party's. Shown while your character fights; hidden in cutscenes.",
     [UI_MENU_TARGET_LINES_ON_YOU] = "Enemies on you",
     [UI_MENU_TARGET_LINES_ENEMIES] = "Only enemies",
     [UI_MENU_TARGET_LINES_ALL] = "All",
@@ -676,6 +679,7 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MODS_STATE_UPDATE] = "Есть обновление",
     [UI_MODS_NEEDS] = "Включён, не загружен: нужно %s",
     [UI_MODS_NEEDS_BAD] = "Включён, не загружен: список requires в его mod.json не является списком имён",
+    [UI_MODS_NUMBERED] = "Включён, не загружен: даёт добавленному номера, а не имена. %s",
     [UI_MODS_STATE_PARTS] = "Включено частей: %d из %d",
     [UI_MODS_HIDDEN] = "Ещё %d модов здесь не показаны: список вмещает %d. В окне «Моды» XCX Setup видны все.",
     [UI_MODS_BY] = "автор: %s",
@@ -705,8 +709,8 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_CHEATS] = "Читы",
     [UI_MENU_CHEATS_DESC] = "Показывает вкладку «Читы», где читы включаются по одному. Выключено: все читы выключены, "
                             "выбранные сохраняются до следующего раза.",
-    [UI_CHEATS_CREDITS] = "Коды читов: pspmaster, TomSwitch, ranma99vn, Nic87, zzpong и WiduraGoez, собрал Muezaa. "
-                          "Спасибо!",
+    [UI_CHEATS_CREDITS] = "Коды читов: pspmaster, TomSwitch, ranma99vn, Nic87, zzpong, WiduraGoez и TechnoOerba, "
+                          "собрал Muezaa. Спасибо!",
     [UI_CHEATS_WARN] = "Читы меняют запущенную игру и её сохранения. Сначала сделайте копию сохранений.",
     [UI_CHEATS_NONE] = "Для этой версии игры читов нет. Читы мода лежат в mods/<мод>/cheats/, в файле, названном по "
                        "сборке ниже.",
@@ -794,6 +798,8 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_CHEATS_ALL_OFF_COUNT] = "включено: %d",
     [UI_CHEATS_ALL_OFF_NONE] = "ни один не включён",
     [UI_CHEATS_ALL_OFF_AGAIN] = "нажмите ещё раз",
+    [UI_NATIVE_JOIN_CODE_PROMPT] = "Код для входа",
+    [UI_NATIVE_IN_SQUAD_LABEL] = "Отряд",
     [UI_CHEATS_GROUP_SPEED] = "Движение во столько раз быстрее.",
     [UI_CHEATS_GROUP_SOUL_VOICE] = "Даёт больше времени на ответ на призыв Soul Voice.",
     [UI_CHEATS_GROUP_AFFINITY] = "Каждый раз, когда симпатия (Affinity) растёт, она растёт на это значение.",
@@ -1028,8 +1034,8 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_BATTLE_RESULTS_STREAMLINED] = "По порядку",
     [UI_MENU_TARGET_LINES] = "Линии целей",
     [UI_MENU_TARGET_LINES_DESC] = "В бою дуга от каждого бойца к тому, кого он атакует: синяя от вашего отряда, "
-                                  "лососевая от врагов, розовая от врага, который атакует вас. «Враги на вас» "
-                                  "показывает только розовые, «Только враги» — все, кроме дуг вашего отряда. Видны, пока ваш персонаж в бою; скрыты в сценах.",
+                                  "красная от врагов, более толстая от врага, который атакует вас. «Враги на вас» "
+                                  "показывает только толстые, «Только враги» — все, кроме дуг вашего отряда. Видны, пока ваш персонаж в бою; скрыты в сценах.",
     [UI_MENU_TARGET_LINES_ON_YOU] = "Враги на вас",
     [UI_MENU_TARGET_LINES_ENEMIES] = "Только враги",
     [UI_MENU_TARGET_LINES_ALL] = "Все",
@@ -1500,8 +1506,8 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_BATTLE_RESULTS_DESC] = "战斗结束时显示什么、何时显示。精简会先显示获得的经验值一秒，然后打开战利品窗口，关闭窗口后再显示等级提升、战技和技能的通知。原始为游戏自带：窗口会盖住经验值，或者等所有通知播完才出现。立即生效。",
     [UI_MENU_BATTLE_RESULTS_STREAMLINED] = "精简",
     [UI_MENU_TARGET_LINES] = "目标连线",
-    [UI_MENU_TARGET_LINES_DESC] = "战斗中，从每个战斗者到其攻击对象画一条弧线：我方队伍为蓝色，敌人为橙粉色，"
-                                  "正在攻击你的敌人为玫红色。“攻击你的敌人”只显示玫红色的弧线，“仅敌人”不显示我方队伍的弧线。仅在你的角色战斗时显示，过场动画中隐藏。",
+    [UI_MENU_TARGET_LINES_DESC] = "战斗中，从每个战斗者到其攻击对象画一条弧线：我方队伍为蓝色，敌人为红色，"
+                                  "正在攻击你的敌人弧线更粗。“攻击你的敌人”只显示较粗的弧线，“仅敌人”不显示我方队伍的弧线。仅在你的角色战斗时显示，过场动画中隐藏。",
     [UI_MENU_TARGET_LINES_ON_YOU] = "攻击你的敌人",
     [UI_MENU_TARGET_LINES_ENEMIES] = "仅敌人",
     [UI_MENU_TARGET_LINES_ALL] = "全部",
@@ -1860,6 +1866,7 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MODS_STATE_UPDATE] = "有可用更新",
     [UI_MODS_NEEDS] = "已开启，未加载：需要 %s",
     [UI_MODS_NEEDS_BAD] = "已开启，未加载：其 mod.json 中的 requires 不是名称列表",
+    [UI_MODS_NUMBERED] = "已开启，未加载：它为新增内容写了编号，而不是名称。%s",
     [UI_MODS_BY] = "作者：%s",
     [UI_MODS_SOURCE] = "安装会从作者页面下载 %.1f MB（%s），并与模组库校验。",
     [UI_MODS_KIND_ROMFS] = "游戏文件。切换后作用于游戏接下来加载的内容（新区域、菜单、进入视野的模型）；修改数据表的模组需重启后生效。使用模组保存的存档，在移除该模组后可能丢失其添加的任务或物品。",
@@ -1886,7 +1893,8 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_CREDITS_THANKS] = "致谢",
     [UI_MENU_CHEATS] = "金手指",
     [UI_MENU_CHEATS_DESC] = "显示「金手指」标签页，可逐项开启金手指。关闭时所有金手指都不生效；已选的会保留到下次。",
-    [UI_CHEATS_CREDITS] = "金手指代码：pspmaster、TomSwitch、ranma99vn、Nic87、zzpong 和 WiduraGoez；Muezaa 收集。感谢！",
+    [UI_CHEATS_CREDITS] = "金手指代码：pspmaster、TomSwitch、ranma99vn、Nic87、zzpong、WiduraGoez 和 TechnoOerba；"
+                          "Muezaa 收集。感谢！",
     [UI_CHEATS_WARN] = "金手指会改变运行中的游戏及其写入的存档。请先备份存档。",
     [UI_CHEATS_NONE] = "此版本游戏没有金手指。模组的金手指放在 mods/<mod>/cheats/ 下，文件名与下方构建对应。",
     [UI_CHEATS_DESC] = "立即生效，每秒 12 次，重启后仍保持开启。",
@@ -1960,6 +1968,8 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_CHEATS_ALL_OFF_COUNT] = "已开启 %d 个",
     [UI_CHEATS_ALL_OFF_NONE] = "没有开启的",
     [UI_CHEATS_ALL_OFF_AGAIN] = "再按一次",
+    [UI_NATIVE_JOIN_CODE_PROMPT] = "加入代码",
+    [UI_NATIVE_IN_SQUAD_LABEL] = "在队伍中",
     [UI_CHEATS_GROUP_SPEED] = "移动速度变为这个倍数。",
     [UI_CHEATS_GROUP_SOUL_VOICE] = "延长回应灵魂之声（Soul Voice）提示的时间。",
     [UI_CHEATS_GROUP_AFFINITY] = "每次好感度上升时，上升这个数值。",

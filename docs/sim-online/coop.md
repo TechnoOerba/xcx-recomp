@@ -178,7 +178,12 @@ table, the same clash rules and the same log once something hooks them.
   session's run shows which callers came up and who answered. Call it from your own thread: the table can be a few
   hundred lines.
 
-No rows are registered yet, and nothing turns an add-on's session on, so the game's answer stands. Simulated online's
+The native screen hooks use the table: while an add-on's session is on in Online mode Co-op or Hybrid with an add-on
+owning a card, hook 7 (`main+0xc8960`, "in an online squad?", outside the details screen) and hook 10
+(`main+0xc8908`, "online state ready?") ask it. The owner `native ui` has one row per named caller: the enabled checks
+of four rows of the main menu's Online submenu (`main+0x838360`, `0x838440`, `0x838448`, `0x838558`, `0x838560`,
+`0x838640`, `0x838648`), each answering yes, each with its reason in the log. Hook 7's yes replaces a tail call to
+`main+0x4dd310`, so only callers that read no online object have a row; no other caller gets a yes. Simulated online's
 own rows (offline growth, its own buffs' follow-ups) come with the features that need them, and an add-on's rows with
 the add-on. A deny list and an allow list both fit: rows for the callers you name, and the game's
 answer (your provider's) for the rest; or rows that answer up for the callers you name and down for the others you know
@@ -253,10 +258,12 @@ typedef struct {
     const char *name;                                  // for the log and the Online mode row
     unsigned options;                                  // 1u << OPT_* for each Online option served
     int  (*create)(char *passcode, int passcode_cap);  // Create Private Squad: 1 = created, passcode filled in
-    int  (*join)(const char *passcode);                // Play in Private Squad: 1 = joined, 0 = failed, 2 = pending
+    int  (*join)(const char *passcode);                // the join card: 1 = joined, 0 = failed, 2 = pending; "" when the session is already up
     int  (*friends)(void);                             // Play with Friends: 1 = session started
     void (*leave)(void);                               // the player left the add-on's squad
     const char *credit;                                // who built it, for the F1 menu: GitHub names joined by "|"
+    unsigned flags;                                    // ONLINE_ADDON_DETAILS: the add-on has a details screen
+    void (*start)(void);                               // the Start button of the details screen
 } OnlineAddon;
 
 int  online_addon_register(const OnlineAddon *addon);  // at start, before the Online mode applies; 1 = accepted
@@ -276,7 +283,9 @@ What it does:
    returns 0.
 2. **What is kept.** A copy of the struct, read up to `size`: an add-on built with a shorter struct gets the fields it
    lacks as zero (NULL handlers), one built with a longer struct (a later version) is read up to the fields this build
-   knows. `size` must cover `options`, or the call is refused. `name` is kept as a pointer, so it must outlive the run.
+   knows. `size` must cover `options`, or the call is refused. A field is read only when `size` covers it: `flags` and
+   `start` come after `leave`, so an add-on built without them has no details screen. `flags` bits this build doesn't
+   have are left out with a log line, and `start` without `ONLINE_ADDON_DETAILS` is dropped. `name` is kept as a pointer, so it must outlive the run.
    Option bits this build doesn't have are left out, with a log line. So are Play with Friends, Create Private Squad
    and Play in Private Squad when their handler (`friends`, `create`, `join`) is NULL: the card hooks would have
    nothing to call, so such an option stays with the mode's other owner, and the log says which bits went. One add-on
@@ -291,10 +300,12 @@ What it does:
    registered.
 4. **The handlers.** The squad screen's card hooks (#420) read `online_addon()` and call `create`, `join` or `friends`
    for a card routed to `ext`; the hooks and the Lua side are #420's. `leave` is called when a pending create or join
-   times out (below); nothing calls it when the player leaves the squad yet, which comes later. `create` is given a
+   times out (below); the details screen's Leave button calls it too; nothing calls it when the player leaves the squad any other way yet. `create` is given a
    buffer for the squad's passcode, `passcode_cap` bytes long (the buffer's size, not a player count: the party size
-   stays the add-on's own). In #420 that buffer is dropped and `join` gets an empty string: the passcode is shown and
-   typed with #421. `create` answers 1 (created), 0 (failed) or 2 (pending: still setting up), and `join` 1 (joined),
+   stays the add-on's own). `join` gets the passcode the player typed in the recomp's own text entry (1 to
+   `ONLINE_ADDON_PASSCODE_MAX` = 64 letters, digits or hyphens), or `""` while the add-on's session is already up (`online_ext_on()`, Online mode
+   Co-op or Hybrid): that is no passcode, so the add-on must not look it up as one; it answers 1 (the player is in that session) or 0. `create`'s buffer holds the same length and is shown by the details screen
+   when the add-on has one. `create` answers 1 (created), 0 (failed) or 2 (pending: still setting up), and `join` 1 (joined),
    0 (failed) or 2 (pending: still connecting to the host). After a 2, the add-on answers with
    `online_addon_report(wait, ok, text)` (`runtime/host.h`; `wait` is the number `online_addon_wait()` returns inside
    `create` or `join`, and `text` is the optional words of a failure window) and shows its own toast with
@@ -302,8 +313,10 @@ What it does:
    with a wait that is closed, or a second one for the same wait, is refused. `online_ext_session(1)` is separate: it tells the game the
    squad is up, and an add-on that only calls it gets the failure window after 20 seconds. A pending answer that does not
    come ends after 20 seconds as a failure, and the card hooks then call `leave` once, so the add-on drops the attempt
-   and does not host a squad the game called failed. Only the card hooks call the handlers, so the routing doesn't
-   change with this.
+   and does not host a squad the game called failed. While a pending answer is awaited the squad screen shows the game's
+   own busy window, and it closes when the wait ends: by the answer, the timeout or the player leaving the screen. Two cases leave
+   it up: a forced return to the title that skips the squad hooks, and a restart of the mods (it stays up until the 20 seconds
+   are over). Only the card hooks call the handlers, so the routing doesn't change with this.
 
 ## Who works on which files
 
@@ -342,8 +355,8 @@ not in the tree yet stay guarded. It fails when a `sim_online` site is a hooked 
 
 It also checks the text rows, one owner per row. The card hooks (#420, `runtime/message_text.h`) borrow four rows of the
 game's text in memory: the main message table (`0xD4EE20D2`) rows `0x12ea`-`0x12ec`, and the notice table
-(`0x65CE551F`) row `0x23e`. Simulated online rewrites a few rows (`runtime/sim_text.c`: its own wording, and the load
-prompt's message and choices). The test fails when a
+(`0x65CE551F`) row `0x23e`; the details screen (#421) borrows a fifth, main table row `0x12f1`. Simulated online rewrites a few rows (`runtime/sim_text.c`: its own wording, and the load prompt's message and
+choices). The test fails when a
 `sim_text.c` line lands on a borrowed row. `sim_text.c` keys rows by their id hash and the card hooks by row id, so the
 test records the id of each of our lines (in `ROW_IDS`, read once from the game's English text file); a line it has no
 id for fails until its id is added. No game files needed:

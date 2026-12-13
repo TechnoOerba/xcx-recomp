@@ -41,6 +41,7 @@ static int apply_mode(const char *why, int at_load);
 // (online_ext_session), read by them and by the add-on's thread (online_session, online_ext_on), so read and
 // written whole with relaxed atomics.
 static int joined, connected_seen, ext_session;
+static unsigned ext_generation; // counts the add-on's sessions: one more each time one begins
 // The add-on's connection has begun (Co-op or Hybrid picked at this load's prompt, or the connect step answered for
 // the add-on: online_addon_connecting, from the screen hooks): until the world is left it may be connecting (the
 // load's connect steps, its squad screen), which none of the flags above sees, so a change waits for the title.
@@ -250,7 +251,10 @@ int sim_owns(int opt) { return sim_online_active() && online_owner(opt) == OWN_S
 // (Hybrid) it reports ours, so an add-on asks online_ext_on whether its own session is on.
 int online_session(void) { return GET(joined) ? SESSION_SIM : GET(ext_session) ? SESSION_EXT : SESSION_NONE; }
 int online_ext_on(void) { return GET(ext_session); }
+unsigned online_ext_generation(void) { return GET(ext_generation); }
 void online_ext_session(int on) {
+    // Counted before the flag goes up, so a reader that sees the session on sees its number.
+    if (on && !GET(ext_session)) __atomic_add_fetch(&ext_generation, 1, __ATOMIC_RELAXED);
     int was = __atomic_exchange_n(&ext_session, !!on, __ATOMIC_RELAXED);
     if (was != !!on) rt_log("sim online: external session %s", on ? "began" : "ended");
     if (on && !was) session_answers_log();   // who answers the game's session test from now on

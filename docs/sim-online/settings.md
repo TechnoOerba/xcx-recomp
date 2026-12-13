@@ -39,8 +39,8 @@ English only for now); `XCX_ONLINE_PROMPT=0` keeps it too.
 ## Squad activity
 
 How many squad mates are online, following this computer's clock: quietest overnight, busiest in the evenings and at
-weekends, weekdays at about 80% of the weekend peak and Friday evening at 90%. Grayed while Online mode is Off or
-Co-op.
+weekends, weekdays at about 80% of the weekend peak and Friday evening at 90%. A busier squad finishes squad tasks
+faster. Grayed while Online mode is Off or Co-op.
 
 | Value | Overnight | Weekend evening |
 |---|---|---|

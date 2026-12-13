@@ -375,6 +375,10 @@ typedef struct {
     int  (*join)(const char *passcode);                // Play in Private Squad: 1 = joined, 0 = failed, 2 = pending
     int  (*friends)(void);                             // Play with Friends: 1 = session started
     void (*leave)(void);                               // drop the pending create or join: called once when its wait times out (leaving the squad comes later)
+    const char *credit;                                // who built it, for Online mode Co-op's credit line in the F1
+                                                       // menu: GitHub names joined by "|", the lead first; copied,
+                                                       // under 128 bytes (credits.h credit_set). NULL: the row file's
+                                                       // line stands
 } OnlineAddon;
 int online_addon_register(const OnlineAddon *addon);        // 1 = accepted; reads only the fields that fit in size
 const OnlineAddon *online_addon(void);                      // the registered add-on (fields it lacked are zero), or NULL
@@ -422,7 +426,9 @@ int party_slot_reserved(int slot);                          // entry slot is hel
 unsigned party_slots_reserved(void);                        // the held set, bit s for entry s
 int party_slot_listen(void (*fn)(int slot, int reserved));  // told of each entry held (1) or freed (0); 0 = no room
 void party_slots_reset(void);                               // back at the title: every entry released
-int sim_text_wanted(const char *key);                       // sim_text.c: key is the text file our lines go in (NULL: any)
+int sim_text_wanted(const char *key);                       // sim_text.c: key is a text file our lines go in (NULL: any)
+#define SIM_TEXT_LANGS 9                                    // sim_text.c: the game's language folders, one text file each
+int sim_text_language(const char *key);                     // sim_text.c: 0..SIM_TEXT_LANGS-1 for a file ours, else -1
 int sim_text_serve(const char *key, const char *mount, const char *base, char *out, size_t cap);
 int sim_text_prompt_ready(void);                            // ... with every row of the load's online prompt in
 void sim_text_note_key(const char *key);                     // ... romfs_mods.c: a file key the game asked for
@@ -447,6 +453,10 @@ void sim_looks_init(Cpu *c);                                // sim_looks.c: read
 void sim_look_put(uint8_t *avatar, uint64_t key, int sex_hint);   // sim_looks.c: a BLADE's look into its avatar block
 unsigned sim_table_cell(Cpu *c, unsigned table, const char *col, unsigned id);   // sim_tables.c: a game table cell
 unsigned sim_table_number(uint32_t hash);                   // sim_tables.c: a table's list number by name hash, or ~0u
+void squad_local_poll(Cpu *c);                              // squad_local.c: the squad tasks, every controller read
+// sim_roster.c: the squad mates' part of the running squad task (squad_local.c)
+int sim_roster_contribute(double dt, uint64_t task, const unsigned left[5], const int kind[5], const unsigned tough[5],
+                          unsigned add[5]);
 void frame_step_init(void);                                // after rt_patches_init: the real-time step's first value
 int frame_step_realtime(void);                             // the real-time step is on: presents ignore the interval
 int frame_rate_paced(void);                                // XCX: the game runs at the frame limit (frame_rate.c)

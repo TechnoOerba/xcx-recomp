@@ -83,8 +83,10 @@ static const struct { uint32_t check, site; const char *why; } session_rows[] = 
     {CHECK_READY, 0x838648, "the ranking row's second question: enables it; reads no online object"},
 };
 static void session_rows_register(int ours) {
-    static int done; // once, the first time the route is ours; the hooks check the mode on every call, so after a change
-                     // of the Online mode in the run the rows stay registered but idle (a second call adds nothing)
+    // Once, the first time the route is ours; the hooks check the mode on every call, so after a change of the Online mode
+    // in the run the rows stay registered but idle (a second call adds nothing). A plain int: every caller holds
+    // sim_online.c apply_mode's lock or runs at boot.
+    static int done;
     if (done || !ours || !route_is_coop()) return;
     done = 1;
     int owner = session_answer_owner("native ui");

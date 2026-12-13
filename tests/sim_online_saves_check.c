@@ -348,7 +348,12 @@ int main(void) {
     CHECK(sim_text_language("bdat/usx/common_ms.bdat") < 0 && sim_text_language("bdat/us/common_ms.bdatx") < 0);
     CHECK(!sim_text_wanted("bdat/common_ms.bdat"));
     ncalls = 0;
-    // One file per run (the game opens the one of its language): another asked for after it is left as the game's.
+    // One file per run (the game opens the one of its language): another asked for after it is left as the game's, and
+    // its key no longer turns the prompt off.
+    snprintf(served, sizeof served, "PROFILE/sim-online/us/common_ms.bdat");
+    int offs = prompt_offs;
+    sim_text_note_key("bdat/de/common_ms.bdat"), sim_text_note_key("bdat/jp/common_ms.bdat");
+    CHECK(prompt_offs == offs);
     ncalls = 0;
     CHECK(sim_text_serve("bdat/jp/common_ms.bdat", "romfs", NULL, out, sizeof out) == 0 && ncalls == 0);
     served[0] = 0;   // a run in Japanese

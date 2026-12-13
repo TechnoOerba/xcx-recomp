@@ -537,7 +537,8 @@ void sim_text_poll(void) {
 void sim_text_note_key(const char *key) {
     static int said;
     int lang = text_lang(key);
-    if (lang < 0 || __atomic_load_n(&said, __ATOMIC_RELAXED)) return;
+    // once our file is served, its language is the game's (one file per run): a later key of another says nothing
+    if (lang < 0 || served[0] || __atomic_load_n(&said, __ATOMIC_RELAXED)) return;
     int has = 1;
     for (int k = 0; k < NLINES; k++) has &= lines[k].kind == ALL || lines[k].text[lang] != NULL;
     if (!has && !__atomic_exchange_n(&said, 1, __ATOMIC_RELAXED)) sim_online_prompt_off("the game's language isn't English");

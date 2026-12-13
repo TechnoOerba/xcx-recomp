@@ -428,7 +428,7 @@ int online_addon_report_details(unsigned wait, const OnlineAddonDetails *details
 int online_addon_details_status(const char *status);        // changes the countdown text while the screen is open; 1 when accepted, 0 when no screen is open (or the text is not valid)
 int online_mode_setting(void);                              // online_route.c: the Online mode as set (ONLINE_*), for the menu row
 void online_route_close(void);                             // online_route.c: no patch set on this game build: Off
-int online_route_apply(void);                               // online_route.c, once at start: fill the table; 1 = an option is ours
+int online_route_apply(void);                               // online_route.c, at start and on each change: fill the table; 1 = an option is ours
 enum { SESSION_NONE, SESSION_SIM, SESSION_EXT };
 int online_session(void);                                   // who holds the squad session now (SESSION_*)
 void online_ext_session(int on);                            // an external owner's session began (1) or ended (0)

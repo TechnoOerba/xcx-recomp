@@ -281,7 +281,7 @@ static const struct { int slot; const char *name; GuestFn fn; } fns[] = {
 // Simulated Online (Solo), Co-op (Play with Friends) and Play in Offline Mode instead, in every Online mode, and the
 // choice sets the Online mode row (xcx.ini, as the F1 menu does) and applies it at once (sim_online_apply: the load
 // comes before any squad). The game's own steps go on: an online choice connects for the mode now set, Offline loads
-// offline, and the game's Show / Hide box after it keeps its meaning. Co-op is greyed while no co-op add-on is
+// offline, and the game's Show / Hide box after it keeps its meaning. Co-op is grayed while no co-op add-on is
 // present (the message says why: sim_text.c). Hybrid is a fourth row only while the row already says Hybrid, so a
 // Hybrid player who keeps the box stays in it; anyone else sets Hybrid in the F1 menu. Without our text (another game
 // language) the set is off and the game's two choices stay.
@@ -295,6 +295,7 @@ int sim_online_prompt_on(void) { return prompt_set >= 0 && rt_patch_enabled(prom
 void sim_online_prompt_off(const char *why) {
     if (!sim_online_prompt_on()) return;
     rt_patch_switch(prompt_set, 0);
+    sim_text_refresh();   // the prompt's rows, if already set in the game's copy, go back (the game's box shows them)
     rt_log("sim online: load prompt: the game's own (%s)", why);
 }
 
@@ -319,7 +320,7 @@ static void sim_prompt_answer(Cpu *c) {
     memcpy(&hybrid, rt_patch_page() + PROMPT_HYBRID_SHOWN, 4);   // as the box was built
     unsigned pick = (unsigned)c->x[20];
     if (!hybrid && pick == 3) pick = 4;   // no Hybrid row: the third is Offline
-    if ((pick == 2 || pick == 3) && !online_coop_available()) pick = 4;   // greyed, so not picked; never without one
+    if ((pick == 2 || pick == 3) && !online_coop_available()) pick = 4;   // grayed, so not picked; never without one
     if (pick >= 1 && pick <= 4) {
         if (cfg_from_env("XCX_ONLINE_MODE")) {
             rt_log("sim online: load prompt: %s picked, but the environment sets XCX_ONLINE_MODE: left as it is", modes[pick]);

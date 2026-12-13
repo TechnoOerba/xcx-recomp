@@ -122,12 +122,12 @@ int main(void) {
     // Four rows while the row says Hybrid: Simulated, Co-op, Hybrid, Offline.
     CHECK(!strcmp(answer(3, 1, 1, &x20), "") && x20 == 1);   // Hybrid again: the row stays Hybrid
     CHECK(!strcmp(answer(4, 1, 1, &x20), "off") && x20 == 2);
-    // Without a co-op add-on Co-op and Hybrid are greyed; were one picked anyway, it loads offline.
+    // Without a co-op add-on Co-op and Hybrid are grayed; were one picked anyway, it loads offline.
     CHECK(!strcmp(answer(2, 0, 0, &x20), "") && x20 == 2);
     CHECK(!strcmp(answer(3, 1, 0, &x20), "off") && x20 == 2);
     // The row on Hybrid without an add-on runs as Simulated already: picking Simulated keeps the player's row.
     CHECK(!strcmp(answer(1, 1, 0, &x20), "") && x20 == 1);
-    // An answer the box can't give (0: cancelled) changes nothing.
+    // An answer the box can't give (0: canceled) changes nothing.
     CHECK(!strcmp(answer(0, 0, 1, &x20), "") && x20 == 0);
     // The environment sets the mode: the row is left; the game still gets an online or offline answer.
     env_set = 1;

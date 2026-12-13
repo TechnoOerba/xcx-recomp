@@ -230,7 +230,8 @@ static const Line lines[] = {
         [CN] = "在线模式下，特遣队及其成员在本机上模拟运行。\n不会上传或公开任何数据。",
         [TW] = "在線上模式下，特遣隊及其成員在本機上模擬運作。\n不會上傳或公開任何資料。",
     }, 0, ALL},
-    // The load's online prompt: its message (written over the line above while the prompt is on), then its choices
+    // The load's online prompt: its message (written over the Messages line on the same row, 1549847829, while the
+    // prompt is on), then its choices
     // (the last is the game's Play in Offline Mode). The Co-op (0x140a) and Hybrid (0x140b) rows are ones the DE
     // leaves blank and no code shows.
     {SCREENS, 1549847829u, {
@@ -559,6 +560,10 @@ int sim_text_serve(const char *key, const char *mount, const char *base, char *o
 static int serve(const char *key, const char *mount, const char *base, char *out, size_t cap) {
     int lang = text_lang(key);
     if (lang < 0) return 0;
+    if (served[0]) {   // the rows, the refresh and the prompt's check follow one file: the language the game runs in
+        rt_log("sim online: text: %s asked for after %s; the game's text stays for it", key, served);
+        return 0;
+    }
     const RtConfig *cfg = rt_config();
     if (!cfg || !cfg->profile) return 0;
     const char *texts[NLINES];
@@ -610,6 +615,7 @@ static int serve(const char *key, const char *mount, const char *base, char *out
     }
     strcpy(out, file);
     snprintf(served, sizeof served, "%s", file), served_n = outn, tables_at = hdr;
+    // "lines" though both counts are rows: test scripts read this line's shape
     rt_log("sim online: text: %d of %d lines ours in %s (from %s, %llu ms); %d left as the game has them (%d without a "
            "text in this language, %d rows another owner serves)", done, want, key,
            base ? "the mods' copy" : "the game's copy", (unsigned long long)(plat_now_ms() - t0), missing + away,

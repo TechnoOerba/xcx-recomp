@@ -26,7 +26,7 @@ pops the frame itself. `tests/sim_online_hooks_test.py` checks that our sites an
 | Set | Switch | On when |
 |---|---|---|
 | `sim_online` | `XCX_SIM_ONLINE` | any Online option is ours (Online mode Simulated or Hybrid) |
-| `online_prompt` | `XCX_ONLINE_PROMPT` | always on 2.0.0, in every Online mode; off when our text file isn't made (another game language, or it couldn't be written) |
+| `online_prompt` | `XCX_ONLINE_PROMPT` | always on 2.0.0, in every Online mode; off in a game language the prompt has no text for, or when our text file or its rows weren't made |
 | `coop_card` | `XCX_COOP_CARD` | always on 2.0.0, in every Online mode: the card the squad screen's cursor starts on |
 | `squad_local` | `XCX_SQUAD_TASKS_PATCH` | in a simulated squad while squad tasks are ours (turned on at the join, off at the leave) |
 
@@ -72,7 +72,7 @@ hands it to the game's own apply function ([squad-tasks.md](squad-tasks.md)).
 
 | Site | What the game does there | What we do (`runtime/sim_online.c`) |
 |---|---|---|
-| 0x78b290, 0x78b294, 0x78b298 | the load scene (update main+0x78b180, state 3) adds the box's Online and Offline rows | adds Co-op (row 0x140a, blank in the DE; greyed by patch page word +0x4c8 without a co-op add-on), then Hybrid (row 0x140b) only while page word +0x4cc says the Online mode row is Hybrid, then Offline |
+| 0x78b290, 0x78b294, 0x78b298 | the load scene (update main+0x78b180, state 3) adds the box's Online and Offline rows | adds Co-op (row 0x140a, blank in the DE; grayed by patch page word +0x4c8 without a co-op add-on), then Hybrid (row 0x140b) only while page word +0x4cc says the Online mode row is Hybrid, then Offline |
 | 0x78b2dc | state 4: the box's answer arrives (w20, 1-based) | `sim_prompt_answer` (slot 24, `blr`): sets the Online mode row from the choice, applies it, leaves w20 = 1 (online) or 2 (offline) for the game's own test |
 
 Patch page +0x4c8 to +0x4d3 are data words (the place of slots 25 and 26: the box's flags, and the Hybrid flag as the

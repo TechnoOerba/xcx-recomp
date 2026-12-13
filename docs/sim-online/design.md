@@ -48,17 +48,18 @@ the game's unless an add-on registers them. Later parts add options to the list 
 
 - **Off (default):** the `sim_online` set is not applied, so the game's online code runs as shipped. The
   `online_prompt` and `coop_card` sets are on (the second stores the game's own first card, one host call per squad
-  screen), and one text copy is made under `<profile>\sim-online\` for the prompt's rows (ours stay pointed at the
-  game's strings). The host functions are registered at start either way. The poll on each controller
-  read compares the settings version and checks the text copy's state, a few loads.
-- **Simulated:** at start, one copy of the text file of the game's language with our lines in (every Online mode's, so a change in
-  the run only points a row's cell at another string, four bytes a row in the game's copy): a read of the player's
-  copy (the game's or a text mod's), one write of the same size; the log line `sim online: text: ...` gives its time.
-  In play the hooked functions answer from memory, and the poll on each controller read is a few loads; together well
-  under a microsecond a frame. The game's tables for the squad's builds and looks are read once, on the first frame in
-  the world (the `sim build:` log line gives the time), and while in a squad its records are rebuilt every five
-  seconds. The online page's state machine runs instead of waiting for a server, as it does on a
-  console online.
+  screen), and one text copy is made under `<profile>\sim-online\<language>\` with every line in (ours stay pointed at
+  the game's strings), for the prompt's rows and so a later switch can show our wording. The host functions are
+  registered at start either way. The poll on each controller read compares the settings version and checks the text
+  copy's state, a few loads.
+- **Simulated:** at start, one copy of the text file of the game's language with our lines in (every Online mode's, so
+  a change in the run only points a row's cell at another string, four bytes a row in the game's copy): a read of the
+  player's copy (the game's or a text mod's), one write of the same size; the log line `sim online: text: ...` gives
+  its time. In play the hooked functions answer from memory, and the poll on each controller read is a few loads;
+  together well under a microsecond a frame. The game's tables for the squad's builds and looks are read once, on the
+  first frame in the world (the `sim build:` log line gives the time), and while in a squad its records are rebuilt
+  every five seconds. The online page's state machine runs instead of waiting for a server, as it does on a console
+  online.
 - **Text mods:** our rows are written over the copy the game would have read, a text mod's included, so a mod's
   own wording of those rows gives way to ours while simulated online is on. Every other row stays the mod's.
 - **Languages:** the game opens one text file, `bdat/<folder>/common_ms.bdat`, for the language it runs in, and that

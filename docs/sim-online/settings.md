@@ -33,8 +33,8 @@ Online mode row (and `xcx.ini`) and applies at once: Simulated Online connects i
 connection to the co-op add-on, Offline loads offline. Without a co-op add-on, Co-op is grayed and the message says
 why. The game's next question, whether to show the box at every load, keeps its meaning: Hide after an online choice
 connects at every load in the mode the row holds. Hybrid is set in the F1 menu; the box offers it (third, before
-Offline) only when the row already says Hybrid, so a Hybrid player who keeps the box can stay in it. Other game languages keep the game's two-choice box (our rows are
-English only for now); `XCX_ONLINE_PROMPT=0` keeps it too.
+Offline) only when the row already says Hybrid, so a Hybrid player who keeps the box can stay in it. Other game languages keep the game's two-choice box (the prompt's rows are
+English only); `XCX_ONLINE_PROMPT=0` keeps it too.
 
 ## Squad activity
 

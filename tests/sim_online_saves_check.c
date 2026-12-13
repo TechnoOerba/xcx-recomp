@@ -260,6 +260,42 @@ static void check_prompt_rows(void) {
     o = apply(f, n, texts_in(US), &outn, &done);
     CHECK(o && done == 0);
     free(o);
+
+    // Simulated online on and the prompt on: the message row has two lines for the run (the Messages line, then the
+    // prompt's), counted once, and the prompt's wins; when the prompt goes off (a text mod's copy without one of its
+    // rows), the refresh puts the Messages line back in the game's copy.
+    active = 1, prompt_on = 1;
+    for (int k = 0; k < OPT_COUNT; k++) owners[k] = OWN_SIM;
+    const char *texts[NLINES];
+    int for_run, missing;
+    pick(US, texts, &for_run, &missing);
+    o = apply(f, n, texts, &outn, &done);
+    CHECK(o && done == 5 && missing == 0);
+    int distinct = 0;   // rows with a line for the run, each once
+    for (int k = 0; k < NLINES; k++) {
+        int on = for_world(k), later = 0;
+        for (int j = k + 1; on && j < NLINES; j++)
+            later |= lines[j].table == lines[k].table && lines[j].row == lines[k].row && for_world(j);
+        distinct += on && !later;
+    }
+    CHECK(for_run == distinct);
+    const char *messages = NULL, *asked = NULL;
+    for (int k = 0; k < NLINES; k++)
+        if (lines[k].row == 1549847829u) {
+            if (lines[k].kind == ALL) messages = lines[k].text[US];
+            if (lines[k].kind == PROMPT_NO_COOP) asked = lines[k].text[US];
+        }
+    if (o) {
+        const uint8_t *t = o + at(o + 16);
+        uint32_t so = at(t + 40), ro = at(t + 32);
+        CHECK(asked && !strcmp((const char *)t + so + at(t + ro + 4), asked));
+        copy = o;
+        prompt_on = 0;
+        refresh_now();
+        CHECK(messages && !strcmp((const char *)t + so + at(t + ro + 4), messages));
+        copy = NULL;
+        free(o);
+    }
     active = 1;
 }
 
@@ -312,8 +348,13 @@ int main(void) {
     CHECK(sim_text_language("bdat/usx/common_ms.bdat") < 0 && sim_text_language("bdat/us/common_ms.bdatx") < 0);
     CHECK(!sim_text_wanted("bdat/common_ms.bdat"));
     ncalls = 0;
+    // One file per run (the game opens the one of its language): another asked for after it is left as the game's.
+    ncalls = 0;
+    CHECK(sim_text_serve("bdat/jp/common_ms.bdat", "romfs", NULL, out, sizeof out) == 0 && ncalls == 0);
+    served[0] = 0;   // a run in Japanese
     CHECK(sim_text_serve("bdat/jp/common_ms.bdat", "romfs", NULL, out, sizeof out) == 1);
     CHECK(!strcmp(out, "PROFILE/sim-online/jp/common_ms.bdat"));
+    served[0] = 0;
     CHECK(sim_text_serve("bdat/nl/common_ms.bdat", "romfs", NULL, out, sizeof out) == 0);
 
     // Every line has a text in all nine languages (a missing one shows the game's own line, never English), each with
@@ -378,6 +419,7 @@ int main(void) {
 
     // A text mod's copy as the base: read from where the mod manager put it, written to the same one place.
     ncalls = 0;
+    served[0] = 0;
     CHECK(sim_text_serve(TEXT_KEY, "romfs", "MODS/common_ms.bdat", out, sizeof out) == 0);   // unreadable: not served
     CHECK(ncalls == 1 && !strcmp(calls[0], "read MODS/common_ms.bdat"));
 

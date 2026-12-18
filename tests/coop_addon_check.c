@@ -12,6 +12,21 @@
 #define plat_clipboard_set test_clipboard_set
 #include "../runtime/coop_addon.c"
 
+// The sockets are this file's too: every one is opened on 127.0.0.1, so no case listens on the computer's network (a
+// socket on all of them makes Windows ask the player to let the check through its firewall, for each new build of
+// it). "This computer's address" is one kept for documentation (RFC 5737), the same on every computer, so the case of
+// an invite with three addresses runs everywhere. A datagram from a loopback socket to another address is lost, as
+// one to an address that answers nothing is.
+#define plat_udp_open udp_open_any
+#define plat_udp_own_ip4 udp_own_ip4_any
+#include "../runtime/platform/udp.c"
+#undef plat_udp_open
+#undef plat_udp_own_ip4
+PlatUdp *plat_udp_open(uint32_t ip4, uint16_t port, size_t buffer) {
+    return udp_open_any(ip4 ? ip4 : PLAT_UDP_LOCALHOST, port, buffer);
+}
+uint32_t plat_udp_own_ip4(void) { return 0xc0000201u; }   // 192.0.2.1
+
 // the game adapter, as this file plays it: what the add-on told it
 static int game_registered, game_rooms, game_station, game_members, game_messages, game_message_from, game_message_kind;
 static int game_message_byte;

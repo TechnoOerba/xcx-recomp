@@ -989,8 +989,9 @@ static int bare_seat(BareLink *m) {
 }
 
 static int bare_link_up(BareLink *m) {
-    CoopLinkConfig c = {.self = (uint8_t)m->b.self, .peer = 1, .generation = m->b.generation, .secret = secret,
-                        .secret_size = sizeof secret - 1, .send = bare_link_out, .random = plat_random, .context = m};
+    CoopLinkConfig c = {.self = (uint8_t)m->b.self, .peer = 1, .creator = 1, .generation = m->b.generation,
+                        .secret = secret, .secret_size = sizeof secret - 1, .send = bare_link_out,
+                        .random = plat_random, .context = m};
     uint64_t t0 = plat_now_ms(), from;
     uint8_t in[COOP_TP_DATAGRAM];
     m->link = coop_link_open(&c, t0);

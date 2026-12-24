@@ -177,9 +177,9 @@ static void pair_close(Pair *p) {
 // Begins the link with `peer`, in place of the one there was. The transport's thread, as all that changes a pair.
 static void pair_open(CoopTp *tp, unsigned peer, unsigned seating, uint64_t now) {
     Pair *p = &tp->pair[peer - 1];
-    CoopLinkConfig c = {.self = tp->net.self, .peer = (uint8_t)peer, .generation = tp->net.generation,
-                        .secret = tp->secret, .secret_size = tp->config.secret_size, .send = pair_out,
-                        .random = plat_random, .context = p};
+    CoopLinkConfig c = {.self = tp->net.self, .peer = (uint8_t)peer, .creator = tp->net.creator,
+                        .generation = tp->net.generation, .secret = tp->secret,
+                        .secret_size = tp->config.secret_size, .send = pair_out, .random = plat_random, .context = p};
     plat_mutex_lock(&p->lock);
     coop_link_close(p->link);
     p->tp = tp, p->self = c.self, p->peer = c.peer, p->generation = c.generation;

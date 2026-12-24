@@ -7,7 +7,7 @@ that nobody has to open anything. Everyone connects out to it, the creator too.
 The relay forwards what the members say to each other and can't read it: those datagrams are the pair links' of the
 `dtls` backend ([transport.md](transport.md), "The `dtls` backend"). This page has what `relay` adds to that. The
 game's side is `runtime/coop_relay.c` (the link to the server) and the relay parts of `runtime/coop_transport.c`. The
-server is a program of its own and not in this repository; the game has no address of one built in.
+server is a program of its own, in the [xcx-coop-relay](https://github.com/TechnoOerba/xcx-coop-relay) repository.
 
 ## Using one
 
@@ -25,6 +25,15 @@ Friends need none of these three, only the invite. It holds the server's address
 
 Without a usable address and key the create card fails, with the reason in the log. No other kind of room is made in its
 place, because the friends could not join that one.
+
+## Getting a server
+
+The game has no server's address built in. Only whoever creates the room needs one, in one of two ways:
+
+- **Somebody else's:** ask whoever runs it for its address and key.
+- **Your own:** the [hosting guide](https://github.com/TechnoOerba/xcx-coop-relay/blob/main/docs/hosting.md) goes from
+  an empty rented machine to a running server. The server is built from its source, with clang and Python, and needs
+  no game files. Whoever runs it chooses the key and gives it to the players who may open rooms.
 
 ## Who knows what
 

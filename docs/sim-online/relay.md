@@ -32,8 +32,10 @@ The game has no server's address built in. Only whoever creates the room needs o
 
 - **Somebody else's:** ask whoever runs it for its address and key.
 - **Your own:** the [hosting guide](https://github.com/TechnoOerba/xcx-coop-relay/blob/main/docs/hosting.md) goes from
-  an empty rented machine to a running server. The server is built from its source, with clang and Python, and needs
-  no game files. Whoever runs it chooses the key and gives it to the players who may open rooms.
+  an empty rented machine to a running server. It uses the ready-made
+  [downloads](https://github.com/TechnoOerba/xcx-coop-relay/releases/latest) for Linux (x86-64 and ARM); there is one
+  for Windows too. The server needs no game files. Whoever runs it chooses the key and gives it to the players who may
+  open rooms.
 
 ## Who knows what
 

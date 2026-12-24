@@ -9,6 +9,23 @@ The relay forwards what the members say to each other and can't read it: those d
 game's side is `runtime/coop_relay.c` (the link to the server) and the relay parts of `runtime/coop_transport.c`. The
 server is a program of its own and not in this repository; the game has no address of one built in.
 
+## Using one
+
+Everybody turns co-op on as for any room ([addon.md](addon.md)): `coop_addon = 1` and `online_mode = coop` or `hybrid`.
+Whoever creates the room also needs a server's address and its key, in `xcx.ini`:
+
+```text
+coop_network = 2
+coop_relay = a.b.c.d:port
+coop_relay_key = the server's key
+```
+
+Friends need none of these three, only the invite. It holds the server's address, so it doesn't show the creator's.
+`coop_players` sets the room's seats, as for the other rooms. `coop_port` and `coop_address` mean nothing here.
+
+Without a usable address and key the create card fails, with the reason in the log. No other kind of room is made in its
+place, because the friends could not join that one.
+
 ## Who knows what
 
 | Value | Who has it | What it is for |

@@ -1291,22 +1291,24 @@ static void test_cut(void) {
 }
 
 // A joiner that was given several addresses: nobody at the first, someone who is no hub at the second, the room at the
-// third. And the same with nobody anywhere.
+// third. And the same with nobody anywhere: at the third is a socket then that nobody reads, and not the port of a room
+// that closed, which a room of another copy of this check may have by now.
 static void test_addresses(void) {
     uint8_t in[COOP_TP_DATAGRAM], end[COOP_WIRE_HEADER + COOP_HUB_ENDED_SIZE];
-    PlatUdp *nobody = plat_udp_open(PLAT_UDP_LOCALHOST, 0, 0), *other = plat_udp_open(PLAT_UDP_LOCALHOST, 0, 0);
+    PlatUdp *nobody = plat_udp_open(PLAT_UDP_LOCALHOST, 0, 0), *other = plat_udp_open(PLAT_UDP_LOCALHOST, 0, 0),
+            *empty = plat_udp_open(PLAT_UDP_LOCALHOST, 0, 0);
     CoopWireHeader h = {.version = COOP_WIRE_VERSION, .kind = COOP_WIRE_CONTROL, .parts = 1};
-    CHECK(nobody && other, "two sockets that are no hub");
-    if (!nobody || !other) return;
+    CHECK(nobody && other && empty, "three sockets that are no hub");
+    if (!nobody || !other || !empty) return;
     coop_wire_put(&h, end);
     end[COOP_WIRE_HEADER] = COOP_HUB_END, end[COOP_WIRE_HEADER + 1] = COOP_HUB_CLOSED;
     for (int there = 1; there >= 0; there--) {
         open_room(1500);
         uint64_t second = plat_udp_address(PLAT_UDP_LOCALHOST, plat_udp_port(other)), from;
+        uint64_t third = plat_udp_address(PLAT_UDP_LOCALHOST, there ? (uint16_t)port : plat_udp_port(empty));
         if (!there) coop_tp_close(games[0].tp), games[0].tp = NULL;
         games[1].tp = coop_tp_open(&(CoopTpConfig){ROOM, .port = plat_udp_port(nobody), .alive_ms = 100, .loss_ms = 800,
-                                                   .also = {second, plat_udp_address(PLAT_UDP_LOCALHOST,
-                                                                                     (uint16_t)port)}});
+                                                   .also = {second, third}});
         // the one that is no hub is heard first: its END and its noise count for nothing
         CHECK(plat_udp_recv(other, &from, in, sizeof in, 2000) > 0, "HELLO went to the second address too");
         plat_udp_send(other, from, end, sizeof end);
@@ -1325,7 +1327,7 @@ static void test_addresses(void) {
         }
         close_room();
     }
-    plat_udp_close(nobody), plat_udp_close(other);
+    plat_udp_close(nobody), plat_udp_close(other), plat_udp_close(empty);
 }
 
 // Every network of this computer, as a room for other computers is opened.

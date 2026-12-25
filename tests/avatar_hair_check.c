@@ -340,13 +340,10 @@ static uint64_t elem(uint8_t *tbl, int k) { return A(tbl + 0xb8 * k); }
 
 // The palette builder's hook on one bone: the matrix it leaves (from the element's own).
 static void ibind(uint8_t *skin, uint64_t el, float out[16]) {
-    Cpu c;
-    memset(&c, 0, sizeof c);
-    float m[16];
+    __uint128_t m[4];
     memcpy(m, (const void *)(uintptr_t)(el + 0x38), sizeof m);
-    memcpy(&c.v[2], m, 16), memcpy(&c.v[3], m + 4, 16), memcpy(&c.v[4], m + 8, 16), memcpy(&c.v[6], m + 12, 16);
-    avatar_hair_ibind(&c, A(skin), el);
-    memcpy(out, &c.v[2], 16), memcpy(out + 4, &c.v[3], 16), memcpy(out + 8, &c.v[4], 16), memcpy(out + 12, &c.v[6], 16);
+    if (avatar_hair_binds()) avatar_hair_ibind(m, A(skin), el);   // as the site does (recomp/avatar_hair.py IBIND)
+    memcpy(out, m, sizeof m);
 }
 static int unchanged(uint8_t *skin, uint64_t el) {
     float m[16];
@@ -401,9 +398,11 @@ static void check_fit(void) {
     // a male face with its own hairstyle on show: nothing to fit, every bone keeps its bind
     show(0, 30);
     for (int k = 0; k < 4; k++) CHECK(unchanged(fhair, elem(ftbl, k)), "male face, own hair on show: female hair bone %d changed", k);
+    CHECK(!avatar_hair_binds(), "male face, own hair on show: the bind site calls its hook");
 
     // a female hairstyle on the male face: a female hair's bones take the male skeleton's binds
     show(0, 100);
+    CHECK(avatar_hair_binds(), "male face, female hair on show: the bind site skips its hook");
     float m[16];
     double hm = head_y[0], hf = head_y[1];
     ibind(fhair, elem(ftbl, 1), m);   // the front bone: the male bind, no tune
@@ -490,6 +489,7 @@ static void check_fit(void) {
     CHECK(!unchanged(fhair, elem(ftbl, 1)), "reopened creator: the female hair is not fitted");
     ticks += CREATOR_UI_LIVE_TICKS;
     CHECK(unchanged(fhair, elem(ftbl, 1)), "closed again: the female hair is still fitted");
+    CHECK(!avatar_hair_binds(), "closed again: the bind site still calls its hook");
     ticks += 1;
     creator_ui_seen(A(ui));
     show(3, 100);

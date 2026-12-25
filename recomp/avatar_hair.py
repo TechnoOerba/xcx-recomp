@@ -47,7 +47,11 @@ AFTER = {ITEMS_DONE: 'c->x[1] = avatar_hair_items(c->x[19], c->x[1]);',
          PICK: 'avatar_hair_picked(c->x[19], (uint32_t)c->x[21]);',
          CATS: 'avatar_hair_cats(c->x[27]);',
          POSE: 'avatar_hair_pose(c->x[0], c->x[19]);',
-         IBIND: 'avatar_hair_ibind(c, c->x[19], c->x[9]);'}
+         # runs for every bone of every skinned model. It names the four registers and never passes c: a call that takes
+         # the Cpu would keep every V register of this loop in memory (vlocals.py foreign)
+         IBIND: 'if (avatar_hair_binds()) { u128 m_[4] = {c->v[2], c->v[3], c->v[4], c->v[6]}; '
+                'avatar_hair_ibind(m_, c->x[19], c->x[9]); '
+                'c->v[2] = m_[0]; c->v[3] = m_[1]; c->v[4] = m_[2]; c->v[6] = m_[3]; }'}
 WORDS = {AVT_READER: 0xb9400008,     # ldr w8, [x0]: the row id of the handle in x0
          SET_CURSOR: 0xa9bd7bfd,     # stp x29, x30, [sp, #-48]!
          UI_UPDATE: 0xa9be7bfd,      # stp x29, x30, [sp, #-32]!

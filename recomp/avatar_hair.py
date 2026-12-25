@@ -1,6 +1,6 @@
 """Every hairstyle of both genders in the character creator's Hair list, on every face, with the game's own icons, and a
 hair cut for the other gender fitted to the wearer's head, for the verified XCX DE 2.0.0 main (docs/character-creator.md).
-Only builds lifted with gen.py --avatar-hair-hook get these hooks.
+Every lift of that main gets these hooks; the lists stay the game's own until a mod switches the feature on.
 
 The creator lists the rows of ITM_AvatarHairList whose AvtChrID (read by main+0x54674c) equals the base face it edits,
 the UI's word +0x7c8. Its four callers compare with that word: the record loader main+0x769ee0 (it sets the word from

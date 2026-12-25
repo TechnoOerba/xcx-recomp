@@ -1,5 +1,5 @@
 // Every hairstyle of both genders in the character creator's Hair list, on every face, a feature a mod switches on, and the
-// fit of a hair cut for the other gender, which is always on (avatar_hair.h; docs/character-creator.md).
+// fit of a hair cut for the other gender, which needs no mod (avatar_hair.h; docs/character-creator.md).
 //
 // The creator lists the rows of ITM_AvatarHairList whose AvtChrID equals the base face it edits (the UI's face word).
 // Every reader that builds or searches that list compares the AvtChrID with that word, so answering it for a row puts the

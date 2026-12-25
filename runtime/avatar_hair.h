@@ -1,11 +1,17 @@
-// Every hairstyle of both genders in the character creator's Hair list, on every face, and the fit of a hair cut for the
-// other gender (docs/character-creator.md; the sites are in recomp/avatar_hair.py).
+// Every hairstyle of both genders in the character creator's Hair list, on every face, while an enabled mod names
+// AVATAR_HAIR_FEATURE in its mod.json, and the fit of a hair cut for the other gender, which needs no mod
+// (docs/character-creator.md; the sites are in recomp/avatar_hair.py).
 #pragma once
 #include <stdint.h>
 #include "cpu.h"
 
-// 1 when ITM_AvatarHairList's row is one of the creator's hairstyles (either gender) and face a base face (0 to 13); 0 for
-// a story character's row.
+// The feature and, in a build with the hooks, the capability of the same name (mod_state.h).
+#define AVATAR_HAIR_FEATURE "creator-hairstyles"
+// c->x[30] at the record loader's entry when the creator's constructor calls it (after main+0x7683f4).
+#define AVATAR_HAIR_CREATOR_OPENS 0x70007683f8ull
+
+// 1 when base face (0 to 13) lists ITM_AvatarHairList's row: with the feature on every creator hairstyle of either gender,
+// with it off the face's own ones and the kept row (avatar_hair_loaded). 0 for a story character's row.
 int avatar_hair_listed(uint32_t face, uint32_t row);
 
 // Entry of the AvtChrID reader (main+0x54674c, x0 = the row handle, its first word the row). While the creator is up, a row
@@ -24,8 +30,10 @@ void avatar_hair_setcursor(Cpu *c);
 uint64_t avatar_hair_items(uint64_t ui, uint64_t pos);
 // After the pick handler stores the cursor's position (main+0x778c10, UI in x19, the picked row in x21).
 void avatar_hair_picked(uint64_t ui, uint32_t row);
-// Entry of the record loader (main+0x769ee0): the position word it writes counts in row order.
-void avatar_hair_loaded(void);
+// Entry of the record loader (main+0x769ee0, UI in x0, the avatar record in x1): the position word it writes counts in row
+// order. Its first run of a creator, from the constructor, asks whether the feature is on. With it off, a hairstyle the
+// record wears that the game's list of its face lacks stays on that list (the kept row), so the creator does not change it.
+void avatar_hair_loaded(Cpu *c);
 // After the hair tab's category list is built (main+0x76dd54, UI in x27): the Style row's picture of an other-gender
 // hairstyle comes from that gender's icon sheet.
 void avatar_hair_cats(uint64_t ui);

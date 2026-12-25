@@ -13,8 +13,9 @@ builder main+0x7799b0 (given the same face by its callers). The hooks at functio
                  loader's position word becomes the grid's position (avatar_hair_setcursor)
   main+0x768d50  the creator UI's per-frame update (UI object in x0): the creator is up (runtime/creator_ui.c), and the
                  hairstyle on show is noted for the fit (avatar_hair_tick)
-  main+0x769ee0  the record loader (UI object in x0): it also runs from the creator's constructor, before the first update;
-                 the position word it writes counts in row order (avatar_hair_loaded)
+  main+0x769ee0  the record loader (UI object in x0, the avatar record in x1): it also runs from the creator's constructor,
+                 before the first update, where the feature is asked; the position word it writes counts in row order, and
+                 with the feature off a worn hairstyle the face's own list lacks stays listed (avatar_hair_loaded)
 The hooks after an instruction:
   main+0x76de70  `ldr w1, [x19, #0x70c]` (UI in x19): the grid's items are built and the worn hairstyle's position goes to
                  the widget; the items are put in the grid's order with the other gender's icon sheet (avatar_hair_items)
@@ -41,7 +42,7 @@ IBIND = 0x9bca1c
 HOOKS = {AVT_READER: 'if (avatar_hair_avt(c)) return;',
          SET_CURSOR: 'avatar_hair_setcursor(c);',
          UI_UPDATE: 'creator_ui_tick(c); avatar_hair_tick(c->x[0]);',
-         RECORD_LOADER: 'creator_ui_seen(c->x[0]); avatar_hair_loaded();'}
+         RECORD_LOADER: 'creator_ui_seen(c->x[0]); avatar_hair_loaded(c);'}
 AFTER = {ITEMS_DONE: 'c->x[1] = avatar_hair_items(c->x[19], c->x[1]);',
          PICK: 'avatar_hair_picked(c->x[19], (uint32_t)c->x[21]);',
          CATS: 'avatar_hair_cats(c->x[27]);',

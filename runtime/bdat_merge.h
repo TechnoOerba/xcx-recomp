@@ -246,6 +246,11 @@ uint8_t *bdat_game_copy(const char *mount, const char *key, size_t *n, char *why
 // English in every row.
 int bdat_json_is_patch(const uint8_t *data, size_t size);
 
+// The most mods one file is merged from, no fewer than can be on (runtime/romfs_mods.h, ROMFS_MODS_MAX). Arrays of this
+// many small entries (up to some 50 bytes each) may stand on a thread's stack, where a merge takes some 25 KB with
+// them; anything larger goes on the heap.
+#define BDAT_MODS_MAX 256
+
 // One enabled mod's files for a data table: its full copy (host path, or NULL) and its bdat-toolset JSON tables.
 typedef struct {
     const char *id;
@@ -352,7 +357,7 @@ typedef struct {
 // the reason in why (the file isn't a paint file or is over BDAT_PAINT_MAX, a value is out of range, a name has no
 // number). For any raster with this cell layout: the world raster, or another with its own size.
 int bdat_raster_paint(uint8_t *cells, uint32_t width, uint32_t height, const uint8_t *json, size_t size,
-                      BdatRegionName names, void *nctx, int mod, uint8_t *owner, uint8_t mark, uint32_t *lost,
+                      BdatRegionName names, void *nctx, int mod, uint16_t *owner, uint16_t mark, uint32_t *lost,
                       BdatPaintCount *count, char *why, size_t cap);
 
 // The layers of mods (highest priority first) on a raster's cells (w x h region bytes, row by row), lowest priority

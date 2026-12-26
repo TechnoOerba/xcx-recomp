@@ -23,7 +23,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_MODS 64
+#define MAX_MODS BDAT_MODS_MAX
+_Static_assert(MAX_MODS <= 256, "a mod's index is a byte (Entry.mod)");
 #define NONE UINT32_MAX
 
 static const uint8_t TSIZE[14] = {0, 1, 2, 4, 1, 2, 4, 4, 4, 4, 1, 4, 1, 2};
@@ -404,7 +405,7 @@ static uint32_t intern(Interns *in, Buf *st, const char *s, size_t n) {
 }
 
 // Where an output cell comes from: src[t] (0 the base table, k + 1 mods[k]'s), at row r.
-typedef struct { uint32_t r; uint8_t t; } Src;
+typedef struct { uint32_t r; uint16_t t; } Src;   // t: 0 to MAX_MODS, one more than a byte holds
 
 // Table b's columns and base id with rows rows; cell (r, c) comes from from[r * cc + c]. extra is the string table's
 // kept word.
@@ -699,7 +700,7 @@ static int merge_table(Job *j, int *P, int np, Buf *out, char *why, size_t why_c
     for (uint32_t i = 0; i < n; i++) {
         Src *f = from + (size_t)i * cc;
         if (seq[i].kind) {
-            for (uint32_t c = 0; c < cc; c++) f[c] = (Src){seq[i].row, (uint8_t)(seq[i].mod + 1)};
+            for (uint32_t c = 0; c < cc; c++) f[c] = (Src){seq[i].row, (uint16_t)(seq[i].mod + 1)};
             continue;
         }
         uint32_t r = seq[i].row;
@@ -716,7 +717,7 @@ static int merge_table(Job *j, int *P, int np, Buf *out, char *why, size_t why_c
                     event(ev, PRIORITY, -1, "table %08X %s column %u: %s's value, not %s's", t->name, rn, c,
                           ev->mods[k].name, ev->mods[f[c].t - 1].name);
                 }
-                f[c] = (Src){mr, (uint8_t)(k + 1)};
+                f[c] = (Src){mr, (uint16_t)(k + 1)};
             }
         }
     }
@@ -3326,7 +3327,7 @@ static int take_slots(Prep *p, const int *live, int nlive, Events *ev) {
             if (!(from = malloc(((size_t)t->rc * t->cc + 1) * sizeof *from))) goto done;
             for (uint32_t r = 0; r < t->rc; r++) {
                 int mine = r < n && !same_row(g, r, t, r) && owner[r] != k;
-                for (uint32_t c = 0; c < t->cc; c++) from[(size_t)r * t->cc + c] = (Src){r, (uint8_t)(mine ? 0 : 1)};
+                for (uint32_t c = 0; c < t->cc; c++) from[(size_t)r * t->cc + c] = (Src){r, mine ? 0 : 1};
                 if (mine && !same_row(&p->mf[owner[r]].t[j], r, t, r)) {   // the same edit as its owner's: nothing lost
                     char rn[80];
                     rowname(g, r, rn, sizeof rn);
@@ -5262,7 +5263,7 @@ static int paint_uint(const JNode *v, uint32_t *out) {
 }
 
 int bdat_raster_paint(uint8_t *cells, uint32_t width, uint32_t height, const uint8_t *json, size_t size,
-                      BdatRegionName names, void *nctx, int mod, uint8_t *owner, uint8_t mark, uint32_t *lost,
+                      BdatRegionName names, void *nctx, int mod, uint16_t *owner, uint16_t mark, uint32_t *lost,
                       BdatPaintCount *count, char *why, size_t cap) {
     Arena arena = {0};
     uint32_t *val = NULL;
@@ -5436,7 +5437,7 @@ int bdat_raster_layers(uint8_t *cells, uint32_t w, uint32_t h, const BdatInput *
                        BdatRegionName names, void *nctx, const char *what, BdatNote note, void *ctx) {
     const size_t head = BDAT_RASTER_HEAD;
     if (n < 0 || n > MAX_MODS) return -1;
-    uint8_t *owned = calloc((size_t)w * h, 1);
+    uint16_t *owned = calloc((size_t)w * h, sizeof *owned);   // per cell the mod that set it last, + 1
     if (!owned) return -1;
     const uint8_t *game = base ? base->data + head : NULL;
     uint32_t lost[MAX_MODS] = {0}, outside[MAX_MODS] = {0};
@@ -5444,7 +5445,7 @@ int bdat_raster_layers(uint8_t *cells, uint32_t w, uint32_t h, const BdatInput *
     char line[600];
     for (int k = n - 1; k >= 0; k--) {   // lowest priority first: a higher mod's cell wins
         const BdatInput *m = &mods[k];
-        uint8_t mark = (uint8_t)(k + 1);
+        uint16_t mark = (uint16_t)(k + 1);
         if (m->data && !base) {   // a chart has no whole copies
             snprintf(line, sizeof line, "left out: %s: a whole copy of a %s; not combined", m->name, what);
             if (note) note(ctx, one_line(line));

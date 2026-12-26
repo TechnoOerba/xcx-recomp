@@ -308,6 +308,38 @@ class BdatMerge(unittest.TestCase):
             self.has(notes, 'priority', "column 2: %s's value, not %s's" % (order[0][0], order[1][0]))
             self.assertEqual([x.rows for x in out[1:]], [x.rows for x in g[1:]])
 
+    def test_many_mods_merge_and_the_order_holds(self):
+        # up to 256 mods: every one's own cell and its own added row are in, and the top one wins the cell all set
+        for n in (32, 33, 64, 65, 256):
+            with self.subTest(mods=n):
+                g = game()
+                g[0].rows = make_rows(300, 0)
+                mods = []
+                for k in range(n):
+                    m = mod_of(g)
+                    edit(m[0], k, 2, 1000 + k)            # its own row's column
+                    edit(m[0], 299, 5, 5000 + k)          # a cell every mod sets, each to another value
+                    m[0].rows.append((0x90000 + k, 1, 1, 1.0, b'new', k))
+                    mods.append(('m%03d' % k, m))
+                out, notes, s = self.merge(g, *mods)
+                t = out[0]
+                self.assertEqual([t.rows[k][2] for k in range(n)], [1000 + k for k in range(n)])
+                self.assertEqual(t.rows[299][5], 5000)
+                self.assertEqual([(r[0], r[5]) for r in t.rows[300:]], [(0x90000 + k, k) for k in range(n)])
+                self.assertEqual(s['merged'], 1)
+
+    def test_the_last_of_256_mods_alone_changes_a_table(self):
+        g = game()
+        last = mod_of(g)
+        edit(last[1], 3, 2, 77)
+        last[1].rows.append((0x90001, 1, 1, 1.0, b'last', 5))
+        out, _, _ = self.merge(g, *[('m%03d' % k, mod_of(g)) for k in range(255)], ('m255', last))
+        self.assertEqual((out[1].rows[3][2], out[1].rows[-1][0], out[1].rows[-1][4]), (77, 0x90001, b'last'))
+
+    def test_more_than_256_mods_are_refused(self):
+        g = game()
+        self.merge(g, *[('m%03d' % k, mod_of(g)) for k in range(257)], expect=2)
+
     def test_tables_keep_their_bytes(self):
         g = game()
         a, b = mod_of(g), mod_of(g)

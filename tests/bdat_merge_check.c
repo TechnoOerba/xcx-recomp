@@ -25,6 +25,8 @@
 
 #include "bdat_merge.h"
 
+#define MODS (BDAT_MODS_MAX + 1)   // one more than a merge takes, for the check that it is refused
+
 static uint8_t *slurp(const char *path, size_t *n) {
     FILE *f = fopen(path, "rb");
     if (!f) return NULL;
@@ -50,11 +52,11 @@ static void print_note(void *ctx, const char *line) {
 // appears; its .json files are put on its .gimk copy if it has one, else on the game's. --zone: the file's zone, as the
 // serve takes it from the file's folder (a new 20-byte label's zone in a file with no labels).
 static int gimk_main(int argc, char **argv) {
-    BdatInput game = {0}, mods[64] = {{0}};
-    static const uint8_t *json[64][32];
-    static size_t json_n[64][32];
-    static const char *json_name[64][32];
-    int njson[64] = {0}, n = 0;
+    BdatInput game = {0}, mods[MODS] = {{0}};
+    static const uint8_t *json[MODS][32];
+    static size_t json_n[MODS][32];
+    static const char *json_name[MODS][32];
+    int njson[MODS] = {0}, n = 0;
     const uint8_t *ids = NULL;
     size_t ids_n = 0;
     uint32_t zone = 0;
@@ -81,7 +83,7 @@ static int gimk_main(int argc, char **argv) {
         int k = 0;
         while (k < n && (strlen(mods[k].name) != (size_t)(eq - p) || strncmp(mods[k].name, p, (size_t)(eq - p)))) k++;
         if (k == n) {
-            if (n == 64) return 1;
+            if (n == MODS) return 1;
             char *name = malloc((size_t)(eq - p) + 1);
             memcpy(name, p, (size_t)(eq - p));
             name[eq - p] = 0;
@@ -104,7 +106,7 @@ static int gimk_main(int argc, char **argv) {
     for (int k = 0; ids && k < n; k++) mods[k].ids = bdat_merge_ids_from_json(ids, ids_n, mods[k].name, &mods[k].nids);
     // what the serve does (bdat_merge_serve_whole): each mod's JSON files read into its edits (one that can't be used
     // left out with a line), then bdat_gimk_build
-    static BdatGimkEdits edits[64];
+    static BdatGimkEdits edits[MODS];
     for (int k = 0; k < n; k++) {
         edits[k].zone = zone;
         edits[k].no_groups = mods[k].data ? bdat_gimk_group_count(mods[k].data, mods[k].size) <= 0
@@ -187,8 +189,8 @@ int main(int argc, char **argv) {
     if (argc >= 5 && (!strcmp(argv[1], "merge") || !strcmp(argv[1], "ends"))) {
         // name=file.bdat (the mod's full copy) or name=Table.json (one of its tables), any number per name; a mod's
         // priority is where its name first appears
-        BdatInput base = {0}, mods[64] = {{0}};
-        static BdatJson json[64][256];
+        BdatInput base = {0}, mods[MODS] = {{0}};
+        static BdatJson json[MODS][256];
         int n = 0;
         const uint8_t *ids = NULL;   // --ids=FILE: the numbers handed out, per mod ({mod: [entry, ...]})
         size_t ids_n = 0;
@@ -212,7 +214,7 @@ int main(int argc, char **argv) {
             int k = 0;
             while (k < n && strcmp(mods[k].name, name)) k++;
             if (k == n) {
-                if (n == 64) return 1;
+                if (n == MODS) return 1;
                 mods[n].name = mods[n].id = name;
                 mods[n].json = json[n];
                 n++;
@@ -245,8 +247,8 @@ int main(int argc, char **argv) {
                         !memcmp(mods[k].name, argv[a] + 10, strlen(mods[k].name)) && !strcmp(json[k][x].stem, colon + 1))
                         json[k][x].english = 1;
         }
-        static BdatSetting sets[64][16];
-        static char set_names[64][16][132];
+        static BdatSetting sets[MODS][16];
+        static char set_names[MODS][16][132];
         for (int a = 4; a < argc; a++) {   // --setting=MOD:NAME:VALUE:LO:HI, a setting of its page
             char mod[65], name[132];
             int value, lo, hi;
@@ -270,7 +272,7 @@ int main(int argc, char **argv) {
         }
         if (!strcmp(argv[1], "ends")) {   // argv[3]: the tables
             uint32_t tables[64], ends[64];
-            static uint8_t counts[64 * 64];
+            static uint8_t counts[MODS * 64];
             int nt = 0;
             for (const char *q = argv[3]; *q && nt < 64;) {
                 char *end;
@@ -313,8 +315,8 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (argc >= 5 && !strcmp(argv[1], "paint")) {
-        BdatInput base = {0}, mods[64] = {{0}};
-        static BdatJson json[64][256];
+        BdatInput base = {0}, mods[MODS] = {{0}};
+        static BdatJson json[MODS][256];
         int n = 0;
         const uint8_t *ids = NULL;   // --ids=FILE: the numbers handed out, per mod ({mod: [entry, ...]})
         size_t ids_n = 0;
@@ -340,7 +342,7 @@ int main(int argc, char **argv) {
             int k = 0;
             while (k < n && strcmp(mods[k].name, name)) k++;
             if (k == n) {
-                if (n == 64) return 1;
+                if (n == MODS) return 1;
                 mods[n].name = name;
                 mods[n].json = json[n];
                 n++;

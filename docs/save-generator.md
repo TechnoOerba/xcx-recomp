@@ -1,8 +1,8 @@
 # Save generator
 
-`tools/savegen/savegen.py` makes a test save for the end of any chapter, or with a mission in progress at any of its
-steps: who has joined, their level and gear, money, Skells, flight. You need no save from that point. It works for the
-2.0.0 game and refuses any other version.
+`tools/savegen/savegen.py` makes a test save for the end of any chapter, a point inside one, or with a mission in
+progress at any of its steps: who has joined, their level and gear, money, Skells, flight. You need no save from that
+point. It works for the 2.0.0 game and refuses any other version.
 
 It reads the game's data tables from your own install at run time and writes text files of ids and values. The game then
 puts them into a save it has loaded, and its own Save writes the result. No save file is edited.
@@ -22,15 +22,17 @@ options of one state in a file.
 
 ## From a state to a save
 
-`state` writes up to two files:
+`state` writes up to three files:
 
 | file | what it holds | read by |
 |---|---|---|
 | `<out>` | story, flags, mission states, accepted missions, data fields | `XCX_DEV_STATE` |
 | `<out>.grant.txt` | items, gear, Skells, fuel | `XCX_DEV_GRANT` |
+| `<out>.rewind.txt` | with `--at` only: that chapter and the later ones not taken | `XCX_DEV_STATE`, in a boot before |
 
 The grant file is written only when there is something to grant, and `savegen.py` names the files it wrote. A rerun
-without grants removes the grant file of the run before; any other file there stops it, unless it is empty.
+without grants removes the grant file of the run before; any other file there stops it, unless it is empty. A state
+without a rewind file removes only one this tool wrote.
 `--grant-out` puts it elsewhere. Without `--out`, the state is printed, with any grants as comments. The two variables
 and their line formats are described in [testing.md](testing.md#game-state).
 
@@ -47,15 +49,17 @@ The state is put in at each load, so start the game without the variables before
 ## Options
 
 `savegen.py` takes `--game <game folder>`, or `--bdat <common.bdat>` for the 2.0.0 table file on its own, before the
-command. The commands are `state`, `chapters`, `skells` and `mission`. What can't be used, such as an unknown id or
-a number out of range, is an error on stderr and exit code 2, and no file is written.
+command. The commands are `state`, `chapters`, `points`, `skells` and `mission`. What can't be used, such as an unknown
+id or a number out of range, is an error on stderr and exit code 2, and no file is written.
 
-These are the options of `state`. An option given on the command line wins over the recipe; `--no-flight` and
-`--no-all-tips` turn off what the recipe turns on (once mission 1564 is done, Skells fly either way).
+These are the options of `state`. An option given on the command line wins over the recipe, and `--at` there replaces
+its `after` and `mission`, as they replace its `at`; `--no-flight` and `--no-all-tips` turn off what the recipe turns on
+(once mission 1564 is done, Skells fly either way).
 
 | option | recipe key | what |
 |---|---|---|
 | `--after` | `after` | chapter finished: 1-12, 13.1-13.3 (0: none) |
+| `--at` | `at` | a point inside a chapter instead of `--after` ([below](#points-inside-a-chapter)) |
 | `--members` | `members` | `natural` (default: who the story has recruited by then), `all`, ids or names |
 | `--missions` | `missions` | further missions done, by id; `1415:b` sets the choices at its branches. Not a later chapter's |
 | `--mission` | `mission` | one mission in progress, by id or name ([below](#missions-in-progress)) |
@@ -89,6 +93,33 @@ lists the presets with frame, level and fuel maximum. A Skell also brings the Sk
         --items material:516x10 --probes 2x5 --gear cross:armor:40,Elma:armor:45 --funds 500000 --miranium 30000 \
         --tickets 1000 --division 4 --affinity Elma=3,Lin=2.5 --party Elma,Lin,Irina --class cross=7,cross_rank=5 \
         --out ch10.txt
+
+## Points inside a chapter
+
+`--at` puts a chapter in progress. The points come from the game's own scripts, and `points` lists them with their story
+value, step row and region, for one chapter or for all.
+
+    python tools/savegen/savegen.py --game <game folder> points 5
+    python tools/savegen/savegen.py --game <game folder> state --at ch5-before-boss --out ch05-boss.txt
+
+| point | where the story stands |
+|---|---|
+| `ch5-step03` | at the start of the chapter's third step |
+| `ch5-before-fight-<step row>` | before a step's first scripted fight: at the scene that leads to it, or right at the fight |
+| `ch5-before-boss` | the last of those |
+| `ch5-before-xs<scene>` | before that cutscene: walk into its place, or win the fight in front of it |
+
+A point stands where a player's save can: something in the game waits there. Some fights only start again after a lost
+try, and their points carry the script flags of one (`point.flags` in the report). A cutscene that only follows another
+one has no point: use the first one's.
+
+The chapters before are done as with `--after`, and the steps before the point are left the way the game leaves them.
+`point.place` in the report is the step's marker on the map. The party stands where the base save has it. `--next` does
+nothing with `--at`.
+
+The chapter shows once the game has saved and loaded the state. A new game needs nothing else. A base save that has
+taken the chapter needs a boot before: steps 1 to 4 above with `<out>.rewind.txt` as the state and no grants, then
+again with `<out>` on the save that made. Without it the game finishes the chapter a second time, with its rewards.
 
 ## Missions in progress
 
@@ -131,7 +162,8 @@ A recipe is a JSON object in `tools/savegen/recipes` or anywhere else. Its keys 
 
 ## What a state holds
 
-- **Story**: the story value at the chapter's end, and every chapter up to it done with the steps on each main chain.
+- **Story**: the story value at the chapter's end or the point, and every chapter up to it done with the steps on each
+  main chain.
 - **Prerequisites**: the missions each chapter's map hex requires, and the ones needed to offer those.
 - **Mission log**: every done mission is in the accepted list, in the order a player takes them.
 - **Members**: recruit flags and recruit missions.
@@ -145,9 +177,10 @@ A recipe is a JSON object in `tools/savegen/recipes` or anywhere else. Its keys 
   missions (next item).
 - What a condition asks for besides missions and the story is not written: the surveyed share, the party's level and
   members, probes, affinity. The report lists those under `bypassed`, and the choices the generator made under `notes`.
-- After chapter 2 the story value is 3002, because a save made at that chapter's own end never finishes loading. Chapter
-  3 is not taken in it, and nothing in the world starts it from there.
-- The map, side missions, people met and the values the chapter scripts leave are the base save's.
+- After chapter 2 the story value is 3002, because a save made at that chapter's own end never finishes loading. The
+  game starts chapter 3 by itself, so it is taken there, at its first step. Use a base save that hasn't taken it.
+- The map, side missions, people met and the values the chapter scripts leave are the base save's. That includes the few
+  small missions the story's scenes start and finish by themselves.
 - Characters wear the base save's gear unless `--gear` says otherwise. Gear comes as new pieces, without augments or
   upgrades, and Skells with their preset's parts and name.
 
@@ -160,6 +193,7 @@ All are in `tools/savegen/`.
 - `gameconst.py`: chapters, offsets, columns and flag indexes.
 - `conditions.py`: the game's condition rows and mission chains.
 - `rules.py`: what finished missions store.
+- `points.py`: the points inside a chapter.
 - `missions.py`: mission names, offers and routes, and a mission in progress.
 - `sbv2dis.py`: lists the game's event scripts.
 - `fields.py`: money, division, affinity, party, class and links.

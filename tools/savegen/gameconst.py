@@ -17,6 +17,7 @@ STORY_OPEN = 1 << 30   # the open end of a story range (a condition's S_FLG_MAX 
 # waits on a scene the state never played. 3002 is the value after chapter 3's first two scenes, the second of which
 # takes that chapter; at 3001 nothing in the world starts it any more.
 END_STORY_OVERRIDE = {2007: 3002}
+SELF_STARTED = 3    # that chapter: no map hex opens it, so a state at that value has it taken, at its first step
 # Missions a chapter's last scenes start that are still under way at its end: {story value: mission}. 95 is the talk at
 # the mission table that opens chapter 2; finished, nothing starts that chapter.
 OPEN_AT_END = {1012: 95}

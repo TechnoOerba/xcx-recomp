@@ -34,7 +34,7 @@
 #include "sha256.h"
 #include "platform/platform.h"
 
-#define VERSION "bdat-merge 16"   // part of the cache name: a change to the merge rules makes new files
+#define VERSION "bdat-merge 28"   // part of the cache name: a change to the merge rules makes new files
 #define GIMK_VERSION "gimk-merge 5"   // the same for placement files (bdat_merge_serve_whole) alone
 #define LOG_NOTES 20             // event lines in the log per merge; the report file has all of them
 #define STATUS_CAP 48
@@ -522,7 +522,12 @@ static void hex(const uint8_t *d, int n, char *out) {
 }
 
 // The status line of a merge: what was done and how much didn't go to plan.
-static void summary_line(char *out, size_t cap, int n, const BdatSummary *s, char (*label)[160]) {
+// lacking: the merge kept what the mod's whole tables lack or have from an older version (it said "kept: ").
+static void summary_line(char *out, size_t cap, int n, const BdatSummary *s, char (*label)[160], int lacking) {
+    if (s->file_mode == BDAT_FILE_COPIED && n == 1 && lacking && !s->left_out) {
+        snprintf(out, cap, "%s's tables put in, the game's own kept where the mod's are older or lack something (no other mod changes this file)", label[0]);
+        return;
+    }
     if (s->file_mode == BDAT_FILE_COPIED && n == 1 && s->left_out)
         snprintf(out, cap, "%s's tables put in, %d left out (no other mod changes this file)", label[0], s->left_out);
     else if (s->file_mode == BDAT_FILE_COPIED && n == 1)
@@ -1198,7 +1203,8 @@ static int serve(const char *mount, const char *key, const BdatModFiles *mods, i
             if (check) verdict = CHECK_REFUSED;
             goto done;
         }
-        summary_line(line, sizeof line, n, &sum, label);
+        summary_line(line, sizeof line, n, &sum, label,
+                     notes.text && (!strncmp(notes.text, "kept: ", 6) || strstr(notes.text, "\nkept: ")));
     }
     if (check) {
         // a change left out is a change of the mod's that this game's file can't take (a row or a table it doesn't
@@ -1213,6 +1219,8 @@ static int serve(const char *mount, const char *key, const BdatModFiles *mods, i
             if (len < 10 || memcmp(p, "left out: ", 10)) continue;
             char l[400];
             snprintf(l, sizeof l, "%.*s", (int)(len < sizeof l - 1 ? len : sizeof l - 1), p);
+            // what its whole tables lack of the game's and can't get back is no change of the mod's: that is all used
+            if (strstr(l, ": its whole table is used without ") || strstr(l, ": its whole file is used without ")) continue;
             const char *what = l + 10;   // "<mod's label>: ...": the mod is the one asked about
             size_t ll = strlen(label[0]);
             if (!strncmp(what, label[0], ll) && !strncmp(what + ll, ": ", 2)) what += ll + 2;

@@ -98,6 +98,37 @@ uint32_t bdat_row_key(const char *mod, const char *name, size_t n);
 int bdat_merge_row_ends(const BdatInput *base, const BdatInput *mods, int n, const uint32_t *tables, int nt,
                         const uint8_t *counts, uint32_t *ends);
 
+// What a mod's whole tables lack of the game's (docs/bdat-merge.md, "What a whole table lacks"): a mod made for an older
+// version of the game, or by a tool that dropped something. The merge keeps it from the game's copy, all but "lost".
+typedef struct {
+    int rows;           // the game's rows its whole tables lack, but those it removes ("$remove") or gave another key
+    int tables;         // the tables those rows are in
+    int whole_tables;   // the game's tables its whole file lacks altogether (their rows are not in rows)
+    int columns;        // the game's columns its whole tables lack
+    int lost;           // of all of these, what can't be kept: the mod's table is used without it
+    int in_game;        // the rows the game has in the tables it has whole, for a share
+    int old;            // tables of its whole file that are an older version's (BdatOldTable), unchanged; rows and columns
+                        // they lack are in the numbers above
+} BdatLacks;
+// mod: as bdat_merge takes it, a whole file, JSON tables or both; tables of only some rows lack nothing, and a JSON
+// table that can't be used counts for nothing. 0 when the game's file or the mod's can't be read. Nothing is kept and
+// no lock is taken, so it can be asked of a file before it is installed, from any thread, also during a merge.
+// going (may be NULL): asked now and then while tables that are far apart are compared; 0 ends it, and so the answer is 0.
+int bdat_merge_lacks(const BdatInput *game, const BdatInput *mod, BdatLacks *out, int (*going)(void *ctx), void *ctx);
+
+// A table of common.bdat as an older version of the game had it, where a later one changed it (runtime/bdat_old_tables.h). A
+// mod's whole file that has it unchanged is made from that version: the merge uses the game's own table in its place
+// (docs/bdat-merge.md, "Tables of an older version").
+typedef struct {
+    uint32_t table;     // its name's hash
+    uint16_t version;   // 101 for 1.0.1; the newest one with this content
+    uint64_t sum;       // of what it holds (bdat_merge_sums)
+} BdatOldTable;
+// For the tests, whose tables are made up: another list. Not while something is merged.
+void bdat_merge_set_old(const BdatOldTable *v, int n);
+// Each table of a data table file and its sum, for making the list (tests/bdat_merge_check.c, sums). 0 when it can't be read.
+int bdat_merge_sums(const uint8_t *file, size_t n, void (*each)(void *ctx, uint32_t table, uint64_t sum), void *ctx);
+
 // Region ids past the game's that the game's zone table (gimmick/world_info.bin) keys story versions of its zones by: a
 // mod region given one would load that version's placement files, so none is handed out.
 #define BDAT_REGION_RESERVED(v) ((v) == 80 || (v) == 90 || (v) == 100)
@@ -146,7 +177,9 @@ typedef struct {
 } BdatSummary;
 
 // One line per event: "priority: ...", "left out: <mod>: ...", "caveat: <mod>: ...", "adds nothing: <mod>: ...",
-// "partly alike: <mod>: ..."; and "patched: <mod>: ..." for the rows of other mods it changes, which is no event.
+// "partly alike: <mod>: ..."; and, no events, "patched: <mod>: ..." for the rows of other mods it changes and
+// "kept: <mod>: ..." for what its whole tables lack of the game's, or have from an older version, and the game keeps
+// (bdat_merge_lacks).
 typedef void (*BdatNote)(void *ctx, const char *line);
 
 // Runs fn(ctx, i) for every i in [0, n), in any order and possibly at the same time; returns when all have returned.

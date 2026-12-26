@@ -34,13 +34,16 @@
 #include "sha256.h"
 #include "platform/platform.h"
 
-#define VERSION "bdat-merge 28"   // part of the cache name: a change to the merge rules makes new files
+#define VERSION "bdat-merge 29"   // part of the cache name and the quick key: a change to the merge rules, or to when a
+                                 // lone file needs a merge, makes new files and notes
 #define GIMK_VERSION "gimk-merge 5"   // the same for placement files (bdat_merge_serve_whole) alone
 #define LOG_NOTES 20             // event lines in the log per merge; the report file has all of them
 #define STATUS_CAP 48
 #define STATUS_EVENTS 8          // left-out and caveat lines per merge in the Mods tab; the report has all
 
-static PlatMutex lock = PLAT_MUTEX_INIT;     // one data table merge at a time
+// One data table merge at a time. Also held to write or delete a file in the cache folder, so nothing a merge is making
+// there is deleted under it.
+static PlatMutex lock = PLAT_MUTEX_INIT;
 // One placement file at a time (bdat_merge_serve_whole), apart from the data tables' lock: a placement file is opened
 // at a map load, which must not wait for a data table merge made ahead below normal priority.
 static PlatMutex whole_lock = PLAT_MUTEX_INIT;
@@ -706,7 +709,7 @@ int bdat_merge_settle_rows(const char *mount, const char *key, const BdatModFile
 
 // A merge made before (file, its report next to it) served again: its report's last line is the summary, the lines
 // before it the events, which go to the status lines and the per-mod tags as when it was made.
-// The report file of a merge served (or made ahead) into the report of the merge in progress; under lock.
+// The report file of a merge served (or made ahead) into the report of the merge in progress.
 // The report of a merge of key: in place of an earlier one of the same file (the latest stands for it).
 static void note_report(const char *key, const char *path) {
     plat_mutex_lock(&text_lock);
@@ -966,6 +969,18 @@ static void labels_of(const BdatModFiles *mods, int n, char (*label)[160]) {
 // or reused, and the answer goes to out (CHECK_FITS, CHECK_REFUSED with the first change left out in out, or
 // CHECK_UNKNOWN when the game's copy can't be read now).
 #define CHECK 2
+// The name in a quick note (quick_key) for "the mod's own file": one mod's whole file that lacks nothing of the game's.
+#define OWN_FILE "="
+#define OWN_NOTE_MIN (1u << 20)   // bytes of the mod's file from which such a note is written
+
+// lock, for what a lone file served without it leaves in the cache folder. This run's serve only tries: the game waits
+// for the file, and a prune or a note not made now is made at a later start. A merge made ahead (next) waits.
+static int lock_to_tidy(int next) {
+    if (!next) return plat_mutex_trylock(&lock);
+    plat_mutex_lock(&lock);
+    return 1;
+}
+
 enum { CHECK_BUSY = -2, CHECK_UNKNOWN = -1, CHECK_REFUSED = 0, CHECK_FITS = 1 };
 static int serve(const char *mount, const char *key, const BdatModFiles *mods, int n, char *out, size_t cap, int next) {
     if (n < 1 || n > BDAT_MODS_MAX || !mount || !key) return next == CHECK ? CHECK_UNKNOWN : 0;
@@ -973,21 +988,27 @@ static int serve(const char *mount, const char *key, const BdatModFiles *mods, i
     if (!cfg || !cfg->profile) return next == CHECK ? CHECK_UNKNOWN : 0;
     PerMod *pm = calloc(1, sizeof *pm);
     if (!pm) return next == CHECK ? CHECK_UNKNOWN : 0;
+    int check = next == CHECK, verdict = CHECK_UNKNOWN, raster = !strcmp(key, BDAT_RASTER_KEY);
+    // One mod's whole file and nothing else: merged only when it lacks something of the game's (docs/bdat-merge.md,
+    // "What a whole table lacks") or its numbers have to be put in; else its own file is served as it is.
+    int only = n == 1 && mods[0].full && !mods[0].njson && !raster;
     // lock is held for the whole merge, one at a time. A merge made ahead (bdat_merge_prepare) runs below normal
-    // priority, so a game thread opening a data table meanwhile waits on it: a priority inversion, accepted because the
-    // game opens its tables only at start-up (before any merge ahead can run). Placement files, opened at map loads
-    // too, take whole_lock instead (bdat_merge_serve_whole). A check runs on whichever thread looks at the mods list
-    // (a game file open, the Mods tab), so it doesn't wait for a merge ahead: it says busy and is asked again.
-    if (next != CHECK) {
-        plat_mutex_lock(&lock);
-    } else if (!plat_mutex_trylock(&lock)) {
+    // priority and can hold it for a while, and the game opens tables also while it plays (a scene's text with the
+    // scene). So a lone mod's file (only) is looked up and compared before the lock is taken, with nothing shared but
+    // the cache folder's files, which are replaced whole (lock_to_tidy), and the reports (text_lock). Only one that
+    // needs a merge, and files of several mods, wait for a merge ahead of any file: a priority inversion, accepted as a
+    // merge ahead runs only after the mods' list changed. Placement files, opened at map loads, take whole_lock instead
+    // (bdat_merge_serve_whole). A check runs on whichever thread looks at the mods list (a game file open, the Mods
+    // tab), so it doesn't wait for a merge ahead: it says busy and is asked again.
+    int locked = !only || check;
+    if (check && !plat_mutex_trylock(&lock)) {
         if (cap) snprintf(out, cap, "another merge is running");
         free(pm);
         return CHECK_BUSY;
     }
-    int check = next == CHECK, verdict = CHECK_UNKNOWN;
+    if (!check && locked) plat_mutex_lock(&lock);
     target = check ? 0 : next;   // a check reports nowhere
-    int ok = 0, full = -1, raster = !strcmp(key, BDAT_RASTER_KEY);
+    int ok = 0, full = -1, noted = 0;
     char why[400] = "";
     uint8_t *game = NULL, *merged = NULL, *stored = NULL;
     Reads *reads = NULL;
@@ -1020,26 +1041,74 @@ static int serve(const char *mount, const char *key, const BdatModFiles *mods, i
     }
     if (!(stored = game_stored(mount, key, &stored_n, why, sizeof why))) {
         // the game has no such file: a mod's whole copy is served as it is (it fits); tables alone have nothing to go on
+        if (!check && n == 1 && mods[0].full && !mods[0].njson && !raster && strlen(mods[0].full) < cap &&
+            !strncmp(why, BDAT_GAME_NO, sizeof BDAT_GAME_NO - 1)) {
+            snprintf(out, cap, "%s", mods[0].full);
+            ok = 1;
+        }
         if (check && !strncmp(why, BDAT_GAME_NO, sizeof BDAT_GAME_NO - 1))
             verdict = full >= 0 ? CHECK_FITS : CHECK_REFUSED;
         goto done;
     }
     int *unnamed = pm->unnamed;
     for (int k = 0; k < n; k++) unnamed[k] = loose(mods[k].id);
+    int plain = !check && only && !mod_ids_moved(mods[0].id, MOD_IDS_ANY);
     if (!check && quick_key(VERSION, key, stored, stored_n, mods, n, ids, nids, unnamed, own_ids, sets, nsets, qkey)) {
         // "<quick key> <merged file name>": the same inputs as then, and its file still there
         uint64_t qn = 0;
         char *q = (char *)plat_file_read(quick, &qn), *nl = q ? strchr(q, '\n') : NULL;
         if (nl) *nl = 0;
-        if (q && qn > 34 && !memcmp(q, qkey, 32) && q[32] == ' ' && !strchr(q + 33, '/') && !strchr(q + 33, '\\') &&
-            snprintf(file, sizeof file, "%s/%s", pr.dir, q + 33) < (int)cap && cached_ok(file)) {
+        if (plain && q && qn > 33 && !strcmp(q + 33, OWN_FILE) && !memcmp(q, qkey, 32) && strlen(mods[0].full) < cap) {
+            snprintf(out, cap, "%s", mods[0].full);
+            ok = 1;
+        } else if (q && qn > 34 && !memcmp(q, qkey, 32) && q[32] == ' ' && !strchr(q + 33, '/') &&
+                   !strchr(q + 33, '\\') &&
+                   snprintf(file, sizeof file, "%s/%s", pr.dir, q + 33) < (int)cap && cached_ok(file)) {
             snprintf(out, cap, "%s", file);
             ok = 1;
             reuse(key, file, "inputs unchanged", mods, label, n);
-            if (!next) prune(pr.dir, flat, q + 33);   // a merge made ahead and then not used
+            if (!next && (locked || (locked = lock_to_tidy(next))))
+                prune(pr.dir, flat, q + 33);   // a merge made ahead and then not used
         }
+        noted = q != NULL;
         free(q);
         if (ok) goto done;
+    }
+    if (plain) {
+        uint64_t own_n = 0;
+        uint8_t *own = plat_file_read(mods[0].full, &own_n);
+        BdatLacks lacks = {0};
+        game = game_unpack(stored, stored_n, key, &game_n, why, sizeof why);   // takes stored
+        stored = NULL;
+        BdatInput g = {.data = game, .size = game_n, .name = "game"},
+                  m = {.data = own, .size = (size_t)own_n, .name = label[0], .ids = ids[0], .nids = nids[0], .id = own_ids[0]};
+        int told = game && own && bdat_merge_lacks(&g, &m, &lacks, NULL, NULL);
+        free(own);
+        if (!told || !(lacks.rows || lacks.whole_tables || lacks.columns || lacks.old)) {
+            // (a file that can't be read as tables is the mod's to answer for, as every file of only one mod is)
+            if (strlen(mods[0].full) >= cap) goto done;
+            snprintf(out, cap, "%s", mods[0].full);
+            ok = 1;
+            int note = told && qkey[0] && own_n >= OWN_NOTE_MIN;
+            if ((!noted && !note) || !(locked = lock_to_tidy(next))) goto done;
+            if (noted && !next) prune(pr.dir, flat, OWN_FILE);   // merges of before, with other mods or an older file
+            // a small file is looked at again quicker than a note of it is worth
+            if (note) {
+                char line[64];
+                int w = snprintf(line, sizeof line, "%s " OWN_FILE "\n", qkey);
+                plat_file_mkdir_p(pr.dir);
+                plat_file_write_atomic(quick, line, (size_t)w);
+            } else {
+                plat_file_delete(quick);
+            }
+            goto done;
+        }
+    }
+    if (!locked) {
+        uint64_t t = plat_now_ms();
+        plat_mutex_lock(&lock);
+        locked = 1;
+        t0 += plat_now_ms() - t;   // the wait is no part of the merge's time
     }
     // the first line names every mod for the reader; then one "mod: <id> <label>" line each, by which
     // bdat_merge_mod_lines finds a mod's lines (a name may hold "; ", and two mods may share one)
@@ -1134,7 +1203,7 @@ static int serve(const char *mount, const char *key, const BdatModFiles *mods, i
         }
         njson[k] = w;
     }
-    game = game_unpack(stored, stored_n, key, &game_n, why, sizeof why);   // takes stored
+    if (!game) game = game_unpack(stored, stored_n, key, &game_n, why, sizeof why);   // takes stored
     stored = NULL;
     if (!game) goto done;
 
@@ -1289,7 +1358,7 @@ done:
                why[0] ? why : "no room for the path");
         add_status(1, "%s: not merged (%s); the game's own copy is used", key, why);
     }
-    plat_mutex_unlock(&lock);
+    if (locked) plat_mutex_unlock(&lock);
     for (int k = 0; k < n; k++) {
         free(data[k]);
         free(ids[k]);

@@ -441,6 +441,23 @@ static int root_path(const Parts *s, int root_n, char *out, size_t cap) {
     return 0;
 }
 
+// Whether a file of a zip without a romfs folder may be left out of the mod: a text or a picture in the mod's folder
+// itself (its first root_n parts) or in a folder above it. Anything else means that the zip is not only a mod.json and
+// its files: the game's own files outside a romfs folder, a script, a program. installer/mod_layout.py, beside_data, is
+// the same.
+static int beside_data(const Parts *s, const char *root, int root_n) {
+    static const char *const ends[] = {".txt", ".md", ".pdf", ".rtf", ".html", ".htm", ".url", ".png", ".jpg", ".jpeg", ".webp"};
+    char at[1024];
+    if (s->n - 1 > root_n || !join_parts(s, 0, s->n - 1, at, sizeof at)) return 0;
+    size_t len = strlen(at);
+    if (strncasecmp(at, root, len) || (len && root[len] && root[len] != '/')) return 0;
+    const char *name = s->part[s->n - 1], *dot = strrchr(name, '.');
+    if (!strcasecmp(name, "LICENSE")) return 1;
+    for (size_t i = 0; dot && dot > name && i < sizeof ends / sizeof *ends; i++)
+        if (!strcasecmp(dot, ends[i])) return 1;
+    return 0;
+}
+
 static int by_lower(const void *a, const void *b) { return strcasecmp(*(char *const *)a, *(char *const *)b); }
 
 // 1 when paths holds the same path twice in any case (one would be written over the other on Windows); sorts paths.
@@ -563,6 +580,8 @@ static const char *zip_extract(const uint8_t *zip, size_t eocd, const ZipEntry *
     return err;
 }
 
+#define NO_GAME_FILES "the zip has no romfs folder, so it holds no game files"
+
 const char *mod_zip_unpack_romfs(const uint8_t *zip, size_t size, const char *folder) {
     size_t eocd = 0, cd_off = 0;
     uint32_t entries = 0;
@@ -574,6 +593,8 @@ const char *mod_zip_unpack_romfs(const uint8_t *zip, size_t size, const char *fo
     char **paths = calloc(entries ? entries : 1, sizeof *paths), **roots = calloc(entries ? entries : 1, sizeof *roots);
     char root[1024] = "";
     int root_n = -1, several = 0;   // root's parts; -1: no romfs folder seen yet
+    char data[1024] = "";           // the folder of the zip's mod.json, for a zip without a romfs folder
+    int data_n = 0, manifests = 0, only_data = 0;
     int ngame = 0, nroot = 0;
     uint64_t total = 0;
     if (!paths || !roots) { free(paths); free(roots); return MOD_ZIP_NO_MEMORY; }
@@ -582,13 +603,23 @@ const char *mod_zip_unpack_romfs(const uint8_t *zip, size_t size, const char *fo
     if (!s || !e) { free(paths); free(roots); free(s); free(e); return MOD_ZIP_NO_MEMORY; }
     for (int pass = 0; pass < 3 && !err; pass++) {
         size_t p = cd_off;
+        if (pass == 1 && root_n < 0 && manifests == 1) {
+            only_data = 1, root_n = data_n;
+            memcpy(root, data, sizeof root);
+        }
         if (pass == 1 && several) root_n = -1;
         for (uint32_t i = 0; i < entries && !err; i++) {
             int kind = 0;
             if ((err = zip_entry(zip, eocd, &p, e, s, &kind))) break;
             if (!kind) continue;
             if (pass == 0) {
-                if (s->romfs < 0) continue;
+                if (s->romfs < 0) {
+                    if (!strcasecmp(s->part[s->n - 1], "mod.json") && !manifests++) {
+                        data_n = s->n - 1;
+                        if (!join_parts(s, 0, data_n, data, sizeof data)) err = MOD_ZIP_LONG;
+                    }
+                    continue;
+                }
                 // a folder above the romfs folder named with another game's title id: as installer/mod_layout.py,
                 // from_romfs, refuses (Atmosphere's layout is atmosphere/contents/<title id>/romfs)
                 for (int k = 0; k < s->romfs && !err; k++)
@@ -616,6 +647,7 @@ const char *mod_zip_unpack_romfs(const uint8_t *zip, size_t size, const char *fo
             if (!in_root) {
                 int g = game_path(s, gp, sizeof gp);
                 if (g < 0) { err = MOD_ZIP_LONG; break; }
+                if (!g && only_data && !beside_data(s, root, root_n)) { err = NO_GAME_FILES; break; }
                 if (!g) continue;
             }
             if (pass == 1) {
@@ -631,8 +663,8 @@ const char *mod_zip_unpack_romfs(const uint8_t *zip, size_t size, const char *fo
             err = zip_extract(zip, eocd, e, host, MOD_ZIP_NOT_WRITTEN);
         }
         if (!err && pass == 1) {
-            // as installer/mod_layout.py, finish: the mod's own files alone are no mod
-            if (!ngame) err = "the zip has no romfs folder, so it holds no game files";
+            // as installer/mod_layout.py, finish: the mod's own files are a mod alone only with its mod.json
+            if (!ngame && !only_data) err = NO_GAME_FILES;
             else if (has_twice(paths, ngame) || has_twice(roots, nroot)) err = "the zip has the same file twice";
         }
     }

@@ -4,7 +4,9 @@
 // case; a zip with several holds none), go to <folder>/<entry>. A name Setup would not write (installer/archive.py,
 // safe_name: "..", absolute, a drive letter, a device name, a part ending in a dot or space, not UTF-8), a symbolic
 // link, a path of more than 128 parts or a folder above romfs named with another game's title id refuses the whole
-// zip, as do two files whose paths differ only in (ASCII) case.
+// zip, as do two files whose paths differ only in (ASCII) case. A zip without a romfs folder is a mod too when it holds
+// one mod.json and nothing but that folder's MOD_ROOT entries, and texts and pictures beside or above them: a mod of
+// settings or rules (from_data). Its caller sees that the mod.json names no script.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>

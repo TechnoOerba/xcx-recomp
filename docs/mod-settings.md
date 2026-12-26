@@ -93,10 +93,16 @@ leaves the mod out and says so, instead of running it without its page.
 ## Where the values go
 
 Values are kept per install, beside `xcx.exe` in `mod-settings/<mod folder>.ini`, as Lua mods' have always been
-([lua-mods.md](lua-mods.md), "Settings interface v1"). They don't travel with a save. A value that no longer fits the page
-is handled as for Lua mods: a field no longer on the page is ignored, an option chosen by its id survives reordering,
-but a value the page no longer allows (a range narrowed, an option removed) sets the stored file aside, and the page
-starts from its defaults with a note under it.
+([lua-mods.md](lua-mods.md), "Settings interface v1"). They don't travel with a save. A stored value that no
+longer fits the page (a range narrowed, an option removed) goes back to its default, and a note under the page says how
+many did. The others are kept, and an option chosen by its id survives reordering. Lines of settings the page no longer
+has stay in the file as long as they fit in it (4 KB with the page's own), so going back to an older version of the mod
+finds them. When the file can't be read, or isn't a settings file, the page starts from its defaults with a note under it. When `mod-settings` itself is a link to another folder,
+nothing is read or written there, and values last until the game closes.
+
+The file changes only when the player changes a setting. Before every save that would lose something of it, the file is
+kept as a copy, and the note names the copy: `<mod folder>.ini.bak`, then `.bak2` up to `.bak9` for later losses. A copy
+with the same contents is not made twice (files up to 1 MB are compared). With all nine there, `.bak9` is replaced; the others are never overwritten.
 
 ### Feeding a feature: `@setting:` in options
 
@@ -257,6 +263,7 @@ Lua mod that runs (16 at most) may have one. Per page: 8 fields, 4 sections, 8 o
 |---|---|
 | `runtime/mod_page.c` | the validator for both sources (`mod_page_read`), the reader of `mod.json`'s page (`mod_page_from_json`), and the page texts by mod (`mod_ui_text`) |
 | `runtime/mod_data_pages.c` | game-file mods' pages: read on first use, read again when the Mods tab shows the mod and its `mod.json` changed; `mod_data_page_value` gives `@setting:` options and Lua's `host.settings.get` their values |
+| `runtime/mod_settings.c` | the stored values: read against the page one by one, saved with the lines the page doesn't have, copied before every save that loses something |
 | `runtime/mod_state.c` | `variants` in `mod.json` (`read_variants`), whether a variant holds at this start (`mod_state_variants`, declared in `runtime/mod_variants.h`), the `@setting:` values for data tables (`mod_state_setting_values`) |
 | `runtime/romfs_mods.c` | the variants that hold walked before `romfs/` in the map of the mods' files (`rebuild`) |
 | `runtime/bdat_merge.c` | `@setting:` in a number cell (`setting_of`); `runtime/bdat_merge_serve.c` puts the values in the merge's keys |

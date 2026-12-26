@@ -28,8 +28,11 @@ static int json_value(const char *mod,const char *field,int *type,int *value,cha
     if(!strcmp(field,"on")){*type=MOD_BOOL;*value=1;snprintf(option,cap,"%s","");return 1;}
     return 0;
 }
+// MOD_NOTES_OTHER: the notes about stored values are in another language, as with a menu that is not English.
+static const char *other_language(int note){return note==MOD_NOTE_UNFIT?"other %d":"other";}
 int main(int argc,char **argv) {
     if(argc<3)return 2;
+    if(getenv("MOD_NOTES_OTHER"))mod_settings_texts(other_language);
     if(getenv("MOD_JSON_PAGE"))mod_page_hooks(json_declared,json_value);mod_ui_reset(argv[2]);ModPlan *plan=mod_packages_read(argv[1],report);
     ModRuntime *rt=plan?mod_runtime_start(plan,report,NULL):NULL;
     while(mod_runtime_event(rt,NULL)){}

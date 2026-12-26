@@ -10,6 +10,7 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #define MOD_ZIP_LIMIT ((uint64_t)16 << 30)   // bytes a mod may unpack to
 
@@ -23,6 +24,22 @@ static const char *const MOD_ROOT[] = {"mod.json",    // its names for data tabl
                                        "mapscreen/",  // its map screen tiles (minimap_tiles.c)
                                        "collectopedia/",   // collectible pictures, region banners (collect_sheets.c)
                                        "variants/"};   // file sets its settings page picks (romfs_mods.c, mod_state.c)
+
+// Whether name (one part of a path) is the MOD_ROOT entry, in any case; its spelling in the mod's folder, without a
+// folder's '/', into out (MOD_ROOT_NAME bytes).
+#define MOD_ROOT_NAME 32
+static inline int mod_root_name(const char *entry, const char *name, char *out) {
+    size_t len = strlen(entry);
+    if (entry[len - 1] == '/') len--;
+    if (strlen(name) != len) return 0;
+    for (size_t i = 0; i < len; i++) {
+        char c = name[i];
+        if ((c >= 'A' && c <= 'Z' ? c + 32 : c) != entry[i]) return 0;   // the entries are lowercase
+    }
+    memcpy(out, entry, len);
+    out[len] = 0;
+    return 1;
+}
 
 // zip: the whole archive in memory. folder: an existing, empty directory. NULL on success, else an English reason
 // (the folder may then hold part of the files; the caller deletes it).

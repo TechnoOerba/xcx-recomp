@@ -426,17 +426,11 @@ static int root_path(const Parts *s, int root_n, char *out, size_t cap) {
     if (s->n <= root_n) return 0;
     for (size_t i = 0; i < sizeof MOD_ROOT / sizeof *MOD_ROOT; i++) {
         size_t len = strlen(MOD_ROOT[i]);
-        if (MOD_ROOT[i][len - 1] == '/') {   // a folder, with everything below it
-            if (s->n < root_n + 2 || strlen(s->part[root_n]) != len - 1 ||
-                strncasecmp(s->part[root_n], MOD_ROOT[i], len - 1))
-                continue;
-            snprintf(out, cap, "%s", MOD_ROOT[i]);
-            return join_parts(s, root_n + 1, s->n, out + len, cap - len);
-        }
-        if (s->n == root_n + 1 && !strcasecmp(s->part[root_n], MOD_ROOT[i])) {
-            snprintf(out, cap, "%s", MOD_ROOT[i]);
-            return 1;
-        }
+        int dir = MOD_ROOT[i][len - 1] == '/';   // a folder, with everything below it
+        char name[MOD_ROOT_NAME];
+        if ((dir ? s->n < root_n + 2 : s->n != root_n + 1) || !mod_root_name(MOD_ROOT[i], s->part[root_n], name)) continue;
+        snprintf(out, cap, dir ? "%s/" : "%s", name);
+        return !dir || join_parts(s, root_n + 1, s->n, out + len, cap - len);
     }
     return 0;
 }

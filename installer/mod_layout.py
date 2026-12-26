@@ -30,6 +30,9 @@ rules (from_data).
 Files that are not game files are left out and named: exefs/ (Switch code, which XCX Recomp does not run), read-me
 files, pictures, archives inside the archive. Files under the chosen top that the game does not have are installed
 (a mod may add files) but named, since a misplaced file is the usual reason a mod does nothing.
+
+runtime/mod_layout.c holds the same rules for the game, and tests/mod_layout_c_test.py compares the two: a change here goes
+there too.
 """
 from dataclasses import dataclass, field
 

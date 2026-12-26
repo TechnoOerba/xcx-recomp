@@ -364,11 +364,12 @@ static int room_at_relay(Room *room) {
 }
 
 // The room the settings have this game create, by the card too. 0 when they make none. The split screen's first game
-// keeps one port, any free one at first: its second game knows the room by it. The lock is held.
+// keeps one port, any free one at first: its second game knows the room by it, on this computer, whatever coop_network
+// says. The lock is held.
 static int room_new(Room *room) {
     memset(room, 0, sizeof *room);
     room->capacity = create_capacity();
-    const char *network = cfg_get("XCX_COOP_NETWORK"), *secret = cfg_get("XCX_COOP_SECRET");
+    const char *network = coop_couch_split() ? NULL : cfg_get("XCX_COOP_NETWORK"), *secret = cfg_get("XCX_COOP_SECRET");
     int relay = network && !strcmp(network, "2");
     if (relay && !room_at_relay(room)) return 0;
     room->port = relay ? 0 : coop_couch_split() ? g.couch_port : create_port();

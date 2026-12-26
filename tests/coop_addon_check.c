@@ -888,6 +888,7 @@ static void test_game_side(void) {
 static void test_split(void) {
     plat_setenv("XCX_COUCH_SPLIT", "1280x360");
     new_run("1", NULL, "create");
+    set_network = "2";   // the player's own setting, for their other rooms: the second game needs one on this computer
     couch_port = 0;
     coop_addon_init();
     CHECK(until(addon_active) && couch_port, "a room");
@@ -922,6 +923,7 @@ static void test_split(void) {
     CHECK(addon_create(passcode, sizeof passcode) == 2 && until(addon_active) && couch_port == port,
           "the card's room keeps the port: %u", couch_port);
     plat_setenv("XCX_COUCH_SPLIT", NULL);
+    set_network = NULL;
 }
 
 static void exit_thread(void *unused) {

@@ -102,8 +102,9 @@ it, a toast is not shown, and a full room gets the game's own message for a squa
 would, with no card answered. It is for a second copy started beside the first and for runs with no player. It applies
 only in Online mode Co-op or Hybrid with this add-on registered, and it is read once: a room that ended is not made
 again. The one exception is the [split screen](../split-screen.md), which both games start this way: a room that ended
-without its player leaving is made again on the same port, and joined again, every five seconds until it works. With
-`coop_network` 1 or 2 no screen shows the invite of such a room, so it is put on the clipboard.
+without its player leaving is made again on the same port, and joined again, until it works: after five seconds at
+first, up to 40 seconds apart while rooms do not last. With `coop_network` 1 or 2 no screen shows the invite of such a
+room, so it is put on the clipboard.
 
 Two copies on one computer, each with its own `xcx.ini` or environment:
 

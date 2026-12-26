@@ -183,7 +183,9 @@ what is in `mods/`:
   SHA-256, then compares every pinned file byte for byte. The mod tests workflow runs it. `--update VERSION --sha256
   HASH` moves to another release: it copies the same files from it and writes `pins.json` again. Take that hash from
   what libarchive publishes for the release (its release page or the signed `.asc`), never from the downloaded file,
-  since it is the one value the script trusts; the reviewer compares it with libarchive's.
+  since it is the one value the script trusts; the reviewer compares it with libarchive's. `tools/xz_units.py` does the
+  same for the liblzma files in `deps/xz/`, and `tools/libarchive_units.py` lists what the game's own archive reader is
+  built from (both libraries).
 - An archive without a `romfs/` folder is read by `installer/mod_layout.py`: with the install's game files at hand
   (`installer/game_paths.py`: the loose files of `romfs/index.json` and the path hashes of `sts.arh`, XXH64 of
   `/<path>` as the runtime looks them up), it tries each folder of the archive as the top of the game's folders and

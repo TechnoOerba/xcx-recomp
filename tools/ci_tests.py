@@ -179,6 +179,8 @@ TESTS = [
      "when the Steam Deck Desktop Layout tip is due: a Deck the game was not started on by Steam, once a run"),
     (['tests/update_check_test.py', '-v'], BOTH, [],
      'the in-game update check: release list, version order, skip, launcher refusal, state file'),
+    (['tests/mod_archive_test.py', '-v'], BOTH, [], "the archive reader in its own process: zip, RAR and 7z, hostile and "
+     'damaged archives, a crash, a hang, a caller that is gone'),
     (['tests/update_get_test.py', '-v'], BOTH, [],
      'the in-game update download: SHA-256 check, unpack (Windows), cancel, offline, no room, the helper at quit, a '
      'failed install that must not run again'),

@@ -1621,6 +1621,42 @@ static int spelled_name(const BdatInput *in, const JNode *kv, JNode *of) {
 // table as BDAT bytes in out, or 0 with the reason in why.
 // A row with "$key" is a new row too, one nothing points at. The keys made of names go to *mk, the rows added by name
 // and the rows of other mods ("$of", no row here) to *bn.
+// An added row with "$like" starts as a copy of the row of b it names by its row id instead of with empty cells.
+// b's row r into the row d of a table being made: every cell, its strings put in st. 0: out of memory.
+static int copy_row(const Tab *b, uint32_t r, uint8_t *d, Buf *st) {
+    for (uint32_t c = 0; c < b->cc; c++) {
+        if (IS_STR(ctype(b, c))) {
+            size_t len;
+            const char *str = cstr(b, r, c, &len);
+            wr32(d + b->off[c], (uint32_t)st->n);
+            if (!put(st, str, len + 1)) return 0;
+        } else {
+            memcpy(d + b->off[c], cell(b, r, c), TSIZE[ctype(b, c)]);
+        }
+    }
+    return 1;
+}
+
+// The text v with every "{like}" in it replaced by own, the copied row's text in the same cell. NULL: out of memory.
+static char *like_text(const JNode *v, const char *own, size_t n, size_t *len) {
+    static const char MARK[] = "{like}";
+    Buf o = {0};
+    for (size_t i = 0; i < v->len;) {
+        int at = v->len - i >= 6 && !memcmp(v->s + i, MARK, 6);
+        if (!put(&o, at ? own : v->s + i, at ? n : 1)) {
+            free(o.p);
+            return NULL;
+        }
+        i += at ? 6 : 1;
+    }
+    if (!put(&o, "", 1)) {
+        free(o.p);
+        return NULL;
+    }
+    *len = o.n - 1;
+    return (char *)o.p;
+}
+
 static int patch_rows(const JNode *root, const Tab *b, const BdatInput *in, Nameds *nm, MadeKeys *mk, ByName *bn,
                       Buf *out, char *why, size_t cap) {
     const JNode *rows = jget(root, "rows", 4), *schema = jget(root, "schema", 6);
@@ -1791,21 +1827,20 @@ static int patch_rows(const JNode *root, const Tab *b, const BdatInput *in, Name
                      "is made of", p);
             goto done;
         }
+        const JNode *lv = jget(row, "$like", 5);
+        if (lv && (lv->type != J_NUM || lv->isint != 1 || lv->i < b->base || lv->i >= (int64_t)b->base + b->rc)) {
+            snprintf(why, cap, "row %u: $like is not one of the table's rows", p);
+            goto done;
+        }
+        if (lv && target != NONE) {
+            snprintf(why, cap, "row %u: a row with $like is a new row, and this one changes a row the table has", p);
+            goto done;
+        }
         uint32_t at;   // its row in t
         if (target != NONE) {
             if (slot[target] == NONE) {   // a row edited for the first time: b's values first
                 slot[target] = nt++;
-                for (uint32_t c = 0; c < cc; c++) {
-                    uint8_t *d = rb.p + (size_t)slot[target] * rl + b->off[c];
-                    if (IS_STR(ctype(b, c))) {
-                        size_t len;
-                        const char *str = cstr(b, target, c, &len);
-                        wr32(d, (uint32_t)st.n);
-                        if (!put(&st, str, len + 1)) goto oom;
-                    } else {
-                        memcpy(d, cell(b, target, c), TSIZE[ctype(b, c)]);
-                    }
-                }
+                if (!copy_row(b, target, rb.p + (size_t)slot[target] * rl, &st)) goto oom;
             }
             at = slot[target];
         } else {
@@ -1834,10 +1869,15 @@ static int patch_rows(const JNode *root, const Tab *b, const BdatInput *in, Name
             }
             if (has == KEY_CELL) spelled_name(in, kv, &by_hand[a]);
             if (a < nadd) {
+                if (lv) {
+                    snprintf(why, cap, "row %u: a row with $like is a new row, and this one changes an added row", p);
+                    goto done;
+                }
                 at = added[a];
             } else {
                 made[nadd] = has == KEY_NAME;
                 added[nadd++] = at = nt++;
+                if (lv && !copy_row(b, (uint32_t)(lv->i - b->base), rb.p + (size_t)at * rl, &st)) goto oom;
                 if (ctype(b, 0) == 9 && !set_add(&akeys, k)) goto oom;
             }
             if (has == KEY_LABEL || has == KEY_NAME) wr32(rb.p + (size_t)at * rl + b->off[0], k);
@@ -1859,7 +1899,7 @@ static int patch_rows(const JNode *root, const Tab *b, const BdatInput *in, Name
         for (size_t i = 0; i < row->len; i++) {
             if ((row->klen[i] == 3 && !memcmp(row->keys[i], "$id", 3)) ||
                 (row->klen[i] == 4 && !memcmp(row->keys[i], "$key", 4)) ||
-                (row->klen[i] == 5 && !memcmp(row->keys[i], "$name", 5)))
+                (row->klen[i] == 5 && (!memcmp(row->keys[i], "$name", 5) || !memcmp(row->keys[i], "$like", 5))))
                 continue;
             uint32_t h = hashname(row->keys[i], row->klen[i]), c = 0;
             int nl = (int)(row->klen[i] > 80 ? 80 : row->klen[i]);
@@ -1868,7 +1908,16 @@ static int patch_rows(const JNode *root, const Tab *b, const BdatInput *in, Name
                 snprintf(why, cap, "row %u: the table has no column %.*s", p, nl, row->keys[i]);
                 goto done;
             }
-            int good = json_cell(row->items[i], ctype(b, c), b->name, in, rb.p + (size_t)at * rl + b->off[c], &st, why, cap);
+            JNode v = *row->items[i];
+            char *own = NULL;
+            if (lv && IS_STR(ctype(b, c)) && v.type == J_STR) {   // "{like}": the copied row's own text
+                size_t n;
+                const char *text = cstr(b, (uint32_t)(lv->i - b->base), c, &n);
+                if (!(own = like_text(&v, text, n, &v.len))) goto oom;
+                v.s = own;
+            }
+            int good = json_cell(&v, ctype(b, c), b->name, in, rb.p + (size_t)at * rl + b->off[c], &st, why, cap);
+            free(own);
             if (good < 0) goto oom;
             if (good != 1) {
                 char r[200];

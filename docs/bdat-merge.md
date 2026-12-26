@@ -179,8 +179,16 @@ The rows are put on the table the file names (as for a whole JSON table), in the
   `"$id"`, and its key is made as for `"$key"` (one written by hand is no other row's); a site's row (`FnetVeinList`)
   and a location's row (`<D12FB959>`) get that number in the column that holds their own number, whatever the row says
   there;
+- an added row with `"$like": <row id>` starts as a copy of that row of the table, every cell and text but the key, so
+  the file gives only the cells that differ. A cell that has to be this row's own, such as an event flag, is copied
+  like any other, so the file has to give it. In a language's text file it is a copy of that language's text. In
+  a text it does give, `{like}` stands for the copied row's own text there (`"name": "{like} (Elite)"`), so a mod
+  builds on the game's words in every language without carrying them. A mod
+  that uses `"$like"` says `"requires": ["row-like"]` in its `mod.json` ([mod-state.md](mod-state.md)): an older build leaves
+  the file out;
 - a row changes only the cells it names, by column name (plain or `<8 hex digits>`), with values as in a whole JSON
-  table; the cells it doesn't name keep the table's values, and an added row's are 0 or the empty string.
+  table; the cells it doesn't name keep the table's values, and an added row's are 0 or the empty string (or those of the
+  row it is like).
 
 The result is the mod's copy of that whole table, merged like any other: rows that repeat the game's values are no
 change, and another mod's changes to other cells of the table stack. A table of only some rows has no `"schema"`
@@ -197,7 +205,8 @@ false"); a `"table"` key ("a table of only some rows names no table of its own")
 rows has no schema"); a file name that is no table of the file ("the game's file has no such table"); no rows ("no
 rows"); more than 16,777,215 rows, before or after the added ones ("too many rows"); a row that is not an object ("row N
 is not an object"); an `"$id"` that isn't one of the table's rows ("$id is not one of the table's rows"); a row with
-`"$id"` and a key cell other than the row's own ("a row with $id keeps its key"); a key that is not a hash ("its key is
+`"$id"` and a key cell other than the row's own ("a row with $id keeps its key"); a `"$like"` that isn't one of the
+table's rows, or on a row that changes one ("$like is not one of the table's rows", "a row with $like is a new row"); a key that is not a hash ("its key is
 not a hash"); an added row without its key in a table whose first column is a hash ("an added row gives the table's
 key"); a `"$key"` that can't be one, or whose key another row has, and a row without a label
 in a table of labels, and an `"$of"` that can't be one or gives a cell that is the row's own mod's (the line says why);

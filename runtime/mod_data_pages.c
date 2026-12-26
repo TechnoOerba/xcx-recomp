@@ -256,6 +256,7 @@ int mod_data_page_value(const char *folder, const char *field, int *type, int *v
 #ifndef XCX_MOD_PAGES_TESTING
 #include "mod_state.h"
 #include "mod_variants.h"
+#include "mod_was.h"
 #include "ui_text.h"
 // The words of a page's note about its stored settings (mod_settings.h), a Lua page's too.
 static const char *note_text(int note) {
@@ -277,6 +278,7 @@ void mod_data_pages_install(void) {
     mod_page_hooks(mod_data_page_declared, mod_data_page_value);
 #ifndef XCX_MOD_PAGES_TESTING
     mod_settings_texts(note_text);
+    mod_was_install();   // before the first page is read
     mod_state_setting_source(mod_data_page_value);
     mod_state_page_source(mod_data_page);   // variants and "@setting:" table values (mod_state.c)
 #endif

@@ -48,6 +48,10 @@ class Settings(unittest.TestCase):
   (self.settings/'alpha.ini').write_text('version=1\nstrength=i:500\n');out=self.run_env({'MOD_NOTES_OTHER':'1'})
   self.assertIn('\nmods: alpha: Stored values that no longer fit: 1, back at the default. The others are kept.\n','\n'+out);self.assertIn('save alpha other 1',out)
   self.assertNotIn('mods: beta: Stored',out)
+ def test_a_registered_page_has_the_old_names_of_mod_json(self):
+  (self.settings/'alpha.ini').write_text('version=1\npower=i:41\ntheme=e:light\n')
+  (self.packages/'alpha/mod.json').write_text('{"id":"alpha","was":{"settings":{"strength":["power"],"theme.bright":["light"]}}}')
+  out=self.run_host();self.assertEqual(self.values(out)['alpha','strength'],41);self.assertEqual(self.values(out)['alpha','theme'],1);self.assertNotIn('no longer fit',out)
  def test_removed_fields_defaults_enum_reorder(self):
   (self.settings/'alpha.ini').write_text('version=1\nremoved=i:8\nstrength=i:40\ntheme=e:bright\n')
   p=self.packages/'alpha/main.lua';s=p.read_text().replace('default=25','default=30').replace("{{id='calm',label='Calm'},{id='bright',label='Bright'}}","{{id='bright',label='Bright'},{id='calm',label='Calm'}}")

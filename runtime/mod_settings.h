@@ -72,6 +72,16 @@ void mod_settings_load_line(const ModView *view,char *out,size_t cap);
 // to <id>.ini.bak, or the next free name up to <id>.ini.bak9. 0 and persistence_dirty when it could not be written (or
 // copied): the file is then as it was.
 int mod_settings_save(ModView *view);
+// Old names of settings, read from the mod's own files (runtime/mod_was.h, mod_was_install gives them): open for a page,
+// NULL when it has none (quiet: no log lines), value, named and close as mod_was_value, mod_was_named and mod_was_free.
+typedef struct ModWas ModWas;
+typedef struct {
+    ModWas *(*open)(const ModView *page,int quiet);
+    int (*value)(const ModWas *was,const ModView *page,int field,const char *key,const char *text,int *value,int *fits);
+    int (*named)(const ModWas *was,const char *key);
+    void (*close)(ModWas *was);
+} ModSettingsNames;
+void mod_settings_names(const ModSettingsNames *names);
 // What save_note says. text gives a note's words (with the %d or %s of the English ones in mod_settings.c), NULL or "" for
 // the English; main thread, before the mods start.
 enum { MOD_NOTE_NONE, MOD_NOTE_SAVED, MOD_NOTE_SAVED_COPY, MOD_NOTE_FAILED, MOD_NOTE_NO_PLACE, MOD_NOTE_UNFIT, MOD_NOTE_UNREADABLE,

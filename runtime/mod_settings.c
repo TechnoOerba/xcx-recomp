@@ -192,6 +192,11 @@ static pthread_mutex_t files=PTHREAD_MUTEX_INITIALIZER;
 static void files_take(void) {pthread_mutex_lock(&files);}
 static void files_release(void) {pthread_mutex_unlock(&files);}
 #endif
+// The settings' old names (runtime/mod_was.h), when mod_settings_names gave a reader.
+static const ModSettingsNames *old_names;
+void mod_settings_names(const ModSettingsNames *names) {old_names=names;}
+static ModWas *names_open(const ModView *page,int quiet) {return old_names?old_names->open(page,quiet):NULL;}
+static void names_close(ModWas *was) {if(was)old_names->close(was);}
 _Static_assert(MOD_FIELD_MAX<=32,"Stored.fit has one bit for each field");
 typedef struct {
     int whole;                  // the file as a whole is none this build understands: no value of it is used
@@ -209,8 +214,9 @@ static int blank(const char *text,size_t n) {
 }
 // A settings file's text (n bytes and a NUL, cut up here) against the page. Each value stands for itself: one the page
 // doesn't allow says nothing about the others. A key the page doesn't have belongs to another version of the mod, so a
-// save keeps its line.
-static Stored stored_read(const ModView *page,char *text,size_t n) {
+// save keeps its line; when it is an old name of a field without a line of its own, the field takes its value. A save gives
+// no names: it asks only what it would lose, and a field's own line that fits only through them is one it rewrites.
+static Stored stored_read(const ModView *page,const ModWas *was,char *text,size_t n) {
     Stored s={0};unsigned seen=0;
     if(blank(text,n)){s.whole=1;return s;}
     if(memchr(text,0,n)){s.whole=s.lost=1;return s;}
@@ -232,6 +238,7 @@ static Stored stored_read(const ModView *page,char *text,size_t n) {
                 else {
                     const unsigned bit=1u<<field;
                     int ok=!(seen&bit)&&stored_value(&page->fields[field],value,&s.value[field]);
+                    if(!ok&&!(seen&bit)&&was)old_names->value(was,page,field,page->fields[field].id,value,&s.value[field],&ok);
                     if(ok)s.fit|=bit;
                     else {if(!(seen&bit)||(s.fit&bit))++s.unfit;s.fit&=~bit;s.lost=1;}
                     seen|=bit;
@@ -239,6 +246,22 @@ static Stored stored_read(const ModView *page,char *text,size_t n) {
             }
         }
         line=next;
+    }
+    int age[MOD_FIELD_MAX]={0},fits[MOD_FIELD_MAX]={0};
+    for(char *line=text;was&&line<text+s.kept;) {
+        char *end=memchr(line,'\n',(size_t)(text+s.kept-line)),*eq=memchr(line,'=',(size_t)(end-line));
+        *end=*eq=0;
+        for(int i=0;i<page->field_count;++i) {
+            int value=0,fit=0;
+            const int a=seen&(1u<<i)?0:old_names->value(was,page,i,line,eq+1,&value,&fit);
+            if(a&&(!age[i]||a<age[i])){age[i]=a;fits[i]=fit;s.value[i]=value;}
+        }
+        *end='\n';*eq='=';
+        line=end+1;
+    }
+    for(int i=0;i<page->field_count;++i) {
+        if(fits[i])s.fit|=1u<<i;
+        else if(age[i])++s.unfit;   // its line stays in the file: nothing is lost
     }
     return s;
 }
@@ -259,7 +282,9 @@ static void load_page(ModView *view) {
     if(!result)return;
     if(result<0){view->stored_unread=1;set_note(view,MOD_NOTE_UNREADABLE,0,NULL);return;}
     data[n]=0;
-    const Stored s=stored_read(view,data,n);
+    ModWas *was=names_open(view,0);
+    const Stored s=stored_read(view,was,data,n);
+    names_close(was);
     if(s.whole){set_note(view,MOD_NOTE_REJECTED,0,NULL);return;}
     for(int i=0;i<view->field_count;++i)if(s.fit&(1u<<i))view->fields[i].value=s.value[i];
     if(s.unfit)set_note(view,MOD_NOTE_UNFIT,s.unfit,NULL);
@@ -270,14 +295,27 @@ void mod_settings_load(ModView *view) {
     load_page(view);
     files_release();
 }
-// Appends the kept lines, whole ones only, up to SETTINGS_BYTES. 0 when some were left out.
-static int keep_lines(char *data,size_t *at,const char *kept,size_t n) {
-    while(n) {
-        const size_t len=(size_t)((const char *)memchr(kept,'\n',n)+1-kept);
-        if(*at+len>SETTINGS_BYTES)return 0;
-        memcpy(data+*at,kept,len);*at+=len;kept+=len;n-=len;
+// Appends the kept lines, whole ones only, up to SETTINGS_BYTES: when not all have room, those of the settings' old names
+// come first, which the version before needs. 0 when some were left out.
+static int keep_lines(const ModView *page,char *data,size_t *at,char *kept,size_t n) {
+    if(*at+n<=SETTINGS_BYTES){memcpy(data+*at,kept,n);*at+=n;return 1;}
+    ModWas *was=names_open(page,1);
+    for(int pass=0;pass<2;++pass) {
+        for(char *line=kept;line<kept+n;) {
+            char *end=memchr(line,'\n',(size_t)(kept+n-line)),*eq=memchr(line,'=',(size_t)(end-line));
+            const size_t len=(size_t)(end+1-line);
+            *eq=0;
+            const int turn=was&&old_names->named(was,line)?0:1;
+            *eq='=';
+            if(turn==pass) {
+                if(*at+len>SETTINGS_BYTES)break;
+                memcpy(data+*at,line,len);*at+=len;
+            }
+            line=end+1;
+        }
     }
-    return 1;
+    names_close(was);
+    return 0;
 }
 // Keeps the file as it is under the first free name of its copies; with none free the last copy is replaced, so the oldest
 // ones stay. move: a file that is no settings file to read is renamed and not copied. A copy with the same bytes serves as
@@ -315,9 +353,9 @@ static int save_page(ModView *view) {
     if(result>0)old[n]=0;
     size_t at=page_text(view,data,sizeof data);
     if(result>0) {
-        const Stored s=stored_read(view,old,n);
+        const Stored s=stored_read(view,NULL,old,n);
         lost=s.lost||(!s.whole&&view->stored_unread);   // unread: read now, not at the start: its values are none of this page's
-        if(!keep_lines(data,&at,old,s.whole?0:s.kept))lost=1;
+        if(!keep_lines(view,data,&at,old,s.whole?0:s.kept))lost=1;
     }
     if(lost)ok=(copy=keep_file(view->id,result<0))>0;
     if(copy)setting_name(view->id,copy,name,sizeof name);

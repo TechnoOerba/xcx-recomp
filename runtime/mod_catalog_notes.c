@@ -176,7 +176,7 @@ static int script_state(const char *dir, const ModNotesFiles *f) {
 }
 
 // A mod whose mod.json names a .wasm the game can't use is left out whole, also with a mod.ini beside it or a mistake in mod.json:
-// the name is looked for as wasm_make.c file_of does. key: "script" or "draw".
+// the name is looked for as wasm_make.c file_of does. key: "script", "draw" or "decide".
 static void wasm_too(const char *dir, const char *json, size_t n, const char *key, ModNotes *out) {
     char name[64], path[4400], why[200];
     const size_t len = json_copy(json, n, key, name, sizeof name) ? strlen(name) : 0;
@@ -188,17 +188,21 @@ static void wasm_too(const char *dir, const char *json, size_t n, const char *ke
     if (code == MOD_NOTE_SCRIPT_BIG) reason(x->b, sizeof x->b, "1 MB");
 }
 
-// "draw", as mod_draw.c module_of reads it: with another name, or without "wasm-draw", nothing is drawn and the rest of the mod loads.
-static void draw_too(const char *dir, const char *json, size_t n, ModNotes *out) {
-    char name[64] = "", script[64] = "";
-    if (!json_has(json, n, "draw")) return;
-    const size_t len = json_copy(json, n, "draw", name, sizeof name) ? strlen(name) : 0;
+// "draw" or "decide", as mod_draw.c and mod_choice.c module_of read them: with another name, or without its capability, nothing is drawn or
+// decided and the rest of the mod loads. One file for several keys is said once, at the first of them.
+static void side_too(const char *dir, const char *json, size_t n, const char *key, int bad_name, const char *needs, int bad_needs, ModNotes *out) {
+    static const char *const keys[] = {"script", "draw", "decide"};
+    char name[64] = "", other[64] = "";
+    if (!json_has(json, n, key)) return;
+    const size_t len = json_copy(json, n, key, name, sizeof name) ? strlen(name) : 0;
     if (len <= 5 || strcmp(name + len - 5, ".wasm") || strspn(name, "abcdefghijklmnopqrstuvwxyz0123456789_-") != len - 5) {
-        refused(json, n, out, MOD_NOTE_DRAW_NAME, MOD_EFFECT_VALUE, "draw", name);
+        refused(json, n, out, bad_name, MOD_EFFECT_VALUE, key, name);
         return;
     }
-    if (!json_lists(json, json + n, "requires", "wasm-draw")) refused(json, n, out, MOD_NOTE_DRAW_REQUIRES, MOD_EFFECT_VALUE, "draw", "");
-    if (!json_copy(json, n, "script", script, sizeof script) || strcmp(script, name)) wasm_too(dir, json, n, "draw", out);   // one file for both: said once
+    if (!json_lists(json, json + n, "requires", needs)) refused(json, n, out, bad_needs, MOD_EFFECT_VALUE, key, "");
+    for (int i = 0; strcmp(keys[i], key); i++)
+        if (json_copy(json, n, keys[i], other, sizeof other) && !strcmp(other, name)) return;
+    wasm_too(dir, json, n, key, out);
 }
 
 // The Lua host opens nothing through a link (mod_package.c snapshot), though the game's other readers do. A mod of one script is
@@ -262,7 +266,8 @@ int cat_notes_read_disk(const char *id, ModNotes *out) {
         rules_too(id, json, f.json_n, out);
         requires_too(id, json, f.json_n, out);
         wasm_too(dir, json, f.json_n, "script", out);
-        draw_too(dir, json, f.json_n, out);
+        side_too(dir, json, f.json_n, "draw", MOD_NOTE_DRAW_NAME, "wasm-draw", MOD_NOTE_DRAW_REQUIRES, out);
+        side_too(dir, json, f.json_n, "decide", MOD_NOTE_DECIDE_NAME, "mod-choices", MOD_NOTE_DECIDE_REQUIRES, out);
     }
     const int linked = links_too(dir, &f, out);
     for (int i = 0; i < out->count && !linked; i++)
@@ -294,7 +299,8 @@ void cat_note_text(const ModNote *n, char *out, size_t cap) {
         T(FORM), T(NUMBERED), T(SETTINGS), [MOD_NOTE_WAS] = UI_CAT_CHECK_WAS,
         [MOD_NOTE_RULES] = UI_CAT_CHECK_RULES, [MOD_NOTE_REQUIRES] = UI_CAT_CHECK_REQUIRES, T(FOLDER_ID), T(SCRIPT_NAME), T(SCRIPT_MISSING), T(SCRIPT_BIG), T(SCRIPT_COMPILED), [MOD_NOTE_SCRIPT_LINK] = UI_CAT_CHECK_SCRIPT_LINK,
         [MOD_NOTE_WASM_REQUIRES] = UI_CAT_CHECK_WASM_REQUIRES, [MOD_NOTE_WASM_API] = UI_CAT_CHECK_WASM_API,
-        [MOD_NOTE_WASM_FILE] = UI_CAT_CHECK_WASM_FILE, [MOD_NOTE_DRAW_NAME] = UI_CAT_CHECK_DRAW_NAME, [MOD_NOTE_DRAW_REQUIRES] = UI_CAT_CHECK_DRAW_REQUIRES, T(INI_LINE)};
+        [MOD_NOTE_WASM_FILE] = UI_CAT_CHECK_WASM_FILE, [MOD_NOTE_DRAW_NAME] = UI_CAT_CHECK_DRAW_NAME, [MOD_NOTE_DRAW_REQUIRES] = UI_CAT_CHECK_DRAW_REQUIRES,
+        [MOD_NOTE_DECIDE_NAME] = UI_CAT_CHECK_DECIDE_NAME, [MOD_NOTE_DECIDE_REQUIRES] = UI_CAT_CHECK_DECIDE_REQUIRES, T(INI_LINE)};
 #undef T
     static const UiTextId does[MOD_EFFECTS] = {
         UI_CAT_NOTE_DOES_NONE, UI_CAT_NOTE_DOES_CUT, UI_CAT_NOTE_DOES_DEFAULT, UI_CAT_NOTE_DOES_VALUE, UI_CAT_NOTE_DOES_ENTRY,

@@ -19,6 +19,7 @@ static void stack_limits(uintptr_t *low, uintptr_t *high) {
 #include "guard_linux.inc"
 #include <pthread.h>
 #define EXPORT __attribute__((visibility("default")))
+// The thread's own stack: a question asked on a fiber's is refused (WASM_MOD_NO_STACK).
 // Asked once a thread: glibc allocates for the answer, and reads /proc for the first thread.
 static void stack_limits(uintptr_t *low, uintptr_t *high) {
     static _Thread_local uintptr_t l, h;
@@ -33,8 +34,9 @@ static void stack_limits(uintptr_t *low, uintptr_t *high) {
 }
 #endif
 #include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
-enum { STACK = 64 << 10, SPARE = 64 << 10 /* the game answers the mod's calls on this stack */, CALL_COST = 32 };
+enum { STACK = 64 << 10, SPARE = 64 << 10 /* the game answers the mod's calls on this stack */, SPARE_DECIDES = 32 << 10 /* it answers little there */, CALL_COST = 32 };
 // The counters lie right in front of the instance, which every function wasm2c writes has as `instance`: a thread-local or global
 // lookup at each step would cost more than the step.
 typedef struct {
@@ -72,6 +74,13 @@ typedef struct {
     char missed[65];
     WasmShape shapes[WASM_MOD_SHAPES];
 } Side;
+#ifdef MOD_QUESTIONS   // what the side that decides begins every question with, and the question
+static struct {
+    WasmQuestion *q;
+    w2c_mod inst;
+    uint8_t *memory;
+} first;
+#endif
 _Static_assert(offsetof(Side, inst) == sizeof(Limits), "the counters lie in front of the instance");
 static Side sides[WASM_MOD_SIDES];
 static _Thread_local Side *now;   // the side this thread is in: a trap says only its reason
@@ -100,7 +109,7 @@ static u32 ask(Side *s, uint32_t what, u32 p, u32 n, u32 a, u32 b, u32 c) {
 }
 // A value or setting by its name, from what the game fed the draw.
 static u32 named(Side *s, u32 p, u32 n, const char *names, size_t size, const uint32_t *v, uint32_t count) {
-    cost(s, n);
+    only(s, WASM_MOD_DRAWS), cost(s, n);   // the side that decides has no feed
     const uint8_t *name = bytes(s, p, n);
     if (n < size)
         for (uint32_t i = 0; i < count; i++, names += size)
@@ -161,6 +170,35 @@ void w2c_host_text(H, u32 p, u32 n, f32 x, f32 y, f32 size, f32 angle, u32 color
 void w2c_host_bar(H, f32 x, f32 y, f32 w, f32 height, f32 share, u32 color) {
     add_shape(S, &(WasmShape){.what = WASM_SHAPE_BAR, .color = color, .v = {x, y, w, height, share}}, 0, 0);
 }
+// The questions' own
+#ifdef MOD_QUESTIONS
+static WasmQuestion *question(Side *s) {
+    if (s->side != WASM_MOD_DECIDES || !s->live) stop(WASM_MOD_WRONG_PLACE);
+    return first.q;
+}
+u32 w2c_host_ask_key(H) { return cost(S, 0), question(S)->key; }
+u32 w2c_host_ask_block(H, u32 which, u32 to, u32 cap) {   // the block's size: more than cap when it did not fit whole
+    const WasmQuestion *q = question(S);
+    if (which >= q->nblocks) return cost(S, 0), 0;
+    const u32 n = q->block[which].n < cap ? q->block[which].n : cap;
+    cost(S, n >> 6);
+    memcpy(bytes(S, to, n), q->block[which].p, n);
+    return q->block[which].n;
+}
+u32 w2c_host_answer_block(H, u32 from, u32 n) {
+    WasmQuestion *q = question(S);
+    if (!n || n > q->cap) return cost(S, 0), 0;
+    cost(S, n >> 6);
+    memcpy(q->answer, bytes(S, from, n), n), q->n = n;
+    return 1;
+}
+void w2c_host_pass(H) { question(S)->n = 0, cost(S, 0); }
+#else   // no function the game asks: these can only be called from another side
+u32 w2c_host_ask_key(H) { return only(S, WASM_MOD_DECIDES), 0; }
+u32 w2c_host_ask_block(H, u32 which, u32 to, u32 cap) { return (void)which, (void)to, (void)cap, only(S, WASM_MOD_DECIDES), 0; }
+u32 w2c_host_answer_block(H, u32 from, u32 n) { return (void)from, (void)n, only(S, WASM_MOD_DECIDES), 0; }
+void w2c_host_pass(H) { only(S, WASM_MOD_DECIDES); }
+#endif
 #undef S
 #undef H
 
@@ -171,11 +209,11 @@ __attribute__((noinline)) static int guarded(Side *s, void (*fn)(void), uint32_t
     s->has_box = s->nshapes = s->missing = 0;
     s->lim.steps_left = s->steps_given = steps;
     stack_limits(&low, &high);
-    if ((uintptr_t)here < low || (uintptr_t)here > high || (uintptr_t)here - low < STACK + SPARE) return WASM_MOD_NO_STACK;   // nothing of the mod ran
+    if ((uintptr_t)here < low || (uintptr_t)here > high || (uintptr_t)here - low < STACK + (s->side == WASM_MOD_DECIDES ? SPARE_DECIDES : SPARE)) return WASM_MOD_NO_STACK;   // nothing of the mod ran
     s->lim.stack_floor = here - STACK;
     now = s;
     const int code = guard_call(fn, s->save);
-    if (__builtin_expect(code != 0, 0)) s->live = s->has_box = s->nshapes = 0;
+    if (__builtin_expect(code != 0, 0)) s->live = s->has_box = s->nshapes = 0;   // (decide sets live again: it starts from first)
     return code;
 }
 #ifdef MOD_IMPORTS   // wasm2c leaves the host out for a module that asks for nothing
@@ -198,6 +236,9 @@ static void host(WasmModAnswer answer, void *mod) { sides[WASM_MOD_SCRIPT].answe
 static void end(int side) {
     Side *s = &sides[side];
     if (s->was) wasm2c_mod_free(&s->inst);
+#ifdef MOD_QUESTIONS
+    if (side == WASM_MOD_DECIDES) free(first.memory), first.memory = NULL;
+#endif
     memset(&s->inst, 0, sizeof s->inst), s->was = s->live = 0;
 }
 static int start(int side, uint32_t steps) {
@@ -207,6 +248,15 @@ static int start(int side, uint32_t steps) {
     s->side = side, s->was = 1, s->fields = no_fields, s->feed = &nothing, s->len = 0;
     const int code = guarded(s, run_start, steps);
     if (code) return code;
+#ifdef MOD_QUESTIONS
+    if (side == WASM_MOD_DECIDES) {
+        wasm_rt_memory_t *m = &s->inst.w2c_memory;
+        if (m->size > WASM_DECIDE_MEMORY) return WASM_MOD_TOO_LARGE;
+        if (!(first.memory = malloc(m->size + 1))) return WASM_MOD_NO_MEMORY;
+        m->max_pages = m->pages;   // it can't grow in a question: that would move the memory and could ask the PC for more
+        memcpy(first.memory, m->data, m->size), first.inst = s->inst;
+    }
+#endif
     s->live = 1;
     return 0;
 }
@@ -220,6 +270,33 @@ static int call(int handler, const uint32_t fields[WASM_FIELDS], uint32_t steps)
 }
 static uint32_t steps_used(int side) { return (uint32_t)(sides[side].steps_given - sides[side].lim.steps_left); }
 static uint32_t memory(int side) { return sides[side].live ? (uint32_t)sides[side].inst.w2c_memory.size : 0; }
+#ifdef MOD_QUESTIONS   // X(choose_squad) for each question the module answers
+#define X(name) static void run_##name(void) { w2c_mod_##name(&now->inst); }
+MOD_QUESTIONS
+#undef X
+#define X(name) run_##name,
+static void (*const answers[])(void) = {MOD_QUESTIONS NULL};
+#undef X
+#define X(name) #name,
+static const char *const questions[] = {MOD_QUESTIONS NULL};
+#undef X
+static int decide(int which, WasmQuestion *q, uint32_t steps) {
+    Side *s = &sides[WASM_MOD_DECIDES];
+    q->n = 0;
+    if (!s->live) return WASM_MOD_NOT_LIVE;
+    first.q = q;
+    const int code = guarded(s, answers[which], steps);
+    if (code) q->n = 0;
+    if (code == WASM_MOD_NO_STACK) return code;   // nothing ran
+    memcpy(first.inst.w2c_memory.data, first.memory, first.inst.w2c_memory.size);
+    s->inst = first.inst, s->live = 1;
+    return code;
+}
+#else
+#define questions NULL
+#define decide NULL
+#endif
+
 #ifdef MOD_DRAWS
 static void run_draw(void) { now->stay = w2c_mod_draw(&now->inst, now->ms); }
 static int draw(uint32_t ms, const WasmModFeed *feed, const uint8_t *state, uint32_t len, uint32_t steps, int *stay) {
@@ -243,7 +320,7 @@ static const char *missed(void) { return sides[WASM_MOD_DRAWS].missing ? sides[W
 #define missed NULL
 #endif
 EXPORT const WasmModApi *wasm_mod_api(void) {
-    static const WasmModApi api = {WASM_MOD_ABI, sizeof api, handlers, host, start, call, steps_used, memory, end, draw, shapes, missed};
+    static const WasmModApi api = {WASM_MOD_ABI, sizeof api, handlers, host, start, call, steps_used, memory, end, draw, shapes, missed, questions, decide};
     return &api;
 }
 // WABT ends the program when the PC has no memory for the module, or goes on without looking: here the call ends.

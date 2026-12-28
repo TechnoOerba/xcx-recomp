@@ -281,6 +281,7 @@ typedef enum {
     UI_MODS_STATUS_RULES_LEFT_OUT,        // a mod.json's "logic" has an error (runtime/mod_rules.c, left_out_lines)
     UI_MODS_STATUS_NOT_DRAWN,             // its drawing is off or was stopped (mod_draw.c)
     UI_MODS_STATUS_RULES_LEFT_OUT_RULE,   // the same, in its rule %d
+    UI_MODS_STATUS_NOT_DECIDING,          // it was to decide something and doesn't, or was stopped (mod_choice.c)
     UI_MODS_LIBRARY, UI_MODS_LOADING, UI_MODS_DOWNLOADING, UI_MODS_WORKING, UI_MODS_REFRESH, UI_MODS_INSTALL,
     UI_MODS_UPDATE, UI_MODS_REMOVE, UI_MODS_REMOVE_CONFIRM, UI_MODS_BUILTIN, UI_MODS_ON, UI_MODS_STATE_AVAILABLE, UI_MODS_STATE_ON, UI_MODS_STATE_LUA_LIMIT,
     UI_MODS_STATE_OFF, UI_MODS_STATE_UPDATE, UI_MODS_NEEDS, UI_MODS_NEEDS_BAD, UI_MODS_NUMBERED,
@@ -523,6 +524,8 @@ typedef enum {
     UI_CAT_CHECK_WASM_FILE,             // %s: why, English
     UI_CAT_CHECK_DRAW_NAME,             // %s: as written
     UI_CAT_CHECK_DRAW_REQUIRES,
+    UI_CAT_CHECK_DECIDE_NAME,           // %s: as written
+    UI_CAT_CHECK_DECIDE_REQUIRES,
     UI_CAT_CHECK_DOES_ALL_BUT_SCRIPT,   // as UI_CAT_NOTE_DOES_FILE, of a mod whose script runs all the same
     UI_TEXT_COUNT
 } UiTextId;

@@ -570,6 +570,8 @@ void rt_boot(void) {
     mod_capability_set("mod-rules", dev_warp_available());
     // the questions the game asks mods ("tables" and "answers" in "logic", host.answer.set)
     mod_rules_capabilities(dev_warp_available());
+    // "decide": what a mod decides for the game (docs/mod-choices.md), asked from hooks in the 2.0.0 game
+    mod_capability_set("mod-choices", dev_warp_available());
     // the runtime's feature for every hairstyle in the character creator, in a build with its hooks (docs/character-creator.md)
     mod_capability_set(AVATAR_HAIR_FEATURE, avatar_beard_hooks_built());
     // and the one for Mustache and Beard styles (docs/character-creator-beards.md)

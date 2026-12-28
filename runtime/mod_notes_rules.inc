@@ -289,6 +289,7 @@ static const Key TOP_KEYS[] = {
     {"logic", &L_LOGIC, 0},
     {"script", &SCRIPT, 0},
     {"draw", &ANY, 0},
+    {"decide", &ANY, 0},
     {"positions", &POSITIONS, 0},
     {"api", &API, 0},
     {"features", &FEATURES, 0},

@@ -240,8 +240,8 @@ def card_has_script(data):
 
 
 def card_has_program(data):
-    """card_has_script, or its "draw" names a .wasm file (runtime/mod_draw.c): both are run from the mod's own folder."""
-    return card_has_script(data) or names_script(data, b'draw', (b'.wasm',))   # the script's limit is not this one's
+    """card_has_script, or its "draw" or "decide" names a .wasm file (runtime/mod_draw.c, mod_choice.c): all are run from the mod's own folder."""
+    return card_has_script(data) or any(names_script(data, k, (b'.wasm',)) for k in (b'draw', b'decide'))   # the script's limit is not this one's
 
 
 LISTS = {'romfs': 'romfs-enabled.txt', 'lua': 'enabled.txt'}

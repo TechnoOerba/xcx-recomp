@@ -276,6 +276,7 @@
       "logic": {"takes": "l-logic"},
       "script": {"takes": "script"},
       "draw": {"takes": "any"},
+      "decide": {"takes": "any"},
       "positions": {"takes": "positions"},
       "api": {"takes": "api"},
       "features": {"takes": "features"},

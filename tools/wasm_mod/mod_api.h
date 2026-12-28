@@ -7,8 +7,13 @@
 //
 // A module that draws exports uint32_t draw(uint32_t ms), called every frame while its box is up: 1 to stay up, 0 when there is nothing to
 // show; the game then asks again when a value or setting of the mod changes, its script shows something else or a save loads. A call whose
-// line begins with "draw" is for draw alone, "script" for the others alone. The two have a memory each: only show and state pass bytes across.
+// line begins with "draw" is for draw alone, "script" for the handlers alone, and one that names no side for both. The two have a memory
+// each: only show and state pass bytes across.
 // Places are pixels of a 1280 x 720 picture from the box's top left corner; colors are 0xRRGGBBAA. At most 64 shapes a frame.
+//
+// A module that decides ("decide" in mod.json, docs/mod-choices.md) exports void f(void) for each question it answers: choose_squad. The game
+// asks in the middle of a frame and does what the answer says. "decide" calls are for these. It keeps nothing: every question finds the memory
+// as the module's start left it, at most 256 KB, which can't grow. 10,000 steps a question.
 //
 // Each call has a limit of steps. A step is a loop turn or a function call, one more for every 32 lines of C in it; a call here is 32.
 // Past it, or outside its memory, the mod is stopped. Memory: at most 1 MB, with a largest size declared.
@@ -67,6 +72,14 @@ MOD_IMPORT(bar) void bar(float x, float y, float w, float h, float share, uint32
 MOD_IMPORT(state) uint32_t state(void *to, uint32_t len);
 // script: hands draw at most 256 bytes, which state gives it; more stops the script
 MOD_IMPORT(show) void show(const void *from, uint32_t len);
+// decide: which of its kind the question is about: choose_squad: the member's place in the party, 1 to 3
+MOD_IMPORT(ask_key) uint32_t ask_key(void);
+// decide: a block of the question into your memory: its size, 0 when there is none; larger than len: only len bytes of it came
+MOD_IMPORT(ask_block) uint32_t ask_block(uint32_t which, void *to, uint32_t len);
+// decide: the answer, in the form the question's header gives; the last one counts: 1, or 0 when it is empty or longer than the game takes
+MOD_IMPORT(answer_block) uint32_t answer_block(const void *from, uint32_t len);
+// decide: no answer: the next mod is asked, then the game decides. A question left without an answer is the same
+MOD_IMPORT(pass) void pass(void);
 // event_get's fields: which event of its kind this is, when it happened (ms, compare by subtracting); a defeat's row, family and kind; a zone and the one before
 enum { EVENT_SEQ = 0, EVENT_TIME = 1, EVENT_ROW = 2, EVENT_FAMILY = 3, EVENT_KIND = 4, EVENT_ZONE = 5, EVENT_FROM = 6 };
 // box's anchor: under the mini-map, below the boxes of other mods

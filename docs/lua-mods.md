@@ -218,7 +218,7 @@ The script waits for the next start when a part of the mod can only be set up th
 
 - one of the folders `romfs`, `cheats`, `variants`, `minimap`, `mapscreen`, `collectopedia` and `native`, or a `provider.ini`;
 - a `mod.json` key other than `id`, `name`, `version`, `author`, `description`, `scope`, `coop`, `requires`,
-  `game_versions`, `all_or_nothing`, `flags`, `settings`, `was`, `logic`, `draw`, `script`, `api`, `card`, `applies`,
+  `game_versions`, `all_or_nothing`, `flags`, `settings`, `was`, `logic`, `draw`, `decide`, `script`, `api`, `card`, `applies`,
   `depends` and `conflicts`: also one this build does not know;
 - `"api": 1`, a `mod.ini`, or a mod that started with the game and needs this one;
 - a script that calls `host.menu.register` or `host.online.register_addon`.

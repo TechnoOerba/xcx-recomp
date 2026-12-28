@@ -1347,21 +1347,24 @@ class ModsTest(unittest.TestCase):
         self.assertTrue(any('Bad Script' in n and 'script mod' in n for n in game_notes), game_notes)
         self.assertTrue(any('Bad Data' in n and 'script mod' not in n for n in game_notes), game_notes)
 
-    def test_a_mod_that_only_draws_has_a_row(self):
-        # a mod.json with "draw" and no script, romfs folder or mod.ini (docs/wasm-mods.md), as the example that draws: data alone
+    def test_a_mod_that_only_draws_or_decides_has_a_row(self):
+        # a mod.json with "draw" or "decide" and no script, romfs folder or mod.ini (docs/wasm-mods.md, mod-choices.md), as the examples: data alone
         game, mods_dir = Path(self.tmp.name) / 'game', self.dest / 'mods'
         for root in (game, mods_dir):
-            (root / 'draws').mkdir(parents=True)
-            (root / 'draws' / 'mod.json').write_text('{"id": "draws", "draw": "main.wasm"}', encoding='utf-8')
-        out = subprocess.run([str(self.scan_exe())], env=dict(os.environ, XCX_MOD_DIR=str(game), XCX_MOD_SCAN_ON='draws'),
-                             capture_output=True, text=True, encoding='utf-8', check=True).stdout
-        self.assertNotIn('is not read', out)
-        self.assertIn('draws', (game / 'romfs-enabled.txt').read_text(encoding='utf-8'), out)
+            for mod, key in (('decides', 'decide'), ('draws', 'draw')):
+                (root / mod).mkdir(parents=True)
+                (root / mod / 'mod.json').write_text(json.dumps({'id': mod, key: 'main.wasm'}), encoding='utf-8')
+        for mod in ('decides', 'draws'):
+            out = subprocess.run([str(self.scan_exe())], env=dict(os.environ, XCX_MOD_DIR=str(game), XCX_MOD_SCAN_ON=mod),
+                                 capture_output=True, text=True, encoding='utf-8', check=True).stdout
+            self.assertNotIn('is not read', out)
+            self.assertIn(mod, (game / 'romfs-enabled.txt').read_text(encoding='utf-8'), out)
         notes = []   # and in Setup's
-        self.assertEqual([(m['id'], m['kind'], m['enabled']) for m in mods.installed(self.dest, notes)], [('draws', 'romfs', False)])
+        self.assertEqual([(m['id'], m['kind'], m['enabled']) for m in mods.installed(self.dest, notes)],
+                         [('decides', 'romfs', False), ('draws', 'romfs', False)])
         self.assertEqual(notes, [])
-        mods.set_enabled(self.dest, 'draws', True)
-        self.assertEqual((mods_dir / 'romfs-enabled.txt').read_text(), 'draws\n')
+        mods.set_enabled(self.dest, 'decides', True)
+        self.assertEqual((mods_dir / 'romfs-enabled.txt').read_text(), 'decides\n')
         self.assertFalse((mods_dir / 'enabled.txt').is_file() and (mods_dir / 'enabled.txt').read_text())
 
     def test_no_more_than_64_lua_mods_are_on(self):

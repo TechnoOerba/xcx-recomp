@@ -36,6 +36,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MODS_STATUS_RULES_LEFT_OUT] = "Its rules are off: its mod.json has an error (the log says where)",
     [UI_MODS_STATUS_NOT_DRAWN] = "Its box is off (the log says why)",
     [UI_MODS_STATUS_RULES_LEFT_OUT_RULE] = "Its rules are off: rule %d in its mod.json has an error (the log says what)",
+    [UI_MODS_STATUS_NOT_DECIDING] = "It decides nothing now (the log says why)",
     [UI_MODS_INSTALL] = "Install",
     [UI_MODS_UPDATE] = "Update",
     [UI_MODS_REMOVE] = "Remove",
@@ -1061,6 +1062,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_CAT_CHECK_WASM_FILE] = "The game can't use this .wasm file: %s",
     [UI_CAT_CHECK_DRAW_NAME] = "\"%s\" can't be what draws: \"draw\" takes a file name of a-z, 0-9, _ and - that ends in .wasm.",
     [UI_CAT_CHECK_DRAW_REQUIRES] = "A mod with \"draw\" needs \"wasm-draw\" in \"requires\".",
+    [UI_CAT_CHECK_DECIDE_NAME] = "\"%s\" can't be what decides: \"decide\" takes a file name of a-z, 0-9, _ and - that ends in .wasm.",
+    [UI_CAT_CHECK_DECIDE_REQUIRES] = "A mod with \"decide\" needs \"mod-choices\" in \"requires\".",
     [UI_CAT_CHECK_DOES_ALL_BUT_SCRIPT] = "The script runs all the same, but without the mod's settings page, flags and rules.",
 };
 
@@ -2023,6 +2026,8 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_CAT_CHECK_WASM_FILE] = "游戏无法使用此 .wasm 文件：%s",
     [UI_CAT_CHECK_DRAW_NAME] = "\"%s\" 不能用于绘制：\"draw\" 的文件名只能用 a-z、0-9、_ 和 -，并以 .wasm 结尾。",
     [UI_CAT_CHECK_DRAW_REQUIRES] = "带有 \"draw\" 的模组需要在 \"requires\" 中写上 \"wasm-draw\"。",
+    [UI_CAT_CHECK_DECIDE_NAME] = "\"%s\" 不能用于决策：\"decide\" 的文件名只能用 a-z、0-9、_ 和 -，并以 .wasm 结尾。",
+    [UI_CAT_CHECK_DECIDE_REQUIRES] = "带有 \"decide\" 的模组需要在 \"requires\" 中写上 \"mod-choices\"。",
     [UI_CAT_CHECK_DOES_ALL_BUT_SCRIPT] = "脚本仍会运行，但模组的设置页、标志和规则都不会生效。",
 };
 

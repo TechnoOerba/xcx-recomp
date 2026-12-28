@@ -17,8 +17,13 @@ HEAD = '''// Made by make_api.py from tools/data/mod_calls.json: change it there
 //
 // A module that draws exports uint32_t draw(uint32_t ms), called every frame while its box is up: 1 to stay up, 0 when there is nothing to
 // show; the game then asks again when a value or setting of the mod changes, its script shows something else or a save loads. A call whose
-// line begins with "draw" is for draw alone, "script" for the others alone. The two have a memory each: only show and state pass bytes across.
+// line begins with "draw" is for draw alone, "script" for the handlers alone, and one that names no side for both. The two have a memory
+// each: only show and state pass bytes across.
 // Places are pixels of a 1280 x 720 picture from the box's top left corner; colors are 0xRRGGBBAA. At most 64 shapes a frame.
+//
+// A module that decides ("decide" in mod.json, docs/mod-choices.md) exports void f(void) for each question it answers: @asked@. The game
+// asks in the middle of a frame and does what the answer says. "decide" calls are for these. It keeps nothing: every question finds the memory
+// as the module's start left it, at most 256 KB, which can't grow. 10,000 steps a question.
 //
 // Each call has a limit of steps. A step is a loop turn or a function call, one more for every 32 lines of C in it; a call here is 32.
 // Past it, or outside its memory, the mod is stopped. Memory: at most 1 MB, with a largest size declared.
@@ -37,7 +42,7 @@ static inline uint32_t mod_length(const char *s) {
 def header(table):
     heard = f'The module exports a function for each thing it wants to hear, all void f(void): {", ".join(table["handlers"])}. ' \
             'The game calls them a moment after the event, as it does a Lua script\'s (docs/lua-mods.md).'
-    out = [HEAD.replace('@heard@', textwrap.fill(heard, 130, initial_indent='// ', subsequent_indent='// '))]
+    out = [HEAD.replace('@asked@', ', '.join(table['questions'])).replace('@heard@', textwrap.fill(heard, 130, initial_indent='// ', subsequent_indent='// '))]
     for call in table['calls']:
         args = [a.split() for a in call.get('in', [])]
         ret = C[call['out']] if 'out' in call else 'void'
@@ -68,12 +73,12 @@ def header(table):
 
 
 def calls(table):
-    """For wasm_check.c: each call with its types as the .wasm has them, and each handler."""
+    """For wasm_check.c: each call with its types as the .wasm has them, each handler and each question."""
     out = ['// Made by tools/wasm_mod/make_api.py from tools/data/mod_calls.json: change it there.']
     for c in table['calls']:
         given = ' '.join(WASM[a.split()[0]] for a in c.get('in', ())) or '""'
         out.append(f'CALL("{c["name"]}", {given}, {WASM[c["out"]] if "out" in c else chr(34) * 2})')
-    return '\n'.join(out + [f'HANDLER("{h}")' for h in table['handlers']]) + '\n'
+    return '\n'.join(out + [f'HANDLER("{h}")' for h in table['handlers']] + [f'QUESTION("{q}")' for q in table['questions']]) + '\n'
 
 
 def main():

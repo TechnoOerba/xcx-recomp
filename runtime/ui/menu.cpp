@@ -72,6 +72,7 @@ extern "C" {
 #include "shader_prepare.h"
 #include "mod_events.h"
 #include "game_field.h"
+#include "mod_choice.h"
 #include "mod_draw.h"
 // host.h and vk.h pull in cpu.h, which is C only: the functions the menu needs from them, as declared there.
 void rt_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -4728,6 +4729,7 @@ static void try_setting_tick(uint64_t frame, bool open) {
 
 extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const char **shot) {
     *shot = NULL;
+    mod_choice_update();   // the mods that decide are loaded here, never on the game's thread
     if (!g_test.parsed) test_parse();
     if (g_test.next_set < g_test.n_sets && frame >= g_test.sets[g_test.next_set].frame) test_apply_sets(frame);
     if (g_test.report_at && frame >= g_test.report_at) {   // XCX_BUG_REPORT_TEST: the button's action, no folder opened

@@ -15,24 +15,39 @@ typedef struct { const char *name, *in, *out; } Form;
 static const Form imports[] = {
 #define CALL(name, in, out) {name, in, out},
 #define HANDLER(name)
+#define QUESTION(name)
 #include "wasm_calls.inc"
 #undef CALL
 #undef HANDLER
+#undef QUESTION
 };
 static const Form exports[] = {{"draw", I32, I32},
 #define CALL(name, in, out)
 #define HANDLER(name) {name, "", ""},
+#define QUESTION(name) {name, "", ""},
 #include "wasm_calls.inc"
 #undef CALL
 #undef HANDLER
+#undef QUESTION
 };
 const char *const wasm_export_names[] = {"draw",
 #define CALL(name, in, out)
 #define HANDLER(name) name,
+#define QUESTION(name) name,
 #include "wasm_calls.inc"
 #undef CALL
 #undef HANDLER
+#undef QUESTION
     NULL};
+const uint8_t wasm_export_asks[] = {0,
+#define CALL(name, in, out)
+#define HANDLER(name) 0,
+#define QUESTION(name) 1,
+#include "wasm_calls.inc"
+#undef CALL
+#undef HANDLER
+#undef QUESTION
+};
 enum { NIMPORTS = sizeof imports / sizeof *imports, NEXPORTS = sizeof exports / sizeof *exports };
 _Static_assert(NEXPORTS <= 64 && NIMPORTS <= 64, "a bit for each");
 
@@ -239,7 +254,7 @@ int wasm_check(const uint8_t *data, size_t n, WasmChecked *out, char *why, size_
     }
     if (!said.bad && (!m->memories || !m->memory)) refuse(&said, "it has no memory the game can read (an export named memory)");
     if (!said.bad) {
-        if (!m->has) refuse(&said, "it has no function the game calls (draw, init, on_started, on_enemy_defeated...)");
+        if (!m->has) refuse(&said, "it has no function the game calls (draw, init, on_started, on_enemy_defeated, choose_squad...)");
         for (int k = 0; k < NEXPORTS && !said.bad; k++) {
             const uint32_t i = m->at[k] - m->nimports;
             if (m->has >> k & 1 && (m->at[k] < m->nimports || i >= m->nfuncs || !is_form(m, &said, m->funcs[i], &exports[k])))
@@ -326,7 +341,7 @@ static int has_reference(Line l) {
 }
 
 enum { LOOPS = 1 << 16 };
-static const char *steps_in(const Line *body, size_t n, uint32_t *last, Buf *out) {   // last: all 0; the last goto a loop's label has, + 1
+static const char *steps_in(const Line *body, size_t n, int fixed_table, uint32_t *last, Buf *out) {   // last: all 0; the last goto a loop's label has, + 1
     const char *why = NULL;
     size_t end, open = 0;   // loops with a jump back whose label did not come yet
     for (size_t k = 0; k < n; k++)
@@ -348,7 +363,8 @@ static const char *steps_in(const Line *body, size_t n, uint32_t *last, Buf *out
             open -= last[v] != 0, last[v] = 0;
             put(out, x.s, end), putf(out, " MOD_STEP(%zu);", 1 + turn / 32), put(out, x.s + end, x.n - end);
         } else if (is_bulk(x)) {
-            if (last_argument(x, &arg)) put(out, "MOD_STEP_N(", 11), put(out, arg.s, arg.n), put(out, "); ", 3), put(out, x.s, x.n);
+            if (fixed_table && memcmp(x.s + blanks(x), "memory", 6)) why = "it decides something and changes its table of functions, which would be kept";
+            else if (last_argument(x, &arg)) put(out, "MOD_STEP_N(", 11), put(out, arg.s, arg.n), put(out, "); ", 3), put(out, x.s, x.n);
             else why = "a bulk memory call in a form the step limit does not know";
         } else put(out, x.s, x.n);
         put(out, "\n", 1);
@@ -356,7 +372,7 @@ static const char *steps_in(const Line *body, size_t n, uint32_t *last, Buf *out
     return !why && open ? "a loop in a form the step limit does not know" : why;
 }
 
-char *wasm_step_pass(const char *c, size_t n, size_t *out_n, char *why, size_t cap) {
+char *wasm_step_pass(const char *c, size_t n, int fixed_table, size_t *out_n, char *why, size_t cap) {
     size_t nlines = 1, funcs = 0, end;
     for (size_t i = 0; i < n; i++) nlines += c[i] == '\n';
     Line *lines = malloc(nlines * sizeof *lines);
@@ -380,7 +396,7 @@ char *wasm_step_pass(const char *c, size_t n, size_t *out_n, char *why, size_t c
         if (to == nlines) { no = "code in a form the step limit does not know"; break; }
         funcs++;
         putf(&out, "  MOD_ENTER(); MOD_STEP(%zu);\n", 1 + (to - i - 1) / 32);
-        no = steps_in(lines + i + 1, to - i - 1, last, &out);
+        no = steps_in(lines + i + 1, to - i - 1, fixed_table, last, &out);
         i = to - 1;
     }
     // nothing may slip by: a prologue the loop above did not see

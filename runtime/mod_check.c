@@ -78,6 +78,7 @@ int mod_check_run(const char *folder) {
     mod_capability_set("game-events", 1);
     mod_capability_set("mod-rules", 1);
     mod_rules_capabilities(1);
+    mod_capability_set("mod-choices", 1);
     mod_capability_set(AVATAR_HAIR_FEATURE, avatar_beard_hooks_built());
     mod_capability_set(AVATAR_BEARD_FEATURE, avatar_beard_hooks_built());
 

@@ -91,6 +91,7 @@ More: [All or nothing](mod-all-or-nothing.md) and [Mod state](mod-state.md), "Mo
 | `logic` | `values`, `tables`, `texts`, `answers` and `rules` | one mistake leaves out all of it; the rest of the mod loads | [Mod logic](mod-logic.md) |
 | `script` | the script's file name: lower case letters, digits, `_` and `-`, ending in `.lua` or `.wasm`; a `.wasm` one needs `"wasm-mods"` in `requires` | the mod isn't started; with any other ending it has no script | [Lua mods](lua-mods.md), [WebAssembly mods](wasm-mods.md) |
 | `draw` | the name of a `.wasm` file that draws a box on the field, made as in `script`; needs `"wasm-draw"` in `requires` | with a wrong name or without `"wasm-draw"` nothing is drawn and the rest of the mod loads; with a file that is missing, larger than 1 MiB or refused, the whole mod is left out | [WebAssembly mods](wasm-mods.md), "Drawing" |
+| `decide` | the name of a `.wasm` file that makes a choice of the game's, such as what a squad member does next, made as in `script`; needs `"mod-choices"` in `requires` | with a wrong name or without `"mod-choices"` it decides nothing and the rest of the mod loads; with a file that is missing, larger than 1 MiB or refused, the whole mod is left out | [Mods that decide](mod-choices.md) |
 | `api` | `1` or `2`, for a mod with a `script`; `2` without it, and always `2` for a `.wasm` one | the mod isn't started | [Lua mods](lua-mods.md) |
 | `features` | up to 8 built-in features the mod turns on, each an id of 63 bytes at most | one that is no id has the same effect as a wrong `id`; those past 8 are left out | [Answered flags and options](mod-flag-answers.md) |
 | `options` | numbers it gives those features, up to 32 | that option is left out | the same page |
@@ -185,7 +186,7 @@ parts. `builtin` and `default` belong to the mods that come with the game: see [
 | `collectopedia/` | pictures for the Collectopedia | yes |
 | `text/`, `tutorial/`, `art/` | words, tutorial and artwork of the mods that come with XCX Recomp ([their format](https://github.com/jmars125/xcx-recomp/blob/master/docs/mod-folders.md)) | yes |
 | `card/` | the card's pictures | yes |
-| `main.lua`, or the files `script` and `draw` name | the script, at most 64 KiB, or 1 MiB for a `.wasm` one | no: a zip never brings a script |
+| `main.lua`, or the files `script`, `draw` and `decide` name | the script, at most 64 KiB, or 1 MiB for a `.wasm` one | no: a zip never brings a script |
 
 ## Where the game keeps things
 

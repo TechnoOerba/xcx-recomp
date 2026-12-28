@@ -2723,7 +2723,7 @@ int mod_capability_state(const char *name) {
         if (!strcmp(caps[i], name)) state = caps_on[i] ? MOD_CAP_ON : MOD_CAP_OFF;
     plat_mutex_unlock(&caps_lock);
     // what runs with the game's own code: no setting turns it on
-    if (state != MOD_CAP_ON && (!strcmp(name, "wasm-mods") || !strcmp(name, "mod-rules") || !strcmp(name, "game-events") || !strncmp(name, "answer-", 7)))
+    if (state != MOD_CAP_ON && (!strcmp(name, "wasm-mods") || !strcmp(name, "mod-rules") || !strcmp(name, "game-events") || !strcmp(name, "mod-choices") || !strncmp(name, "answer-", 7)))
         state = MOD_CAP_LACKS;
     return state;
 }

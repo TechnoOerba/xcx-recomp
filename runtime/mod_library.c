@@ -996,13 +996,13 @@ static int data_only(const char *top) {
     return !f.count;
 }
 
-// Whether a folder's mod.json names a module that draws.
-static int draws(const char *top) {
+// Whether a folder's mod.json names a module that draws or decides.
+static int has_module(const char *top) {
     char path[4400];
     snprintf(path, sizeof path, "%s/mod.json", top);
     uint64_t size = 0;
     char *text = plat_file_size(path) > 0 ? (char *)plat_file_read(path, &size) : NULL;
-    const int yes = text && json_names_draw(text, (size_t)size);
+    const int yes = text && json_names_module(text, (size_t)size);
     free(text);
     return yes;
 }
@@ -1698,8 +1698,8 @@ static const char *install_job(const Entry *e, const char *staged) {
             free(zip);
             char romfs[4300];
             join(romfs, sizeof romfs, staged, "romfs");
-            if (!err && plat_fs_kind(romfs) != PLAT_FS_DIR && (!data_only(staged) || draws(staged)))   // programs come from the library itself
-                err = fail(MODLIB_WHY_BAD_FILE, "the zip has a script or a drawing and no game files");
+            if (!err && plat_fs_kind(romfs) != PLAT_FS_DIR && (!data_only(staged) || has_module(staged)))   // programs come from the library itself
+                err = fail(MODLIB_WHY_BAD_FILE, "the zip has a program and no game files");
         }
         plat_fs_unlink(path);
         return err;

@@ -359,13 +359,17 @@ class Game(unittest.TestCase):
         got, said = self.run_game('ask:m', 'done:m')
         self.assertEqual(got['m'], READY, said)          # though its script's was there from the start
         self.whole(2)
-        self.mod('m', module(), {'draw': 'main.wasm', 'requires': ['wasm-mods']})   # only one that draws, made already
+        for only in ('draw', 'decide'):   # no script, made already
+            self.mod('m', module(), {only: 'main.wasm', 'requires': ['wasm-mods']})
+            got, said = self.run_game('ask:m')
+            self.assertEqual(got['m'], (0, ''), said)
+        d = self.mod('m', module(), {'script': 'main.wasm', 'draw': 'main.wasm', 'decide': 'third.wasm', 'requires': ['wasm-mods']})
         got, said = self.run_game('ask:m')
-        self.assertEqual(got['m'], (0, ''), said)
+        self.assertEqual(got['m'], (2, "The mod's .wasm file is missing."), said)
 
     def test_what_can_be_switched_in_play(self):
         yes = [{}, {'card': {'tagline': 'x', 'romfs': 1}, 'applies': 'restart', 'depends': ['other'], 'conflicts': [{'id': 'b', 'version': '1.x'}]},
-               {'was': {'settings': {'a': ['b']}}, 'settings': {'title': 'x'}, 'logic': {}, 'api': 2}]
+               {'was': {'settings': {'a': ['b']}}, 'settings': {'title': 'x'}, 'logic': {}, 'api': 2}, {'decide': 'main.wasm'}]
         no = [{'api': 1}, {'features': ['x']}, {'rows': {}}, {'a-later-key': 1}]
         for i, more in enumerate(yes + no):
             self.mod(f'm{i}', module(), {'script': 'main.wasm', 'requires': ['wasm-mods'], **more})

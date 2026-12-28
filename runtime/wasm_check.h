@@ -7,6 +7,7 @@
 #define WASM2C_VERSION "1.0.42"   // wasm_step_pass reads this version's C: another one is refused
 
 extern const char *const wasm_export_names[];   // the handlers a mod may export for the game to call; NULL at the end
+extern const uint8_t wasm_export_asks[];         // 1 for each of them that answers a question of the game's
 
 typedef struct {
     uint8_t *bytes;     // the module without its custom parts (names, debug data): free it
@@ -21,4 +22,5 @@ int wasm_check(const uint8_t *data, size_t n, WasmChecked *out, char *why, size_
 
 // The C with a step for each function entry and loop turn, one more for every 32 lines of C in it, so a long body can't hide work, and
 // bulk memory calls counted by their bytes (tools/wasm_mod/shim.c has the macros). NULL with why; free it.
-char *wasm_step_pass(const char *c, size_t n, size_t *out_n, char *why, size_t cap);
+// fixed_table: refuse code that changes the table, as a module that decides may keep nothing between two questions.
+char *wasm_step_pass(const char *c, size_t n, int fixed_table, size_t *out_n, char *why, size_t cap);

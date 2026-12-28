@@ -87,10 +87,11 @@ const char *wasm_stop_text(int code, char *buf, size_t cap) {
     case WASM_MOD_OUT_OF_STEPS: return "used more steps than it may";
     case WASM_MOD_REFUSED: return "refused";
     case WASM_MOD_BAD_POINTER: return "gave the game an address outside its memory";
-    case WASM_MOD_WRONG_PLACE: return "made a call that only the script or only draw may make";
+    case WASM_MOD_WRONG_PLACE: return "made a call that is for another part of a mod (its script, its box or its choices)";
     case WASM_MOD_TOO_MANY_SHAPES: return "drew more than 64 shapes";
     case WASM_MOD_SHOWS_TOO_MUCH: return "gave show more than 256 bytes";
     case WASM_MOD_NO_MEMORY: return "had no memory left on this PC";
+    case WASM_MOD_TOO_LARGE: return "has more memory than the 256 KB one that decides may have";
     case WASM_MOD_NO_STACK: return "was called with too little stack left";
     }
     if (code > 0 && code < (int)(sizeof traps / sizeof *traps) && traps[code]) return traps[code];

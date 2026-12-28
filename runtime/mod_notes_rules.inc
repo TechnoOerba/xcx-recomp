@@ -263,6 +263,13 @@ static const Spec WAS = {.kind = K_OBJECT, .effect = MOD_EFFECT_ENTRY, .keys = W
 static const Spec TOP_ID = {.kind = K_ID, .effect = MOD_EFFECT_STATE, .hi = 63};
 static const Spec TOP_VERSION = {.kind = K_NAME, .effect = MOD_EFFECT_STATE, .over = MOD_EFFECT_STATE, .hi = 31};
 static const Spec SCRIPT = {.kind = K_SCRIPT, .effect = MOD_EFFECT_SCRIPT};
+static const Spec ART = {.kind = K_WHOLE, .effect = MOD_EFFECT_ENTRY, .over = MOD_EFFECT_ENTRY, .lo = 1, .hi = 2047};
+static const Spec ARTS = {.kind = K_LIST, .effect = MOD_EFFECT_VALUE, .item = &ART};
+static const Key POSITIONS_KEYS[] = {
+    {"back", &ARTS, 0},
+    {"side", &ARTS, 0},
+    {NULL, NULL, 0}};
+static const Spec POSITIONS = {.kind = K_OBJECT, .effect = MOD_EFFECT_VALUE, .keys = POSITIONS_KEYS};
 static const Spec API = {.kind = K_WHOLE, .effect = MOD_EFFECT_SCRIPT, .lo = 1, .hi = 2};
 static const Key TOP_KEYS[] = {
     {"id", &TOP_ID, 0},
@@ -282,6 +289,7 @@ static const Key TOP_KEYS[] = {
     {"logic", &L_LOGIC, 0},
     {"script", &SCRIPT, 0},
     {"draw", &ANY, 0},
+    {"positions", &POSITIONS, 0},
     {"api", &API, 0},
     {"features", &FEATURES, 0},
     {"options", &OPTIONS, 0},

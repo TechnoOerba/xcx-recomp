@@ -480,6 +480,9 @@
 # numbers, so a bug report can be rebuilt as a save. 0 turns it off. Default: 1. Game version 2.0.0 build
 # EC4ED46BBC4A9EBB only.
 # state_log = 1
+# Party AI Positioning in the log: where squad members stand as each back or side art starts, and every walk; also with the mod
+# off, to compare. Default: 0. Game version 2.0.0 only. Restart required.
+# positioning_trace = 0
 # Freeze report: crash.txt (kind freeze) when no frame is presented for this many seconds while the window is visible
 # and in focus; the game keeps running. 0 to 120, 0 off.
 # freeze_report = 15

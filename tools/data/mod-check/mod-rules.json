@@ -254,6 +254,9 @@
     "top-id": {"kind": "id", "wrong": "names", "max": 63},
     "top-version": {"kind": "name", "wrong": "names", "over": "names", "max": 31},
     "script": {"kind": "script", "wrong": "script"},
+    "art": {"x-note": "Arts done from a foe's back or side: runtime/squad_position.c.", "kind": "whole", "wrong": "entry", "over": "entry", "min": 1, "max": 2047},
+    "arts": {"kind": "list", "wrong": "value", "item": "art"},
+    "positions": {"kind": "object", "wrong": "value", "keys": {"back": {"takes": "arts"}, "side": {"takes": "arts"}}},
     "api": {"kind": "whole", "wrong": "script", "min": 1, "max": 2},
     "top": {"x-note": "mod.json itself.", "kind": "object", "wrong": "file", "keys": {
       "id": {"takes": "top-id"},
@@ -273,6 +276,7 @@
       "logic": {"takes": "l-logic"},
       "script": {"takes": "script"},
       "draw": {"takes": "any"},
+      "positions": {"takes": "positions"},
       "api": {"takes": "api"},
       "features": {"takes": "features"},
       "options": {"takes": "options"},

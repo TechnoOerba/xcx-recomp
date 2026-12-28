@@ -94,6 +94,7 @@ More: [All or nothing](mod-all-or-nothing.md) and [Mod state](mod-state.md), "Mo
 | `api` | `1` or `2`, for a mod with a `script`; `2` without it, and always `2` for a `.wasm` one | the mod isn't started | [Lua mods](lua-mods.md) |
 | `features` | up to 8 built-in features the mod turns on, each an id of 63 bytes at most | one that is no id has the same effect as a wrong `id`; those past 8 are left out | [Answered flags and options](mod-flag-answers.md) |
 | `options` | numbers it gives those features, up to 32 | that option is left out | the same page |
+| `positions` | `back` and `side`, each a list of art numbers (`BTL_ArtsList` rows, 1 to 2047) done from there | that number is left out | [Party AI Positioning](squad-positioning.md) |
 | `variants` | up to 8 sets of files a setting picks from | the whole mod is left out | [Settings pages](mod-settings.md) |
 
 ### What it adds to the game and to saves

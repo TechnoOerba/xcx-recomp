@@ -4,9 +4,9 @@ Some mods come with XCX Recomp itself: optional changes that need code in the po
 the build that has that code. They are game-file mods like any other: each has a row in the F1 menu's Mods tab and in
 XCX Setup's Mods tab, with its own switch and description. They come in two ways:
 
-- **As a folder XCX Setup installs** ([mod-folders.md](mod-folders.md)): Bigger Item Stacks and Target Lines. Setup puts
-  back a missing or changed file each time it runs, and the game never writes there. When the folder is gone, the mod is
-  off until Setup has run again.
+- **As a folder XCX Setup installs** ([mod-folders.md](mod-folders.md)): Bigger Item Stacks, Party AI Positioning and Target
+  Lines. Setup puts back a missing or changed file each time it runs, and the game never writes there. When the folder is
+  gone, the mod is off until Setup has run again.
 - **Inside `xcx.exe`**, which writes the mod's files at every start: the Classic Enemy Index. The rest of this page is
   about these where it says what the port does at a start.
 

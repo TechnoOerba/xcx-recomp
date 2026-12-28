@@ -24,6 +24,7 @@ import dev_warp  # noqa: E402
 import field  # noqa: E402
 import battle_music  # noqa: E402
 import stack_size  # noqa: E402
+import squad_ai  # noqa: E402
 import squad_position  # noqa: E402
 import file_cancel  # noqa: E402
 import grass_empty  # noqa: E402
@@ -193,6 +194,10 @@ class HookSites(unittest.TestCase):
     def test_battle_music(self):
         self.check(battle_music)
         self.mismatch(battle_music)
+
+    def test_squad_ai(self):
+        self.check(squad_ai)
+        self.mismatch(squad_ai)
 
     def test_squad_position(self):
         self.check(squad_position)

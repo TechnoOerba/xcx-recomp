@@ -60,6 +60,7 @@ import battle_spoils  # noqa: E402
 import field  # noqa: E402
 import battle_music  # noqa: E402
 import stack_size  # noqa: E402
+import squad_ai  # noqa: E402
 import squad_position  # noqa: E402
 import dev_warp  # noqa: E402
 import grass_empty  # noqa: E402
@@ -276,6 +277,7 @@ class Emitter:
         self.field = field.verified(mod)
         self.battle_music = battle_music.verified(mod)
         self.stack_size = stack_size.verified(mod)
+        self.squad_ai = squad_ai.verified(mod)
         self.squad_position = squad_position.verified(mod)
         self.appendage = appendage.verified(mod)
         self.save_pages = save_pages.verified(mod)
@@ -527,6 +529,8 @@ class Emitter:
                 raise ValueError(f'field hooks: hook site {entry:#x} is in a function with an unresolved jump')
             if self.battle_music and battle_music.entry(mod, entry):
                 raise ValueError(f'Battle music: hook site {entry:#x} is in a function with an unresolved jump')
+            if self.squad_ai and squad_ai.entry(mod, entry):
+                raise ValueError(f'Squad AI: hook site {entry:#x} is in a function with an unresolved jump')
             if self.squad_position and squad_position.entry(mod, entry):
                 raise ValueError(f'Party AI Positioning: hook site {entry:#x} is in a function with an unresolved jump')
             if self.file_cancel and file_cancel.entry(mod, entry):
@@ -573,6 +577,8 @@ class Emitter:
             if self.field and (hook := field.entry(mod, entry)):
                 out.append('    ' + hook)
             if self.battle_music and (hook := battle_music.entry(mod, entry)):
+                out.append('    ' + hook)
+            if self.squad_ai and (hook := squad_ai.entry(mod, entry)):   # before Positioning: what it drops never gets there
                 out.append('    ' + hook)
             if self.squad_position and (hook := squad_position.entry(mod, entry)):
                 out.append('    ' + hook)

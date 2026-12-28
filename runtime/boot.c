@@ -557,6 +557,8 @@ void rt_boot(void) {
     }
     voice_lang_init();
     folder_texts_start();   // the language the game's own words are in for this run (runtime/folder_text.c)
+    void squad_question_init(void);
+    squad_question_init();   // squad members' choices for mods (runtime/squad_question.c)
     tutorials_init();   // tutorials of our features in the game's tip window (runtime/tutorials.c)
     minimap_tiles_init();   // the minimap's and map screen's grids and tiles for mods' tiles (runtime/minimap_tiles.c)
     romfs_mods_claim_also(collect_sheets_claims);   // the Collectopedia's picture sheets (runtime/collect_sheets.c)

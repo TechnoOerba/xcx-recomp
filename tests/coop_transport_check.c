@@ -1385,33 +1385,64 @@ static void game_leaves(void) {
     quiet(500);
 }
 
+// The steps in order, in parts. The steps of a part follow on from each other; a part needs nothing of another part, so
+// tests/coop_transport_test.py runs them as processes of their own, side by side.
+enum { PLAIN = 1, DTLS = 2 };
+static const struct {
+    const char *part, *name;
+    int backends;
+    void (*run)(void);
+} steps[] = {
+#define STEP(part, backends, test) {part, #test, backends, test}
+    STEP("room", PLAIN | DTLS, test_room),
+    STEP("room", PLAIN | DTLS, test_messages),
+    STEP("room", PLAIN | DTLS, test_budget),
+    STEP("room", PLAIN, test_hub_checks),
+    STEP("room", DTLS, game_leaves),
+    STEP("room", PLAIN | DTLS, test_loading_game),
+    STEP("room", PLAIN | DTLS, test_overflow),
+    STEP("room", PLAIN | DTLS, test_end),
+    STEP("fake_hub", PLAIN, test_fake_hub),
+    STEP("every_network", DTLS, test_every_network),
+    STEP("every_network", DTLS, test_addresses),
+    STEP("secret", DTLS, test_secret),
+    STEP("liar", DTLS, test_liar),
+    STEP("on_the_way", DTLS, test_on_the_way),
+    STEP("bad_network", DTLS, test_bad_network),
+    STEP("cut", DTLS, test_cut),
+    STEP("creator_silent", DTLS, test_creator_silent),
+};
+enum { STEPS = sizeof steps / sizeof *steps };
+
+// coop_transport_check BACKEND [PART [N]]: every part, or the one named, with other dice for another N.
+// coop_transport_check BACKEND parts: the names of the backend's parts.
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
-    int dtls = argc > 1 && !strcmp(argv[1], "dtls");
+    int dtls = argc > 1 && !strcmp(argv[1], "dtls"), ran = 0;
+    const char *part = argc > 2 ? argv[2] : "all", *listed = "";
+    int list = !strcmp(part, "parts"), all = !strcmp(part, "all");
     if (dtls) backend = COOP_TP_DTLS;
-    if (argc > 2) dice_state += (uint32_t)atoi(argv[2]) * 7919u;
+    if (argc > 3) dice_state += (uint32_t)atoi(argv[3]) * 7919u;
     plat_crash_hook(crashed);
-#define RUN(when, test) if (!failures && (when)) step = #test, test()
-    RUN(1, test_room);
-    RUN(1, test_messages);
-    RUN(1, test_budget);
-    RUN(!dtls, test_hub_checks);
-    RUN(dtls, game_leaves);
-    RUN(1, test_loading_game);
-    RUN(1, test_overflow);
-    RUN(1, test_end);
-    RUN(!dtls, test_fake_hub);
-    RUN(dtls, test_every_network);
-    RUN(dtls, test_addresses);
-    RUN(dtls, test_secret);
-    RUN(dtls, test_liar);
-    RUN(dtls, test_on_the_way);
-    RUN(dtls, test_bad_network);
-    RUN(dtls, test_cut);
-    RUN(dtls, test_creator_silent);
+    for (int i = 0; i < STEPS && !failures; i++) {
+        if (!(steps[i].backends & (dtls ? DTLS : PLAIN))) continue;
+        if (list) {
+            if (strcmp(listed, steps[i].part)) printf("%s\n", steps[i].part);
+            listed = steps[i].part;
+        } else if (all || !strcmp(part, steps[i].part)) {
+            uint64_t t0 = plat_now_ms();
+            step = steps[i].name, steps[i].run(), ran++;
+            printf("%s: %.1f s\n", steps[i].name, (double)(plat_now_ms() - t0) / 1000);
+        }
+    }
+    if (list) return 0;
+    if (!ran) {
+        printf("%s has no part %s\n", dtls ? "dtls" : "loopback", part);
+        return 2;
+    }
     step = "closing";
     plat_udp_close(fake.socket);
     for (int i = 0; i < GAMES + 2; i++) coop_tp_close(games[i].tp);
-    printf("coop_transport_check %s: %d checks, %d failures\n", dtls ? "dtls" : "loopback", checks, failures);
+    printf("coop_transport_check %s %s: %d checks, %d failures\n", dtls ? "dtls" : "loopback", part, checks, failures);
     return failures != 0;
 }

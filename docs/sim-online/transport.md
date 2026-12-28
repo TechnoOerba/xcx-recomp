@@ -255,16 +255,20 @@ Sending a full datagram costs the game's thread 1.5 µs more than `loopback` ([l
 
 ## Test
 
-`tests/coop_transport_test.py` builds `tests/coop_transport_check.c` with the platform file of the system it runs
-on, at `-O0` and `-O2`. Four games in one process, real sockets and threads: joining, ids and rosters; a fifth game
-told the room is full; every size class between every pair, checked byte by byte; a message to all; what a transport
+`tests/coop_transport_test.py` builds `tests/coop_transport_check.c` with the platform file of the system it runs on,
+at `-O0` and `-O2`. The check's steps are in parts (`steps[]` at its end). A part opens rooms and sockets of its own,
+so the test runs each as a process of its own, several side by side; a new step joins the part it follows on from, or
+gets its own, which the test's `PARTS` names too.
+
+The `room` part has four games in one process, real sockets and threads: joining, ids and rosters; a fifth game told
+the room is full; every size class between every pair, checked byte by byte; a message to all; what a transport
 refuses to send; the budget; a wrong `src`, a stale generation, an oversize datagram and a `CARRIER` to all, sent by a
 bare socket and seen not to arrive; the separate counters for "to all" at the sender and the receiver; a member that
-leaves, one that falls silent, a hub that closes and one that never answers; a game that does not poll while it
-loads; a queue that overflows; a second room on the same port with a given generation; a full budget of full packets
-in one pass.
+leaves, one that falls silent, a hub that closes and one that never answers; a game that does not poll while it loads;
+a queue that overflows; a second room on the same port with a given generation; a full budget of full packets in one
+pass.
 
-All but the bare sockets' part runs on both backends. `dtls` has its own in their place: another secret, which its
+All but the bare sockets' checks run on both backends. `dtls` has its own in their place: another secret, which its
 game hears and the room does not, and the wait after it; a seat that never gets a link; a member with the secret that
 speaks in another's name, in another generation, to another destination and openly; a relay on the way that looks for
 readable messages, sends every datagram of a session again in both directions, cut short and changed, and makes up

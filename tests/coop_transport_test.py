@@ -6,6 +6,9 @@ while it loads; a queue that overflows; a second room on the same port. On dtls 
 lies about who it is, someone on the way who reads, repeats and makes up datagrams, networks that lose and reorder,
 a cut between two members, and a creator that falls silent. No game files.
 
+The check's steps are in parts that need nothing of each other. Each part is a test here, with a process, rooms and
+ports of its own, and several run side by side: nearly all of their time is waiting for a member to be given up.
+
     python tests/coop_transport_test.py   (needs clang: MSYS2 UCRT64, or XCX_CLANG=<path to clang>; it skips without
                                             one, unless XCX_REQUIRE_CLANG=1, as on CI, makes that a failure)
 """
@@ -15,11 +18,22 @@ import shutil
 import subprocess
 import sys
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'tools'))
+sys.path.insert(0, str(ROOT / 'tests'))
 import mbedtls_units  # noqa: E402
+from side_by_side import load_tests  # noqa: E402,F401
+
+LEVELS = ('-O0', '-O2')
+# The parts of each backend, as `coop_transport_check BACKEND parts` lists them, in the order they start: longest first.
+PARTS = (('dtls', 'bad_network'), ('loopback', 'room'), ('dtls', 'room'), ('dtls', 'creator_silent'),
+         ('loopback', 'fake_hub'), ('dtls', 'cut'), ('dtls', 'liar'), ('dtls', 'secret'), ('dtls', 'on_the_way'))
+# The part whose steps open sockets on every network, not only on 127.0.0.1: Windows Firewall asks once for each path of
+# a program that does, so both levels run it under one name (test_every_network).
+EVERY_NETWORK = ('dtls', 'every_network')
 
 
 def clang():
@@ -57,16 +71,16 @@ def symbolized(cc, exe, out):
 
 
 class CoopTransport(unittest.TestCase):
-    def test_check(self):
-        cc = clang()
+    @classmethod
+    def setUpClass(cls):
+        cls.cc = cc = clang()
         if not cc:
             if os.environ.get('XCX_REQUIRE_CLANG'):
-                self.fail('no clang (XCX_CLANG)')
-            self.skipTest('no clang')
+                raise AssertionError('no clang (XCX_CLANG)')
+            raise unittest.SkipTest('no clang')
         work = ROOT / 'build' / 'test' / 'coop_transport'
         work.mkdir(parents=True, exist_ok=True)
-        exe = work / ('coop_transport_check.exe' if os.name == 'nt' else 'coop_transport_check')
-        env = dict(os.environ)
+        cls.env = env = dict(os.environ)
         if os.name == 'nt':
             env['PATH'] = str(Path(cc).parent) + os.pathsep + env.get('PATH', '')
             plat = 'win32.c'
@@ -81,15 +95,48 @@ class CoopTransport(unittest.TestCase):
         sources.append(rt / 'coop_link.c')
         library = mbedtls_units.build(cc, work, env)
         include = [f'-I{d}' for d in mbedtls_units.INCLUDES]
-        for opt in ('-O0', '-O2'):
+        cls.exes = {opt: work / f'coop_transport_check_{opt[1:]}{".exe" if os.name == "nt" else ""}' for opt in LEVELS}
+
+        def compile_at(opt):
             # -g: a crash report names functions and lines (symbolized)
             subprocess.run([cc, opt, '-g', '-std=gnu11', '-Wall', '-Wno-unused-function', '-I', str(rt),
-                            *include, *map(str, sources), *library, '-o', str(exe), *libs],
+                            *include, *map(str, sources), *library, '-o', str(cls.exes[opt]), *libs],
                            check=True, env=env, cwd=ROOT)
+
+        with ThreadPoolExecutor() as pool:
+            list(pool.map(compile_at, LEVELS))
+
+    def check(self, opt, backend, part, exe=None):
+        exe = exe or self.exes[opt]
+        r = subprocess.run([str(exe), backend, part], capture_output=True, text=True, env=self.env, timeout=600)
+        self.assertEqual(r.returncode, 0, symbolized(self.cc, exe, r.stdout) + r.stderr)
+        print(f'{opt} {r.stdout.splitlines()[-1]}\n', end='')
+
+    def test_every_network(self):
+        exe = self.exes['-O0'].with_name('coop_transport_check' + self.exes['-O0'].suffix)
+        for opt in LEVELS:
+            shutil.copy2(self.exes[opt], exe)
+            self.check(opt, *EVERY_NETWORK, exe)
+
+    def test_parts(self):
+        """Every part the check has is run by a test of this class."""
+        for opt in LEVELS:
             for backend in ('loopback', 'dtls'):
-                r = subprocess.run([str(exe), backend], capture_output=True, text=True, env=env, timeout=600)
-                self.assertEqual(r.returncode, 0, symbolized(cc, exe, r.stdout) + r.stderr)
-                print(opt, r.stdout.splitlines()[-1])
+                r = subprocess.run([str(self.exes[opt]), backend, 'parts'], capture_output=True, text=True,
+                                   env=self.env, timeout=60)
+                self.assertEqual((r.returncode, sorted(r.stdout.split())),
+                                 (0, sorted(p for b, p in (*PARTS, EVERY_NETWORK) if b == backend)), r.stderr)
+
+
+def add_tests():
+    # unittest starts tests by name: the number puts the longest first
+    for i, (opt, backend, part) in enumerate((opt, *p) for p in PARTS for opt in LEVELS):
+        def test(self, args=(opt, backend, part)):
+            self.check(*args)
+        setattr(CoopTransport, f'test_{i:02}_{backend}_{part}_{opt[1:]}', test)
+
+
+add_tests()
 
 
 if __name__ == '__main__':

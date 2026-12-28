@@ -115,7 +115,7 @@ Mods that add new content to the game: regions, enemies, collectibles and more. 
 | [Answered flags and options](mod-flag-answers.md) | flags a built-in feature answers or hears, and the numbers a mod gives a feature in `mod.json` |
 | [Settings pages](mod-settings.md) | a settings page for your mod in F1 > Mods, from `mod.json` or Lua: sections, descriptions, translations; conditions in your tables that follow a setting without a restart; variants and table values picked by a setting |
 | [WebAssembly mods](wasm-mods.md) | a mod's script, the box it draws on the field, or a choice it makes for the game, in C or another language that compiles to WebAssembly: its functions, calls and limits, and making it ready |
-| [Mods that decide](mod-choices.md) | a choice of the game's made by a mod: which art a squad member uses next in a fight, the question, the answer and the limits |
+| [Mods that decide](mod-choices.md) | a choice of the game's made by a mod: what a squad member does next in a fight, the question, the answer and the limits |
 | [Mod logic](mod-logic.md) | game events and actions: a Lua mod that reacts to defeats, loads and areas without slowing the game |
 | [Collectopedia pictures](collectopedia-pictures.md) | giving each new collectible its own picture |
 | [Mod status lines](mod-status.md) | a short line under a mod's row in the Mods tab about the save you have loaded |

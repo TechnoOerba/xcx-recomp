@@ -7,9 +7,12 @@
 #include <stdatomic.h>
 #include <string.h>
 
+#ifndef MAIN   // (tests/squad_exec_test.py has a made-up one)
 #define MAIN 0x7000000000ull
+#endif
 enum {
     HANDLES_GOT = 0x1d55130, PARTY_GOT = 0x1d55110, IS_CLASS = 0x2007b0, ART_OF_SLOT = 0x191238, QUEUE = 0x4dfc0,
+    OVERDRIVE_TABLE = 0x1dfc988, OVERDRIVE_READY = 0x898e4, SET_TARGET = 0x1ef3fc, SCRIPT_RETURN = 0x13e5ba0,
     TABLE_LIST = 0x1d55a10, TABLE_SLOTS = 0x4c50,
 };
 
@@ -79,6 +82,36 @@ void squad_ai_palette(Cpu *c, uint64_t actor, int art[SQUAD_SLOTS], uint32_t obj
         art[i] = a > 0 ? a : 0;
         objections[i] = a > 0 ? (uint32_t)rt_call(c, vfn(holder, 0x90), 4, holder, (uint64_t)i, (uint64_t)0, (uint64_t)0) : SQUAD_NO_SLOT;
     }
+}
+
+int squad_ai_down(Cpu *c, uint64_t actor) {
+    const uint64_t part = actor ? rd64(actor + 0x200) : 0;
+    const int down = is_class(c, part, 0x26) && (uint32_t)rt_call(c, vfn(part, 0x298), 1, part) != 0;
+    return down;
+}
+
+int squad_ai_stands(Cpu *c, uint32_t handle) {
+    const uint64_t foe = squad_ai_actor(handle);
+    return foe && rd8(foe + 0xb4) == 5 && squad_ai_fighting(foe) && !squad_ai_down(c, foe);
+}
+
+// The engine's target switch main+0x1ef3fc (x1 = a pointer to the handle), in which the scripts' own picks end.
+int squad_ai_set_target(Cpu *c, uint64_t actor, uint32_t handle) {
+    static uint32_t *buf;
+    if (!actor || !squad_ai_stands(c, handle)) return 0;
+    if (!buf) buf = mem_kernel_alloc(16, 16);
+    if (!buf) return 0;
+    *buf = handle;
+    rt_call(c, MAIN + SET_TARGET, 2, actor, (uint64_t)(uintptr_t)buf);
+    return rd32(actor + 0x138) == handle;
+}
+
+// The game's IsReadyGear (main+0x3d93e0): a member on foot asks the Overdrive table about its party position; bit 0: it can start.
+int squad_ai_overdrive_ready(Cpu *c, uint64_t actor) {
+    const uint64_t table = rd64(MAIN + OVERDRIVE_TABLE);
+    if (!actor || !table || rd8(actor + 0xb4) != SQUAD_ON_FOOT) return 0;
+    const int ready = (int)(rt_call(c, MAIN + OVERDRIVE_READY, 2, table, (uint64_t)rd16(actor + 0x28e)) & 1);
+    return ready;
 }
 
 void squad_ai_queue(Cpu *c, uint64_t ai, int act, uint32_t a2, uint32_t a3, uint32_t a4) {
@@ -225,6 +258,33 @@ static int reserve_run(Cpu *c, uint32_t on) {
     return drop;
 }
 
+// A native a squad script picks a target with: x0 = the script call's arguments, x1 = the AI object. Skipped, it answers as if it had found
+// the target there is: ChoiceTarget (0) hands the script an int 1 through the script-return setter, the other two return 0.
+static int retarget_run(Cpu *c, int native, uint32_t on) {
+    static uint8_t *one;
+    SquadMember m;
+    if (!member_of(c->x[1], &m)) return 0;
+    Regs r;
+    int skip = 0;
+    save(c, &r);
+    for (int i = 0, n = atomic_load(&nfollowers); i < n && !skip; i++)
+        if ((on >> i & 1) && followers[i]->retarget) skip = followers[i]->retarget(c, &m), load(c, &r);
+    if (!skip) return 0;
+    if (!native) {
+        if (!one && !(one = mem_kernel_alloc(16, 16))) return 0;
+        memset(one, 0, 8), one[0] = 3 /* an int */, one[4] = 1;
+        rt_call(c, MAIN + SCRIPT_RETURN, 2, c->x[0], (uint64_t)(uintptr_t)one);
+    }
+    c->x[0] = !native;
+    return 1;
+}
+
+// The target part setter's entry: x0 the actor, w1 the part.
+static void part_run(Cpu *c, uint32_t on) {
+    for (int i = 0, n = atomic_load(&nfollowers); i < n; i++)
+        if ((on >> i & 1) && followers[i]->part) c->x[1] = followers[i]->part(c->x[0], (uint32_t)c->x[1]);
+}
+
 void rt_squad_ai_tick(Cpu *c) {
     const uint32_t on = hooks_on();
     if (on) tick_run(c, on);
@@ -233,4 +293,14 @@ void rt_squad_ai_tick(Cpu *c) {
 int rt_squad_ai_reserve(Cpu *c) {
     const uint32_t on = hooks_on();
     return on ? reserve_run(c, on) : 0;
+}
+
+int rt_squad_ai_retarget(Cpu *c, int native) {
+    const uint32_t on = hooks_on();
+    return on ? retarget_run(c, native, on) : 0;
+}
+
+void rt_squad_ai_part(Cpu *c) {
+    const uint32_t on = hooks_on();
+    if (on) part_run(c, on);
 }

@@ -10,14 +10,17 @@
 
 #ifdef _WIN32
 #define EXE ".exe"
+#define PYTHON "python/python.exe"
 #else
 #define EXE ""
+#define PYTHON "python/bin/python3"
 #endif
 
 static int join(char out[1300], const char *a, const char *b) { return snprintf(out, 1300, "%s/%s", a, b) < 1300; }
 
 // The programs of an unpacked Setup.
 static int programs_in(const char *dir, WasmSetup *t) {
+    if (t->want == WASM_SETUP_PYTHON) return join(t->python, dir, PYTHON) && plat_file_size(t->python) > 0 ? WASM_SETUP_OK : WASM_SETUP_NONE;
     if (!join(t->tools.clang, dir, "llvm/bin/clang" EXE) || !join(t->tools.wasm2c, dir, "bin/wasm2c" EXE) || !join(t->tools.sysroot, dir, "llvm/sysroot")) return WASM_SETUP_NONE;
     const int64_t c = plat_file_size(t->tools.clang), w = plat_file_size(t->tools.wasm2c);
     if (c <= 0) return WASM_SETUP_NONE;
@@ -33,15 +36,13 @@ static int setup_at(const char *path, const char *old, WasmSetup *t) {
     if ((size_t)snprintf(t->from, sizeof t->from, "%s", path) >= sizeof t->from) return WASM_SETUP_NONE;
     t->packed = 0;
 #ifndef _WIN32
-    const size_t n = strlen(path);
-    if (n > 9 && !strcmp(path + n - 9, ".AppImage")) {   // what is in it shows once it is unpacked
-        int64_t size = 0, date = 0;
-        if (!plat_file_stat(path, &size, &date)) size = 0;
+    int64_t size = 0, date = 0;
+    if (!plat_dir_exists(path) && plat_file_stat(path, &size, &date)) {   // an AppImage, whatever its name; what is in it shows once it is unpacked
         t->packed = 1;
         snprintf(t->tools.id, sizeof t->tools.id, "appimage %lld %lld", (long long)size, (long long)(date / 1000000000));
         char line[sizeof t->tools.id + 1];
         snprintf(line, sizeof line, "%s\n", t->tools.id);
-        return size <= 0 ? WASM_SETUP_NONE : strstr(old, line) ? WASM_SETUP_OLD : WASM_SETUP_OK;
+        return size <= 0 ? WASM_SETUP_NONE : t->want == WASM_SETUP_TOOLS && strstr(old, line) ? WASM_SETUP_OLD : WASM_SETUP_OK;
     }
 #endif
     (void)old;
@@ -71,7 +72,7 @@ static int update_dir(const char *name, int kind, uint64_t size, void *ctx) {
     if (strlen(path) + 21 > sizeof path) return 1;
     strcat(path, "/XCX-Setup.AppImage");
 #endif
-    WasmSetup t;
+    WasmSetup t = {.want = u->t->want};
     const int got = setup_at(path, u->old, &t);
     if (got > u->best || (got == WASM_SETUP_OK && newer(name + 6, u->version))) {
         u->best = got, *u->t = t;
@@ -149,9 +150,9 @@ int wasm_setup_unpack(WasmSetup *t, const char *dir, int (*stop)(void)) {
     if (!t->packed) return WASM_SETUP_OK;
     char out[400], root[1300];
     // the AppImage's own runtime does it, without mounting anything: a folder of ours is gone with the rest when we clean up
-    static const char *const what[] = {"llvm", "bin/wasm2c"};
-    for (int i = 0; i < 2; i++) {
-        const char *const args[] = {"--appimage-extract", what[i], NULL};
+    static const char *const what[][2] = {[WASM_SETUP_TOOLS] = {"llvm", "bin/wasm2c"}, [WASM_SETUP_PYTHON] = {"python"}};
+    for (int i = 0; i < 2 && what[t->want][i]; i++) {
+        const char *const args[] = {"--appimage-extract", what[t->want][i], NULL};
         const ToolRun run = {.exe = t->from, .args = args, .dir = dir, .ms = 120000, .memory = 2ull << 30, .stop = stop};
         const int code = tool_run(&run, out, sizeof out);
         if (code < 0 || (code && !i)) return WASM_SETUP_BROKEN;   // one without bin/wasm2c may say so with its exit code: looked at below

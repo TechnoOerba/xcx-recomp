@@ -18,6 +18,9 @@ QR code instead).
 | `daily` (*Daily*, the default) | once a day, when the title screen shows, the game reads the project's list of releases |
 | `off` (*Off*) | no check, no card, and (outside RecompLauncher) no plate; `update/state.json` is not even read |
 
+The setting covers mods from the mod library too: with Daily most of them update by themselves
+([mod-catalog/installing.md](mod-catalog/installing.md), "Updates"), with Off the library is not contacted for that.
+
 Only `off` turns the check off; any other word means Daily. The setting applies at once.
 
 ## What you see
@@ -94,8 +97,9 @@ removes the package, and the window says what happened and offers **Update** aga
 XCX-Setup by hand. An update that sends no answer at all (stopped before it began) counts as ended after two hours. No
 quit starts a failed update again. If Setup's update mode can't be started after **Restart and update**, the game
 starts again as F1's Restart does. Setup's own record of the run is `update/result.json` ([installer.md](installer.md),
-"Updating from the game"). After a successful update the game removes the package it downloaded, except after a
-switch that kept the old version: then its Setup stays for going back.
+"Updating from the game"). After a successful update the game removes the package it downloaded, except when its Setup
+is still needed: after a switch that kept the old version, for going back, and after an update in place, to make mods
+with a `.wasm` ready ([wasm-mods.md](wasm-mods.md)) and to make other mods' files ([mod-builds.md](mod-builds.md)), until a later update brings another or you press Play in another Setup.
 
 On Linux the AppImage mounts itself through FUSE; where `/dev/fuse` or `fusermount` is missing (some containers), the
 game asks it to unpack itself into a temporary folder and run from there instead.
@@ -152,22 +156,26 @@ then runs at the next quit.
 ## What's new
 
 The first time the game starts after an update, a **What's new** window opens over the title screen for the version you
-now have: its highlights, the people who made the release, and every change, by area. It shows by itself once per
+now have, as one page: what is new, the people who made the release, and every change, by area. It shows by itself once per
 version, works offline, and works the same when RecompLauncher did the updating.
 
-- **Highlights** are cards at the top. A highlight that adds a setting has **Try it**: it closes the window and puts
-  the F1 menu's cursor on that setting, on whichever tab has it. When no tab shows it (a setting this system or Menu
-  style hides), F1 stays on the tab it was on.
-- **The release's contributors** are named on their own strip under the highlights, in at most three lines (a longer
-  list ends in "+N"). The strip links to the F1 menu's **Credits** tab: choosing it closes the window and leaves F1
+- **A notice** comes first when the release has something every player should know.
+- **Highlights** are up to three large cards, then up to twelve smaller items under **Also new**. One that adds a setting
+  has **Try it**: it closes the window and puts the F1 menu's cursor on that setting, on whichever tab has it. When no
+  tab shows it (a setting this system or Menu style hides), F1 stays on the tab it was on.
+- **The release's contributors** are named on their own strip under those, in at most three lines (a longer list ends in
+  "+N"). The strip links to the F1 menu's **Credits** tab: choosing it closes the window and leaves F1
   open there.
-- **Every change**, by area (Crashes, Graphics, Game and menus, ...), fills the pane below; the mouse wheel, the
-  right stick on a controller (the further it is pushed, the faster), or Page Up and Page Down scroll it, as in the
-  update window.
+- **Every change**, by area (Crashes, Graphics, Game and menus, ...), comes last. A release shows only the parts it
+  has, in a window as tall as they need.
+- **Scrolling**: the mouse wheel, the right stick on a controller (the further it is pushed, the faster), or Page Up and
+  Page Down, as in the update window's notes. The D-pad, the left stick or the arrow keys go over what has a button, and
+  the page follows; past the first or the last one they scroll on, and back up the same way. A on a button that is
+  scrolled out of view brings it back first.
 - B or Esc closes the window: over the title screen that leads straight back to the title, with no F1 menu in between.
   The title screen's update cards wait until then.
-- After **Try it** or **Credits**, the F1 menu's next B or Esc comes back to What's new, once, with the cursor where it
-  was; the footer names it (in the Classic style, the line at the bottom left). Another tab, or closing the F1 menu,
+- After **Try it** or **Credits**, the F1 menu's next B or Esc comes back to What's new, once, with the cursor and
+  the page where they were; the footer names it (in the Classic style, the line at the bottom left). Another tab, or closing the F1 menu,
   drops that, and B closes the menu as usual.
 - **To open it again**, press Y on a controller or U on the keyboard in the F1 menu, or click the version at its top
   right: the window that opens has a **What's new** button (a small screen may have no room for it in an update window
@@ -177,13 +185,13 @@ version, works offline, and works the same when RecompLauncher did the updating.
 `xcx.ini`): `1` (*On*, the default) or `0` (*Off*: never). The setting does not depend on the update check.
 
 The notes come with the release, not from the network: Setup writes `whats-new.json` into the game folder when it
-installs or updates a release (`installer/whats_new.py`), from the release's changelog fragments. Test builds carry
+installs or updates a release (`installer/whats_new.py`), from the release's changelog files. Test builds carry
 none, so they never show the window. A release candidate's notes match only that candidate: `0.3.0-rc1` and `0.3.0`
 are different versions, each with its own notes and its own first start. The game keeps the version it last started on
 in `update/whats-new-seen.txt`; a start on another version with notes for it shows the window, and the window records
 the new version as soon as it opens. Going back to an older version counts as another version too, and so does a start
 with nothing recorded. A start with What's new off records the version all the same, so turning it on later never
-brings up an older release's notes. Notes with neither highlights nor changes (a release of only documentation and
+brings up an older release's notes. Notes with no notice, highlights or changes (a release of only documentation and
 internal changes) show nothing. When the game folder can't be written, the record can't be kept and the window shows at
 every start, like the update check's own state.
 
@@ -238,8 +246,10 @@ player's folder never uses up their window.
 
 ### Highlights in a release
 
-A changelog fragment proposes itself as a highlight with a `highlight: <title>` line, and may name the setting it adds
-(`setting: XCX_KEY`, which gives the card its Try it); `changelog/README.md` ("Highlights") says how. The release
-picks one to three of the proposals (`--highlights`); without that it has none and the window shows the notes alone.
-The game offers Try it only for a key among its own settings, so a key a later change renamed or removed gives a card
-without the button. The window does not draw pictures: the packages carry none yet, and a `picture:` line is ignored.
+`changelog/highlights.md`, written by hand for each release, holds the notice, the large cards and the small items, each
+with a title, a text and, for the last two, the setting it adds (`setting: XCX_KEY`, which gives it Try it) or the
+window it opens (`opens: catalog`, `opens: mod:<id>`; a mod's title shows with "Mod:" before it). Those buttons come
+with the Mod Catalog; until then such an item shows without one. `changelog/README.md` ("Highlights") says how. Without
+the file the window shows the contributors and the changes alone. The game offers Try it only for a key among its own
+settings, so a key a later change renamed or removed gives a card without the button. Setup and the game also take notes
+from before the notice and the small items.

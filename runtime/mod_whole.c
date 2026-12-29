@@ -37,6 +37,7 @@
 #include "host.h"
 #include "mod_ids.h"
 #include "mod_rules.h"
+#include "mod_menu.h"
 #include "mod_state.h"
 #include "mod_variants.h"
 #include "platform/platform.h"
@@ -669,7 +670,7 @@ int mod_whole_reason(int unmet, const char *why, char *out, size_t cap) {
         snprintf(out, cap, "all or nothing, and not all of it fits this game, so none of it is used: %s", why ? why : "");
     else if (unmet == ROMFS_MOD_VARIANTS)
         snprintf(out, cap, "a variant can't be used, so none of it is used: %s", why ? why : "");
-    else if (unmet == ROMFS_MOD_BUILDING || unmet == ROMFS_MOD_UNBUILT || unmet == ROMFS_MOD_READY)
+    else if (unmet == ROMFS_MOD_BUILDING || unmet == ROMFS_MOD_UNBUILT || unmet == ROMFS_MOD_READY || unmet == ROMFS_MOD_ROOM)
         snprintf(out, cap, "%s", why ? why : "");
     else
         return 0;
@@ -692,10 +693,14 @@ int mod_whole_check_all(void) {
     mod_capabilities_builtin();   // as the boot registers them, so a mod's requires is judged as at a start
     // game events and actions for Lua mods: the 2.0.0 game, the build with the frame hook (docs/mod-logic.md)
     mod_capability_set("game-events", dev_warp_available());
+    mod_capability_set("chest-events", dev_warp_available());   // chest.dropped and a defeat's "own", newer than the rest
+    mod_capability_set("mod-tutorials", dev_warp_available());   // a mod's "tutorial" and what opens it (mod_tutorials.c)
     // rules in a mod.json's "logic" (runtime/mod_rules.c): they run on the same events
     mod_capability_set("mod-rules", dev_warp_available());
     // the questions the game asks mods ("tables" and "answers" in "logic", host.answer.set)
     mod_rules_capabilities(dev_warp_available());
+    // "menu": a mod's page in the game's menu, in a build with the menu's hooks (docs/mod-screens.md)
+    mod_capability_set("mod-screens", rt_mod_menu_capable());
     // the runtime's feature for every hairstyle in the character creator, in a build with its hooks (docs/character-creator.md)
     mod_capability_set(AVATAR_HAIR_FEATURE, avatar_beard_hooks_built());
     // and the one for Mustache and Beard styles (docs/character-creator-beards.md)

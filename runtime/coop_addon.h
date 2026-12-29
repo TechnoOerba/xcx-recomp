@@ -12,6 +12,8 @@
 void coop_addon_init(void);
 // 1 when the built-in add-on registered: what the F1 menu shows its setting under.
 int coop_addon_registered(void);
+// 1 from the moment a room is asked for until its end was told, also while it is made again. Any thread; takes no lock.
+int coop_addon_in_room(void);
 // Every controller read (ov_input.c npad_states): the session's poll. Returns at once unless a room is wanted or up.
 void coop_addon_poll(void);
 // After rt_boot returned (main.c): leaves the room, which ends it for everyone when this game created it.

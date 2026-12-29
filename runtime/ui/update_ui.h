@@ -46,8 +46,8 @@ bool upd_ui_window_up(void);
 void upd_ui_window(const char *version, uint32_t w, uint32_t h, float scale, bool pad);
 bool upd_ui_launcher(void);       // RecompLauncher started the game: the Game tab's row is greyed (its rules)
 
-// What's new: the installed version's highlights, contributors and changes (update_check.h upd_whats_new), in the update
-// window's frame. It opens once, at the title screen, on the first start of a version: the title screen asks for F1
+// What's new: the installed version's notice, highlights, contributors and changes (update_check.h upd_whats_new) on one
+// scrolled page, in the update window's frame. It opens once, at the title screen, on the first start of a version: the title screen asks for F1
 // (upd_ui_take_open), which holds the game's input but is not drawn (upd_ui_alone), and closing the window closes F1
 // again (upd_ui_take_close). From F1 the update and status windows have a button for it, and under RecompLauncher the
 // plate opens it. A highlight that adds a setting is a button: Try it closes the window and F1 goes to that row
@@ -58,7 +58,7 @@ bool upd_ui_take_open(void);          // F1 should open for What's new (polled w
 bool upd_ui_take_close(void);         // What's new closed and had opened F1 itself: close F1 (once)
 const char *upd_ui_take_try(void);    // a setting's key once after Try it, else NULL
 bool upd_ui_take_credits(void);       // once after the contributors' Credits link: F1 shows its Credits tab
-// After Try it or Credits, F1's next B or Esc comes back to What's new, once, with the cursor where it was. Another tab or
+// After Try it or Credits, F1's next B or Esc comes back to What's new, once, with the cursor and the page where they were. Another tab or
 // F1 closing drops that. back_tick: once per frame F1 is laid out, with its tab, moving while F1 is on its way to the row.
 bool upd_ui_back_set(void);           // B leads back to What's new: the footer says so
 void upd_ui_back_tick(int tab, bool moving);

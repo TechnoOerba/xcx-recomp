@@ -60,7 +60,7 @@ class ModPageTest(unittest.TestCase):
         libs = ['-lwinmm', '-lbcrypt'] if os.name == 'nt' else ['-lpthread', '-lm', '-ldl']
         cls.exe = Path(cls.build.name) / ('mod_page_check' + ('.exe' if os.name == 'nt' else ''))
         subprocess.run([clang(), '-O1', '-Wall', '-Wextra', '-Werror=implicit-function-declaration', f'-I{rt}',
-                        f'-I{rt / "platform"}', str(ROOT / 'tests/mod_page_check.c'),
+                        f'-I{rt / "platform"}', str(ROOT / 'tests/mod_page_check.c'), str(rt / 'folder_json.c'),
                         str(rt / f'platform/{plat}.c'), str(rt / 'platform/common.c'), *libs, '-o', str(cls.exe)],
                        check=True)
 
@@ -202,26 +202,27 @@ class ModPageTest(unittest.TestCase):
         self.refused(self.variant(lambda p: p['text']['fr'].update(al=3)), 'not a string')
         self.refused(self.variant(lambda p: p['text']['fr'].update({'title.desc': 'x'})), 'no such text')
 
-    def test_aliases(self):
-        # a field's search words (docs/mod-settings.md), and their x- form for older builds
+    def test_aliases_and_needs(self):
+        # the catalog's two field keys (docs/mod-settings.md), and their x- forms for older builds
         def edit(p):
             f = p['sections'][1]['fields']
-            f[0].update(aliases=['pace', 'tempo'])
-            f[1].update({'x-aliases': ['bonus']})
+            f[0].update(aliases=['pace', 'tempo'], needs='tailwind>=2.0')
+            f[1].update({'x-aliases': ['bonus'], 'x-needs': 'pose-kit 1.x'})
             p['text']['fr']['speed.aliases'] = ['rythme', 'célérité']
-        texts = [l[5:] for l in self.page(self.variant(edit), 'en:speed.aliases', 'en:extra.aliases',
-                                          'fr:speed.aliases').splitlines() if l.startswith('text ')]
-        self.assertEqual(texts, ['pace tempo', 'bonus', 'rythme célérité'])
+        texts = [l[5:] for l in self.page(self.variant(edit), 'en:speed.aliases', 'en:speed.needs', 'en:extra.aliases',
+                                          'en:extra.needs', 'fr:speed.aliases').splitlines() if l.startswith('text ')]
+        self.assertEqual(texts, ['pace tempo', 'tailwind>=2.0', 'bonus', 'pose-kit 1.x', 'rythme célérité'])
         bad = lambda **kw: self.variant(lambda p: p['sections'][1]['fields'][0].update(**kw))
         self.refused(bad(aliases='fov'), 'not a list of at most 8 words')
         self.refused(bad(aliases=['w'] * 9), 'not a list of at most 8 words')
         self.refused(bad(aliases=['x' * 33]), '32 bytes at most')
+        self.refused(bad(needs='Tailwind'), 'not a mod id')
         self.refused(self.variant(lambda p: p['text']['fr'].update({'nope.aliases': ['x']})), 'no such text')
         # a malformed x- key is an older page's free note: ignored, never a refusal
-        out = self.page(self.variant(lambda p: p['sections'][1]['fields'][0].update({'x-aliases': 'not a list'})),
-                        'en:speed.aliases')
+        out = self.page(self.variant(lambda p: p['sections'][1]['fields'][0].update(
+            {'x-aliases': 'not a list', 'x-needs': 7})), 'en:speed.aliases', 'en:speed.needs')
         self.assertIn('page 1', out)
-        self.assertEqual([l for l in out.splitlines() if l.startswith('text ')], ['text -'])
+        self.assertEqual([l for l in out.splitlines() if l.startswith('text ')], ['text -', 'text -'])
 
     def test_an_option_named_aliases_keeps_its_translation(self):
         # "<field>.aliases" is that option's label then, as it was before fields had search words
@@ -293,6 +294,18 @@ class ModPageTest(unittest.TestCase):
         out = self.pages('value:ending:scene', 'set:ending:scene:0', 'value:ending:scene', 'get:ending')
         self.assertEqual(out, ['value 1 1 1 -', 'set 1', 'value 1 1 1 -', 'get 1 al=0 scene=0 speed=3 extra=0'])
         self.assertEqual(self.pages('value:ending:scene'), ['value 1 1 0 -'])   # the next start
+
+    def test_values_put_back_by_the_safe_start(self):
+        self.mod('ending', PAGE)
+        # the file is another one now: the page follows, a next-start field keeps what the run began with, and a save keeps both
+        out = self.pages('set:ending:al:1', 'set:ending:speed:5', 'keep:ending', 'set:ending:al:0', 'set:ending:speed:3', 'back:ending',
+                         'reread', 'get:ending', 'value:ending:speed', 'set:ending:extra:1', 'ini:ending')
+        self.assertEqual(out[4], 'get 1 al=1 scene=1 speed=5 extra=0')
+        self.assertEqual(out[-1], 'ini version=1|al=e:absent|scene=b:1|speed=i:5|extra=b:1|')
+
+    def test_values_put_back_when_the_mod_is_gone(self):
+        self.mod('ending', PAGE)
+        self.assertEqual(self.pages('get:ending', 'gone:ending', 'reread', 'get:ending')[-1], 'get 0')
 
     def test_mod_json_read_again(self):
         self.mod('ending', PAGE)

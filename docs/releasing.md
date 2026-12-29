@@ -60,7 +60,8 @@ Push `patch-0.3.1` to your fork and open its pull request into `release-0.3`, li
 Each copied fix brings its `changelog/<PR>.md` along, and `tools/gather_changelog.py --release` on the release branch
 puts them in the patch's notes and deletes them there. Merging the branch back does not delete them on `master`
 (they were added and removed on the release side, so git sees no change there): the merge-back pull request also
-removes them with `git rm changelog/<PR>.md`, so the next minor's notes don't list them again.
+removes them with `git rm changelog/<PR>.md`, so the next minor's notes don't list them again. The patch's own
+`changelog/highlights.md` (what its What's new window shows first) is written on the release branch and never on `master`.
 
 A fix that doesn't copy cleanly is resolved in the patch branch; say what changed in the pull request. When the fix
 depends on a feature the release doesn't have, a smaller fix written for the release branch goes in its own pull

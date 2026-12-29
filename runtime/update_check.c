@@ -991,7 +991,35 @@ static void wn_text(char *dst, size_t cap, const char *s, const char *what) {
     if (strlen(s) >= cap) rt_log("update: what's new: %s cut to %zu bytes: %s", what, strlen(dst), dst);
 }
 
-// Fills out from the notes file's text (installer/whats_new.py: version, highlights, sections, contributors). False when it is
+// One highlight of the notes into d; false (d untouched) without a title.
+static bool wn_highlight(UpdHighlight *d, const JNode *h) {
+    const char *title = h ? j_str(h, "title") : NULL;
+    if (!title || !*title) return false;
+    wn_text(d->title, sizeof d->title, title, "a highlight's title");
+    wn_text(d->text, sizeof d->text, j_str(h, "text"), "a highlight's text");   // Markdown: ui/update_ui.cpp
+    // a settings key: XCX_ and capitals, digits and _ (ui/update_ui.cpp offers Try it only for one this build has)
+    const char *set = j_str(h, "setting");
+    bool key = set && !strncmp(set, "XCX_", 4) && strlen(set) < sizeof d->setting;
+    for (const char *c = set; key && *c; c++) key = isupper((unsigned char)*c) || isdigit((unsigned char)*c) || *c == '_';
+    if (key) copy_str(d->setting, sizeof d->setting, set);
+    else if (set && *set) rt_log("update: what's new: %s names no settings key (%s): no Try it", d->title, set);
+    const char *opens = j_str(h, "opens");   // one too long names no window: left out, not cut
+    if (opens && strlen(opens) < sizeof d->opens) copy_str(d->opens, sizeof d->opens, opens);
+    return true;
+}
+
+// The first most highlights of a list into d; returns how many. More are logged.
+static int wn_highlights(UpdHighlight *d, int most, const JNode *list, const char *what) {
+    int titled = 0;
+    for (int i = 0; list && list->type == J_ARR && i < list->n; i++) {
+        UpdHighlight extra;
+        if (wn_highlight(titled < most ? &d[titled] : &extra, &list->kids[i])) titled++;
+    }
+    if (titled > most) rt_log("update: what's new has %d %s: the first %d are shown", titled, what, most);
+    return titled < most ? titled : most;
+}
+
+// Fills out from the notes file's text (installer/whats_new.py: version, notice, highlights, also, sections, contributors). False when it is
 // not usable. The sections become one Markdown text ("## New" then its lines as bullets) for ui/notes_md.
 static bool wn_parse(const char *text, size_t n, UpdWhatsNew *out, bool *empty) {
     memset(out, 0, sizeof *out);
@@ -1000,24 +1028,10 @@ static bool wn_parse(const char *text, size_t n, UpdWhatsNew *out, bool *empty) 
     const char *ver = root ? j_str(root, "version") : NULL;
     if (!ver || !*ver || strlen(ver) >= sizeof out->version) { j_free(root); return false; }
     copy_str(out->version, sizeof out->version, ver);
-    const JNode *hl = j_get(root, "highlights");
-    int titled = 0;
-    for (int i = 0; hl && hl->type == J_ARR && i < hl->n; i++) {
-        const JNode *h = &hl->kids[i];
-        const char *title = j_str(h, "title");
-        if (!title || !*title) continue;
-        if (++titled > UPD_WN_HIGHLIGHTS) continue;   // counted for the log below
-        UpdHighlight *d = &out->highlight[out->highlight_count++];
-        wn_text(d->title, sizeof d->title, title, "a highlight's title");
-        wn_text(d->text, sizeof d->text, j_str(h, "text"), "a highlight's text");   // Markdown: ui/update_ui.cpp
-        // a settings key: XCX_ and capitals, digits and _ (ui/update_ui.cpp offers Try it only for one this build has)
-        const char *set = j_str(h, "setting");
-        bool key = set && !strncmp(set, "XCX_", 4) && strlen(set) < sizeof d->setting;
-        for (const char *c = set; key && *c; c++) key = isupper((unsigned char)*c) || isdigit((unsigned char)*c) || *c == '_';
-        if (key) copy_str(d->setting, sizeof d->setting, set);
-        else if (set && *set) rt_log("update: what's new: %s names no settings key (%s): no Try it", d->title, set);
-    }
-    if (titled > UPD_WN_HIGHLIGHTS) rt_log("update: what's new has %d highlights: the first %d are shown", titled, UPD_WN_HIGHLIGHTS);
+    wn_highlight(&out->notice, j_get(root, "notice"));   // notes made before 0.3.0 have neither this nor "also"
+    out->notice.setting[0] = out->notice.opens[0] = 0;
+    out->highlight_count = wn_highlights(out->highlight, UPD_WN_CARDS, j_get(root, "highlights"), "highlights");
+    out->also_count = wn_highlights(out->also, UPD_WN_ALSO, j_get(root, "also"), "small items");
     const JNode *people = j_get(root, "contributors");
     for (int i = 0; people && people->type == J_ARR && i < people->n && out->people_count < UPD_WN_PEOPLE; i++) {
         const JNode *p = &people->kids[i];
@@ -1039,7 +1053,7 @@ static bool wn_parse(const char *text, size_t n, UpdWhatsNew *out, bool *empty) 
     j_free(root);
     if (b.bad) { free(b.p); b.p = NULL; rt_log("update: what's new: out of memory for the notes: only the highlights show"); }
     out->notes = b.p;
-    if (!out->highlight_count && !out->notes) {   // only Internal changes, say: nothing a player would read; recorded
+    if (!out->notice.title[0] && !out->highlight_count && !out->also_count && !out->notes) {   // only Internal changes, say: nothing a player would read; recorded
         rt_log("update: what's new for %s has no highlights and no changes: nothing to show", out->version);
         *empty = true;
         return false;

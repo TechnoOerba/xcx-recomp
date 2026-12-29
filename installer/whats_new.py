@@ -11,6 +11,8 @@ from pathlib import Path
 
 SOURCE = 'release-notes.json'    # in the release folder
 TARGET = 'whats-new.json'        # in the game folder
+
+
 def semver(version):
     """The version without its build part: '0.2.1+973c626' -> '0.2.1'; '0.3.0-rc1' stays '0.3.0-rc1', so a release
     candidate's notes never match the final package or the other way round."""
@@ -21,19 +23,24 @@ def text_list(value):
     return [v for v in value if isinstance(v, str) and v.strip()] if isinstance(value, list) else []
 
 
+def items(value):
+    """The highlights of a list that have a title, with their text keys only."""
+    return [{k: h[k] if isinstance(h.get(k), str) else '' for k in ('title', 'text', 'setting', 'opens')}
+            for h in (value if isinstance(value, list) else [])
+            if isinstance(h, dict) and isinstance(h.get('title'), str) and h['title'].strip()]
+
+
 def clean(notes):
     """The notes with only the known keys and types (changelog/README.md, "Highlights"), or None when unusable."""
     if not isinstance(notes, dict) or not isinstance(notes.get('version'), str):
         return None
-    highlights = []
-    for h in notes.get('highlights') if isinstance(notes.get('highlights'), list) else []:
-        if isinstance(h, dict) and isinstance(h.get('title'), str) and h['title'].strip():
-            highlights.append({k: h[k] if isinstance(h.get(k), str) else '' for k in ('title', 'text', 'setting', 'picture')})
+    notice = [{k: n[k] for k in ('title', 'text')} for n in items([notes.get('notice')])]
     sections = []
     for s in notes.get('sections') if isinstance(notes.get('sections'), list) else []:
         if isinstance(s, dict) and isinstance(s.get('name'), str) and text_list(s.get('lines')):
             sections.append({'name': s['name'], 'lines': text_list(s['lines'])})
-    return {'version': notes['version'], 'highlights': highlights, 'sections': sections,
+    return {'version': notes['version'], **({'notice': notice[0]} if notice else {}),
+            'highlights': items(notes.get('highlights')), 'also': items(notes.get('also')), 'sections': sections,
             'contributors': text_list(notes.get('contributors'))}
 
 

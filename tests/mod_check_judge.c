@@ -27,6 +27,7 @@
 #include "wasm_make.h"
 #include "bdat_merge.h"
 #include "dev_warp.h"
+#include "feats.h"
 #include "fs.h"
 #include "game_field.h"
 #include "test_hooks.h"
@@ -34,6 +35,7 @@
 
 static const char *mods_dir;
 const char *romfs_mods_dir(void) { return mods_dir ? mods_dir : getenv("XCX_MOD_DIR"); }
+int mod_tutorials_ask(const char *owner) { return (void)owner, 0; }   // no field here to open one on
 // where a listed mod's pictures are (mod_catalog_paths.c): no list here
 const CatRow *cat_row(int i) { return (void)i, NULL; }
 int cat_source_file(int row, const char *rel, char *out, size_t cap) { return (void)row, (void)rel, (void)out, (void)cap, 0; }
@@ -71,9 +73,11 @@ int dev_warp_available(void) { return 0; }
 uint32_t dev_warp_zone(void) { return 0; }
 int field_hud_away(void) { return 0; }
 int field_notice_up(void) { return 0; }
+int feats_notice(uint64_t *a, uint32_t *t, uint32_t *v) { return (void)a, (void)t, (void)v, -1; }
 int map_overlay_asked(void) { return 0; }
 int map_overlay_can_load(float x, float z) { return (void)x, (void)z, 1; }
 int avatar_beard_hooks_built(void) { return 1; }
+int rt_mod_menu_capable(void) { return 1; }
 int romfs_mods_enabled(char (*ids)[65], int cap) { return (void)ids, (void)cap, 0; }
 int romfs_mods_numbered(char (*ids)[65], int cap) { return (void)ids, (void)cap, 0; }
 int romfs_mods_unmet(const char *id, char *why, size_t cap) { return (void)id, (void)why, (void)cap, 0; }
@@ -87,6 +91,7 @@ int romfs_mods_at_title(void) { return 1; }
 uint32_t romfs_mods_world_loads(void) { return 0; }
 uint32_t romfs_mods_scene(void) { return 1; }
 void romfs_mods_load_started(void) {}
+void mod_safestart_save_loads(void) {}   // no crash to count here
 void mod_status_set(const char *id, UiTextId text, const int32_t *args, int n) { (void)id, (void)text, (void)args, (void)n; }
 void mod_status_clear(const char *id) { (void)id; }
 
@@ -147,8 +152,8 @@ int main(int argc, char **argv) {
     if (argc < 3) return 2;
     mods_dir = argv[1];
     mod_capabilities_builtin();
-    wasm_make_init(0);
-    mod_capability_set("game-events", 1), mod_capability_set("mod-rules", 1), mod_rules_capabilities(1), mod_capability_set("creator-hairstyles", 1), mod_capability_set("creator-facial-hair", 1);   // boot.c's
+    wasm_make_init(0, NULL);
+    mod_capability_set("game-events", 1), mod_capability_set("chest-events", 1), mod_capability_set("mod-tutorials", 1), mod_capability_set("mod-rules", 1), mod_capability_set("mod-screens", 1), mod_rules_capabilities(1), mod_capability_set("creator-hairstyles", 1), mod_capability_set("creator-facial-hair", 1);   // boot.c's
     for (int a = 2; a < argc; a++) {
         const char *folder = argv[a];
         char why[600];

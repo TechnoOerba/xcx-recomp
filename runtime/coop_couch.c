@@ -13,6 +13,8 @@
 #include "gfx.h"
 #include "host.h"
 #include "input.h"
+#include "mod_boot.h"
+#include "mod_catalog_running.h"
 #include "pad_choice.h"
 #include "platform/platform.h"
 #include "test_hooks.h"
@@ -105,11 +107,13 @@ static int copy_runs(void) {
 }
 
 int coop_couch_blocked(void) {
-    if (coop_couch_split()) return !atomic_load(&room_port) || copy_runs() ? COUCH_THERE : COUCH_OK;
     if (coop_couch_guest()) return COUCH_THERE;
+    if (coop_couch_split() && atomic_load(&room_port)) return copy_runs() ? COUCH_THERE : COUCH_OK;   // the room is up
+    if (coop_couch_split()) return online_kept_out(ONLINE_COOP) ? COUCH_KEPT_OUT : COUCH_THERE;
     if (!gfx_window_can_split()) return COUCH_NO_SPLIT;
     if (!sim_online_available()) return COUCH_GAME;
-    return online_ext_on() ? COUCH_IN_ROOM : COUCH_OK;
+    if (online_ext_on()) return COUCH_IN_ROOM;
+    return cat_coop_kept_out_next() ? COUCH_KEPT_OUT : COUCH_OK;   // adding one restarts the game: what runs then counts too
 }
 
 static atomic_int failed;
@@ -375,6 +379,7 @@ static int copy_start(unsigned port) {
     snprintf(size, sizeof size, "OUTPUT_RES=%s", cfg_value("XCX_OUTPUT_RES"));
     SET(size);
 #undef SET
+    if (mod_boot_without_mods()) args[k++] = "--no-mods";   // both play with the same mods: none
     args[k++] = "--exefs", args[k++] = rt_config()->exefs;
     args[k++] = "--romfs", args[k++] = rt_config()->romfs;
     args[k++] = "--profile", args[k++] = save;

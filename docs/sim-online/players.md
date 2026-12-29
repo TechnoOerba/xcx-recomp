@@ -36,7 +36,7 @@ character is there. Nothing is sent after a mere change of scene, when the looks
 | its station enters the session | a party entry is chosen: the highest one that is empty, else the highest one with a story member; never entry 0 |
 | a story member stands there | its record is kept, and the game's own removal takes the character out (main+0x1ef7e0) |
 | the entry is empty | the game is asked for the character with its own command (main+0x445f80) |
-| its station leaves, or the room ends | the character is removed, the record is written back through the game's setters, and the game places the story member as it does after a fall (main+0x12be18) |
+| its station leaves, or the room ends | the character is removed, the record is written back through the game's setters, and the game places the story member as it does after a fall (main+0x12be18). When a change of scene has built that member before the queued command (main+0x123890) runs, the command is left out: it would build a second one |
 
 Each player is in entry 0 of its own game, and its object says so. The object is told the entry it has here
 (main+0x43e4c0) before the game builds anything from it, and again after each read (hook at main+0x43ebbc). While the
@@ -55,6 +55,10 @@ player is then built from the object as it is afterwards.
 When a station leaves, the game itself removes the character and the Skell in the party entry with the number of that
 station's player (main+0x44661c). In a mission that entry is the player's; here it is usually a story member's, so that
 lookup finds nobody while our session runs (calls at main+0x44663c and 0x446664), and the rest of the step stays.
+
+The mustache and beard styles of the facial hair head mod are not in the game's data of a player. The games tell each
+other in a message of their own, `DOMAIN_LOOKS` (domain 3): [character-creator-beards.md](../character-creator-beards.md),
+"A co-op partner".
 
 The entries in use are held through `party_slot_hold` ([coop.md](coop.md)).
 

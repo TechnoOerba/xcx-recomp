@@ -32,6 +32,14 @@ void rt_fast_cores(void);
 // call chain, host frames) and the log's last lines before it. Each crash moves the earlier reports on to crash.1.txt ..
 // crash.<RT_CRASH_KEEP - 1>.txt (the oldest is dropped).
 const char *rt_crash_report_path(void);
+int64_t rt_hung_before(void);   // main.c: when the run before this one started, if it hung until it was ended (run_marker.h), else 0
+int64_t rt_run_start(void);     // main.c: when this one did, Unix seconds, as its run marker says; 0 without one
+void rt_start_stopped(int is);  // main.c: this start shows no frame for so long that it must have hung (1), or goes on after all (0)
+// boot.c: how far this start is, for the watch until the first frame. SHADERS: the wait for shaders, which may take minutes.
+enum { START_MODS = 1, START_BOOT, START_SHADERS, START_GAME };
+void rt_start_watch(void);      // begins it, at START_MODS
+void rt_start_at(int phase);
+int rt_second_copy(void);   // main.c: 1 when the game already ran in this folder as this one started
 #define RT_CRASH_KEEP 8
 // The path of the i-th report, newest first: 0 crash.txt, 1 crash.1.txt, ...; 0 when there is no crash folder.
 int rt_crash_report_nth(int i, char *out, size_t cap);
@@ -166,6 +174,9 @@ uint32_t mem_unmap_physical(uint64_t a, uint64_t n);                            
 void mem_alias_runs(uint64_t lo, uint64_t hi, void (*fn)(void *ctx, uint64_t a, uint64_t n), void *ctx);
 // Copies n bytes at a when every page of them is mapped in the alias region (not a moved thread stack); 0 otherwise.
 int mem_alias_read(uint64_t a, void *out, size_t n);
+// Sets bits in the u32 at a while the u32 at guard, masked, is value, both in one mapped page or two of the alias region:
+// 1, or 0 with nothing written. For an object the game may have freed: no page is unmapped between the check and the write.
+int mem_alias_or32_if(uint64_t a, uint32_t bits, uint64_t guard, uint32_t mask, uint32_t value);
 int mem_info(uint32_t id, uint64_t *out);                  // GetInfo memory ids 2-7, 12-17, 21, 22, 28; 0 if not a memory id
 void *mem_kernel_alloc(uint64_t size, uint64_t align);     // zeroed, guest-visible, in the kernel region; align <= 64 KiB
 uint64_t mem_written_pages(uint64_t addr, uint64_t size, uint64_t *pages, uint64_t max);
@@ -267,6 +278,7 @@ void kern_hang_dump(void);                                 // XCX_HANG_DUMP: eve
 int kern_freeze_dump(void (*out)(const char *line));        // the freeze report's guest threads; 0: lock held
 void rt_freeze_report(unsigned secs);                       // main.c: crash.txt of kind freeze, game left running
 void rt_freeze_recovered(unsigned secs);                    // main.c: frames came back after a freeze report
+void rt_freeze_again(unsigned secs);                        // main.c: no frame again after that: a line in the report and the run marker
 void rt_freeze_watch_hold(int on);                         // boot.c: 1/0 around a wait for the player (not a freeze)
 uint32_t kern_handle_new(int kind, void *obj);             // kind: KERN_SESSION or KERN_TMEM (ipc.c)
 void *kern_handle_get(uint32_t h, int kind);
@@ -368,6 +380,7 @@ int online_mode(void);                                      // the mode in effec
 int online_owner(int opt);                                  // OWN_* of an OPT_* option
 int sim_owns(int opt);                                      // we answer that option this run
 int online_coop_available(void);                            // a co-op add-on registered (online_route.c)
+int online_kept_out(int mode);                              // a mod that runs is not for this ONLINE_* mode: no room is made or joined in it
 int online_addon_serves_squad(void);                        // it serves Quick Assignment and squad tasks (online_route.c)
 // A co-op add-on (docs/sim-online/coop.md): one call at start, before the Online mode applies (from its mod's load, or
 // native code before rt_boot); a later call is logged and ignored. The mode then routes to the add-on only the options
@@ -510,9 +523,10 @@ int frame_rate_paced(void);                                // XCX: the game runs
 int frame_rate_unlock_disabled(void);                      // XCX 2.0.0: xcx60 unlock was disabled at boot
 uint64_t frame_step_cap_ns(void);                          // shortest frame in ns for the active frame limit
 double frame_step_limit_hz(void);                         // the frame rate the limit gives (overlay); 0 unknown
-// Restarts the game (the F1 Mods tab's Restart now): starts a copy that waits for this process to end, then closes
-// the window as Quit game does. 0 when the copy could not be started (nothing is closed then). Runs once: later
-// calls do nothing and return 1.
+// Restarts the game (Restart now in the Mod Catalog and on F1 > Mods), then closes the window as Quit game does. On
+// Windows a copy is started that waits for this process to end; on Linux this process starts the game again once it has
+// closed (plat_restart). 0 when that could not be done (nothing is closed then). Runs once: later calls do nothing and
+// return 1.
 int rt_restart_game(void);
 // The same, into a game split with a second player (coop_couch.c): size is the picture for its half, "<w>x<h>", and
 // at a point of the monitor it opens on, "<x>,<y>".
@@ -521,7 +535,7 @@ int fs_host_same_file(const char *a, const char *b);   // fs_host.c: 1 when both
 int fs_host_move_folder(const char *from, const char *to);   // fs_host.c: tried for up to 2 s while in use; 1 when done
 int fs_host_copy_folder(const char *src, const char *dst);   // fs_host.c: a folder and all in it to dst, which must not exist; 1 when done
 void fs_host_remove_folder(const char *path);   // fs_host.c: a folder and all in it; links go, not what they lead to
-// 1 once rt_restart_game has started the copy (the Restart buttons are disabled from then on).
+// 1 once rt_restart_game has begun a restart (the Restart buttons are disabled from then on).
 int rt_restart_started(void);
 // 1 when nothing has started a copy yet, and from now on nothing will (the Restart buttons are disabled): the in-game
 // update takes the quit for Setup's helper, which starts the game again itself. 0 when a restart is under way.
@@ -545,13 +559,14 @@ void frame_step_present(uint64_t display_ns, int interval); // nvnQueuePresentTe
 // ---- Battle results (battle_results.c): XCX_BATTLE_RESULTS
 void rt_battle_results_update(void);                       // every present
 int rt_battle_results_available(void);                     // this game build has the hooks (the 2.0.0 update)
-// ---- Battle spoils (battle_spoils.c): XCX_BATTLE_SPOILS
+// ---- Battle spoils (battle_spoils.c): the mod battle-spoils
 void rt_battle_spoils_update(void);                        // every present
 int rt_battle_spoils_available(void);                      // this game build has the hooks (the 2.0.0 update)
 int rt_battle_spoils_on(void);                             // Streamlined, on a build with the hooks
 // ---- battle music (battle_music.c): XCX_BATTLE_MUSIC
 void rt_battle_music_update(void);                         // every present
 void rt_field_update(void);                                // game_field.c: every present, the field's HUD state
+void rt_feats_update(void);                                // feats.c: every present, the records and their notices
 int rt_battle_music_available(void);                       // this game build has the hook (the 2.0.0 update)
 // ---- day length (day_length.c): XCX_DAY_LENGTH, the game clock's speed
 void rt_day_length_update(void);                           // every present
@@ -562,16 +577,25 @@ void rt_dawn_dusk_update(void);                            // every present: Daw
 void rt_water_clock(void);                                 // at every present: the hour for the water's sky map (vk_water_hist.c)
 
 // ---- boot (boot.c, main.c)
-typedef struct { const char *exefs, *romfs, *profile; int boot; double seconds; const char *shot, *gpu; } RtConfig;
+typedef struct { const char *exefs, *romfs, *profile; int boot; double seconds; const char *shot, *gpu;
+                 int scripted; } RtConfig;
                                                            // romfs: directory with romfs.bin and index.json;
                                                            // frames: --frames N (0 = no limit); shot: --shot
-                                                           // PATH; gpu: XCX_GPU
+                                                           // PATH; gpu: XCX_GPU; scripted: a driven start
+                                                           // (--seconds, an input script or a test key)
 const RtConfig *rt_config(void);
 void rt_boot_event(const char *what, Cpu *c, const char *detail);   // "nvn" ends --boot
 void rt_boot(void);                                        // boot.c
+
+// ---- play time (playtime.c): how long the player has spent in the game, across runs, in <profile>/playtime.txt
+void playtime_init(void);                                  // reads the total, then counts on its thread (not a scripted run)
+void playtime_save(void);                                  // at exit beside prof_write
+int playtime_get(uint64_t *total_s, uint64_t *session_s);  // the totals in seconds; 0 while the counter is off
+
 // Modes of xcx.exe. main.c has run mem_init and parsed the paths; each mode calls ldr_load itself if it needs the
 // modules, registers its host functions, then seals (hostfn_seal, or implicitly at the first rt_call). Return the
 // process exit code.
+int probe_playtime(void);                                  // playtime.c
 int probe_cheats(void);                                    // cheat_probe.c
 int probe_cfg(void);                                       // cfg_probe.c
 int probe_loader(void), probe_kernel(void), probe_ipc(void), probe_services(void), probe_fs(void);

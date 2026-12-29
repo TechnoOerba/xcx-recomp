@@ -24,8 +24,10 @@ extern "C" {
 #endif
 
 // ---- state, any thread
+int menu_left_stick(float *x, float *y);  // the left stick (up +y); 1 while it holds a D-pad direction, as it does for the whole menu
 int menu_is_open(void);
 void menu_toggle(void);                   // F1 / Esc on the keyboard, Minus+Plus on the pad
+void menu_escape(void);                   // Esc: closes the Feats screen when it is up, else menu_toggle
 int menu_keys_off(void);                  // 1 while the menu's keys (F1, Esc, F10, F2, F3, F5, F6, the screenshot's) do nothing: XCX_FAKE_PAD runs
 int menu_pad_last(void);                  // 1 when the caps show a pad's buttons, 0 the keyboard's keys (the present path)
 void menu_perf_cycle(void);               // F10: the performance overlay off, fps, full
@@ -79,6 +81,7 @@ typedef struct {
 int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const char **shot);
 // Records the frame menu_overlay_frame laid out into cb, which is inside dynamic rendering on the image.
 void menu_overlay_draw(VkCommandBuffer cb);
+void menu_fonts_again(void);               // any thread, while nothing presents: the fonts are built anew at the next frame
 void menu_vk_release(void);               // before the device goes away (gfx_window_release_vk)
 
 // ---- what the menu asks of the platform side (gfx_window_win.c, gfx_window_sdl.c)

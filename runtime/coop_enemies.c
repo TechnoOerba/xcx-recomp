@@ -83,6 +83,7 @@ static uint32_t owned[COOP_ENEMIES_OWNED];      // the owner: handles of its ene
 static unsigned owned_count;
 static Copy copies[COOP_ENEMIES_COPIES];        // a joined game: the owner's enemies it has read
 static unsigned lines, built;
+static unsigned looked;                 // a joined game: updates of the copies, for whose turn it is
 // Noted from the start of the game, on the thread of the first spawn.
 static atomic_int noting;
 static uint32_t noting_thread, pending_data, pending_scale;
@@ -112,7 +113,7 @@ static struct {
 
 void coop_enemies_begin(uint64_t of, unsigned self, unsigned owner) {
     memset(owned, 0, sizeof owned), memset(copies, 0, sizeof copies);
-    owned_count = lines = built = promoted = 0;
+    owned_count = lines = built = promoted = looked = 0;
     retired = 0;
     fight_count = 0, fights_heard = 0, starts = ended_early = deaths = 0;
     memset(&me, 0, sizeof me);
@@ -504,7 +505,7 @@ static void copies_update(Cpu *c, uint64_t actor) {
         retired = 1;
     }
     uint32_t world = coop_u32(actor, ACTOR_HANDLE);
-    unsigned builds = 0;
+    unsigned builds = 0, turn = looked++ % COOP_ENEMIES_COPIES;     // at most one entry whose copy is over is looked up
     for (unsigned i = 0; i < COOP_ENEMIES_COPIES && builds < COOP_ENEMIES_BUILDS; i++) {
         Copy *e = &copies[i];
         if (!e->id) continue;
@@ -525,11 +526,17 @@ static void copies_update(Cpu *c, uint64_t actor) {
             }
             continue;
         }
-        // a copy that went with this game's world (a reset, a travel) is built again; one that went otherwise is not
-        if (e->handle && e->world == world) continue;
+        // a copy that went with this game's world (a reset, a travel) is built again; one that went otherwise (it died,
+        // the owner's game let it go) is not: its entry only waits for the owner's object to go, and is free then
+        int over = e->handle && e->world == world;
+        if (over && i != turn) continue;
         CoopPair o = lookup(c, e->id);
         if (!o.object && !o.control) {          // the owner removed it
             *e = (Copy){0};
+            continue;
+        }
+        if (over) {
+            coop_shared_unwatch(c, &o);
             continue;
         }
         int done = coop_u64(o.object, 0) == ENEMY_VTABLE && coop_u64(o.object, OBJECT_ID) == e->id &&

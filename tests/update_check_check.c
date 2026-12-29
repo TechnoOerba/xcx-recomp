@@ -496,6 +496,7 @@ static void test_whats_new(const char *root) {
     upd_whats_new_init(false);
     const UpdWhatsNew *wn = upd_whats_new();
     CHECK(wn && !strcmp(wn->version, "0.2.0"));
+    CHECK(wn && !wn->notice.title[0] && !wn->also_count);   // notes without the two
     CHECK(wn && wn->highlight_count == 3);
     CHECK(wn && !strcmp(wn->highlight[1].setting, "XCX_HDR"));
     CHECK(wn && wn->highlight[2].setting[0] == 0);   // not a settings key: no Try it
@@ -509,6 +510,28 @@ static void test_whats_new(const char *root) {
     upd_whats_new_seen();
     CHECK(!upd_whats_new_due());
     CHECK(seen_is("whats-new-seen.txt", "0.2.0"));
+
+    // a notice (its setting is dropped, it has no button), a full list of small items, and nothing else
+    {
+        char many[2048];
+        int k = snprintf(many, sizeof many, "{\"version\":\"0.2.0\",\"notice\":{\"title\":\"Keep it\",\"text\":\"Your folder.\","
+                                            "\"setting\":\"XCX_HDR\"},\"also\":[");
+        for (int i = 0; i < UPD_WN_ALSO + 1; i++)
+            k += snprintf(many + k, sizeof many - k, "%s{\"title\":\"A%d\",\"text\":\"t\",\"setting\":\"XCX_HDR\",\"opens\":\"mod:a\"}", i ? "," : "", i);
+        snprintf(many + k, sizeof many - k, "]}");
+        write_text(notes, many);
+        wn_reset();
+        upd_whats_new_init(false);
+        const UpdWhatsNew *w = upd_whats_new();
+        CHECK(w && !strcmp(w->notice.title, "Keep it") && !strcmp(w->notice.text, "Your folder.") && !w->notice.setting[0]);
+        CHECK(w && w->also_count == UPD_WN_ALSO && !strcmp(w->also[UPD_WN_ALSO - 1].title, "A11") && !w->highlight_count);
+        CHECK(w && !strcmp(w->also[0].setting, "XCX_HDR") && !strcmp(w->also[0].opens, "mod:a"));
+        write_text(notes, "{\"version\":\"0.2.0\",\"notice\":{\"title\":\"Keep it\",\"text\":\"t\"}}");
+        wn_reset();
+        upd_whats_new_init(false);
+        CHECK(upd_whats_new() && upd_whats_new()->notice.title[0]);   // a notice alone is something to show
+        write_text(notes, good);
+    }
 
     // the next start of the same version: not due
     wn_reset();

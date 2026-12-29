@@ -315,6 +315,10 @@ class RepositoryFilesTest(unittest.TestCase):
     def test_repository_changelog_files_parse(self):
         gc.gather(gc.entry_files(gc.CHANGELOG_DIR))
 
+    def test_repository_highlights_parse(self):
+        self.assertGreater(len(gc.menu_settings()), 100)
+        gc.parse_highlights(gc.CHANGELOG_DIR / gc.HIGHLIGHTS_NAME)   # its settings must be rows of the menu too
+
     def test_readme_lists_the_areas(self):
         readme = (gc.CHANGELOG_DIR / 'README.md').read_text(encoding='utf-8')
         for area in gc.AREAS:

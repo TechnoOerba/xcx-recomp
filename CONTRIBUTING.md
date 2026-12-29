@@ -80,7 +80,7 @@ the note in place when you do: it is how the check knows that the comment was lo
 - Add `changelog/<pull request number>.md` with an area and one or two lines for the release notes. Each line
   ends with the pull request's own number, then who built it: `(#722, by ulvvi)`. A report, request or discussion it
   answers may come between the two, a design issue never. [changelog/README.md](changelog/README.md) has the format,
-  and how a change players should notice proposes itself as a highlight.
+  and how a change players should notice proposes itself as a highlight of the release.
 - A new setting has a credit line under its row, and a new contributor a line in `runtime/credits.inc`
   ([runtime/cfg_rows/README.md](runtime/cfg_rows/README.md), "Credits").
 - A change to the lifter (`recomp/`) or the CPU headers passes the differential tests in [docs/building.md](docs/building.md), "Checks".
@@ -95,7 +95,7 @@ game files, so run the ones near your change before you push:
 - `python tools/ci_tests.py` runs the PR checks workflow's tests for your system (`.github/workflows/pr-checks.yml` has
   the packages they need). `--list` shows them, and the tests it leaves out with the reason: most need game files or are
   run by another workflow.
-- The tests another workflow runs are started one at a time, for example `python tests/mods_library_test.py -v`. The
+- The tests another workflow runs are started one at a time, for example `python tests/mods_manager_test.py -v`. The
   workflows in `.github/workflows/` (`mod-tests.yml`, `bdat-merge-tests.yml`, `content-guard.yml`,
   `shader-census.yml`) show the commands and the packages they install.
 

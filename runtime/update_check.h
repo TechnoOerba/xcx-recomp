@@ -112,19 +112,26 @@ bool upd_helper_result(const char *path, UpdHelperResult *out);
 // ---- What's new: the notes of the installed version, which Setup writes into the game folder as
 // whats-new.json (installer/whats_new.py; only release packages carry them). Shown once, at the title screen, on the
 // first start of a version. Works offline, with the check off and under RecompLauncher (no network involved).
-#define UPD_WN_HIGHLIGHTS 3      // a release picks at most three (tools/gather_changelog.py --highlights)
+// The most a release puts at the top (changelog/highlights.md; tools/gather_changelog.py BLOCKS has the same numbers):
+#define UPD_WN_CARDS 3           // large cards
+#define UPD_WN_ALSO 12           // small items under "Also new"
 #define UPD_WN_PEOPLE 64         // a release's contributors (a release so far names under 20); more are logged
 typedef struct UpdHighlight {
     char title[96];
     char text[640];          // as in the changelog, inline Markdown and all (links count): ui/update_ui.cpp draws it plain
+    char opens[80];          // a window it opens, "catalog" or "mod:<id>" (a mod's page); "" none. The title of one that opens a
+                             // mod shows with "Mod:" before it; a window this build doesn't have gives it no button
     char setting[64];        // XCX_KEY of the setting it adds ("" none; any key of the right shape): ui/update_ui.cpp
-                             // gives the card Try it when this build has that setting
+                             // gives it Try it when this build has that setting
 } UpdHighlight;
 typedef struct UpdWhatsNew {
     char version[32];
-    int highlight_count;
-    UpdHighlight highlight[UPD_WN_HIGHLIGHTS];
-    int people_count;        // the release's contributors, in the notes' order
+    UpdHighlight notice;     // something to know before anything else; title "" none. It has no setting
+    int highlight_count;     // the large cards
+    UpdHighlight highlight[UPD_WN_CARDS];
+    int also_count;          // the small items
+    UpdHighlight also[UPD_WN_ALSO];
+    int people_count;        // the release's contributors, in the notes' order (by name)
     char people[UPD_WN_PEOPLE][40];
     char *notes;             // the sections as Markdown ("## New\n- ..."), heap; NULL when there are none
 } UpdWhatsNew;

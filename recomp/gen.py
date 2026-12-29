@@ -59,7 +59,9 @@ import battle_results  # noqa: E402
 import battle_spoils  # noqa: E402
 import field  # noqa: E402
 import battle_music  # noqa: E402
+import saves_ask  # noqa: E402
 import stack_size  # noqa: E402
+import squad_position  # noqa: E402
 import dev_warp  # noqa: E402
 import grass_empty  # noqa: E402
 import render_lists  # noqa: E402
@@ -274,7 +276,9 @@ class Emitter:
         self.battle_spoils = battle_spoils.verified(mod)
         self.field = field.verified(mod)
         self.battle_music = battle_music.verified(mod)
+        self.saves_ask = saves_ask.verified(mod)
         self.stack_size = stack_size.verified(mod)
+        self.squad_position = squad_position.verified(mod)
         self.appendage = appendage.verified(mod)
         self.save_pages = save_pages.verified(mod)
         self.file_cancel = file_cancel.verified(mod)
@@ -525,6 +529,8 @@ class Emitter:
                 raise ValueError(f'field hooks: hook site {entry:#x} is in a function with an unresolved jump')
             if self.battle_music and battle_music.entry(mod, entry):
                 raise ValueError(f'Battle music: hook site {entry:#x} is in a function with an unresolved jump')
+            if self.squad_position and squad_position.entry(mod, entry):
+                raise ValueError(f'Party AI Positioning: hook site {entry:#x} is in a function with an unresolved jump')
             if self.file_cancel and file_cancel.entry(mod, entry):
                 raise ValueError(f'File cancel: hook site {entry:#x} is in a function with an unresolved jump')
             if self.load_menu and load_menu.entry(mod, entry):
@@ -570,6 +576,8 @@ class Emitter:
                 out.append('    ' + hook)
             if self.battle_music and (hook := battle_music.entry(mod, entry)):
                 out.append('    ' + hook)
+            if self.squad_position and (hook := squad_position.entry(mod, entry)):
+                out.append('    ' + hook)
             if self.appendage and (hook := appendage.entry(mod, entry)):
                 out.append('    ' + hook)
             if self.save_pages and (hook := save_pages.entry(mod, entry)):
@@ -605,6 +613,8 @@ class Emitter:
 
         if self.mod_menu_hook and entry == mod_menu.ROW_HANDLER:
             out.append('    if (rt_mod_menu_row(c)) return;')
+        if self.mod_menu_hook and entry == mod_menu.INTEL_HANDLER:
+            out.append('    if (rt_mod_screen_row(c)) return;')
         if self.mod_menu_hook and entry in mod_menu.LIFETIME:
             out.append('    rt_mod_menu_invalidate();')
         if self.mod_menu_hook and entry == mod_menu.LABEL_ENTRY:
@@ -736,6 +746,8 @@ class Emitter:
                 emit(i, f'    if (menu_label) {{ c->x[1] = menu_label; {jump(mod_menu.RAW_SETTER,i)} }}')
             if self.save_pages and (hook := save_pages.site(self.mod, a)):
                 emit(i, '    ' + hook)
+            if self.saves_ask and (hook := saves_ask.site(self.mod, a)):
+                emit(i, '    ' + hook)
             if a in self.patched:
                 emit(i, patch(i, ins, a))
             elif k == 'op':
@@ -755,6 +767,8 @@ class Emitter:
                 if self.grass_empty and (hook := grass_empty.after(mod, a)):
                     emit(i, '    ' + hook)
                 if self.stack_size and (hook := stack_size.after(mod, a)):
+                    emit(i, '    ' + hook)
+                if self.field and (hook := field.after(mod, a)):
                     emit(i, '    ' + hook)
             elif k == 'trap':
                 emit(i, f'    {spill}{fx(i, ins.code)}')
@@ -827,6 +841,8 @@ def chunk_text(name, number, emitter, fns):
     hook_header = '#include "appendage_glyph.h"\n' if any('appendage_glyph_' in s for s in body) else ''
     if any('rt_save_pages_' in s for s in body):
         hook_header += '#include "save_pages.h"\n'
+    if any('rt_saves_ask_' in s for s in body):
+        hook_header += '#include "saves_need.h"\n'
     if any('romfs_mod_declines' in s for s in body):
         hook_header += '#include "romfs_mods.h"\n'
     if any(call in s for call in mod_state.CALLS for s in body):
@@ -1170,6 +1186,7 @@ def main():
     render_lists.validate_patches(table)
     layout_files.validate_patches(table)
     enemy_index.validate_patches(table)
+    field.validate_patches(table)
     regions.validate_patches(table)
     session_test.validate_patches(table)
     coop_hooks.validate_patches(table)

@@ -50,7 +50,7 @@ typedef struct {
 } Room;
 
 // The add-on's own messages between members (COOP_WIRE_STATE). The first byte is the domain, as in the game
-// adapter's messages (coop_game.c), which has 0 and 1: the domain, the type, the number of addresses, a byte of 0,
+// adapter's messages (coop_game.c), which has 0, 1 and 3: the domain, the type, the number of addresses, a byte of 0,
 // then 6 bytes for each address (plat_udp_address, little-endian).
 enum { DOMAIN_ADDON = 2, TYPE_ADDRESSES = 1, ADDRESSES_HEADER = 4, ADDRESS_BYTES = 6 };
 
@@ -91,6 +91,8 @@ static struct {
     // 1 from a create or join until the session's end was told: what the poll reads before it takes the lock, so a
     // run with no room pays one load per controller read.
     atomic_int live;
+    atomic_int retry;       // split screen: the room ended and is made again at `again`; none in between for a mod (mod_room.h)
+    atomic_int opening;     // begin is at it: up before it asks whether a mod keeps the room out (mod_room.h)
 } g;
 
 // The leave at the game's end (coop_addon_exit). Not in `g`: the thread serves every room of the process.
@@ -112,6 +114,7 @@ static unsigned restart_ms = RESTART_MS, address_ms = ADDRESS_MS;
 static void add_addresses(CoopInvite *invite, unsigned port);
 static unsigned create_port(void);
 static int begin(int create, const Room *room, unsigned wait);
+static int open_room(int create, const Room *room, unsigned wait);
 static void passcode_of(const Room *room, char *out, size_t cap);
 
 static const char *reason_words(unsigned reason) {
@@ -267,6 +270,10 @@ static void again_step(void) {
         again_fail(g.restart.mine ? "nobody joined in time" : "it could not be joined in time");
         return;
     }
+    if (online_kept_out(ONLINE_COOP)) {
+        again_fail("a mod that is on is not for co-op");
+        return;
+    }
     if (coop_session_state(g.session) != COOP_SESSION_IDLE || now < g.restart.retry) return;
     g.restart.retry = now + RETRY_MS;
     Room room;
@@ -326,6 +333,7 @@ static void couch_again(void) {
     unsigned longer = g.couch_wait * 2 < COUCH_AGAIN_MAX_MS ? g.couch_wait * 2 : COUCH_AGAIN_MAX_MS;
     g.couch_wait = couch_brief() ? longer : COUCH_AGAIN_MS;
     g.again = plat_now_ms() + g.couch_wait;
+    atomic_store(&g.retry, 1);
     atomic_store(&g.start_read, 0);
 }
 
@@ -393,8 +401,8 @@ static void on_session(void *context, int started, unsigned reason) {
     memset(&g.mine, 0, sizeof g.mine);
     g.count_due = 0;
     g.port = 0;
+    couch_again();   // before squad_off: this game is in a room without a break
     if (!g.restart.on) squad_off();
-    couch_again();
     g.up_at = 0;
 }
 
@@ -504,8 +512,20 @@ int coop_addon_address_typed(const char *typed, char *out, size_t cap) {
 }
 
 // Starts a session: creates a room (port 0: one the OS picks) or joins it. `wait` is the card's wait the outcome
-// answers, 0 for a room the settings asked for. The lock is held.
+// answers, 0 for a room the settings asked for. The lock is held. Every room of this add-on begins here, so this is where a mod that
+// is not for co-op stops it, whoever asked: the wait gets the reason.
 static int begin(int create, const Room *room, unsigned wait) {
+    atomic_store(&g.opening, 1);
+    int ok = open_room(create, room, wait);
+    atomic_store(&g.opening, 0);    // `live` is up by now, or there is no room
+    return ok;
+}
+static int open_room(int create, const Room *room, unsigned wait) {
+    if (online_kept_out(ONLINE_COOP)) {
+        rt_log("coop: no room: a mod that is on is not for co-op (its page in the mod catalog says so)");
+        if (wait) online_addon_report(wait, ONLINE_ADDON_FAILED, ui_text(UI_COOP_KEPT_OUT));
+        return 0;
+    }
     CoopTpConfig config = addon_times;
     const CoopInvite *invite = &room->invite;
     config.backend = COOP_TP_LOOPBACK;
@@ -544,6 +564,7 @@ static int begin(int create, const Room *room, unsigned wait) {
     }
     if (g.again) atomic_store(&g.start_read, 1);   // a room is up, whoever asked for it
     atomic_store(&g.live, 1);
+    atomic_store(&g.retry, 0);  // also for a card's room between two tries: this one is it, and leaving it leaves no try to come
     return 1;
 }
 
@@ -601,11 +622,13 @@ static int addon_create(char *passcode, int passcode_cap) {
         rt_log("coop: create refused: this game is already in the room on port %u",
                g.restart.on ? g.restart.room.port : g.port);
     } else if (!begin(1, &room, wait)) {
-        rt_log("coop: create failed: port %u (0: any free one) could not be opened (is it in use?)", room.port);
-        if (room.port) {    // the card's failure window says which port, in place of the game's own words
-            char words[MOD_ACT_TEXT];
-            port_words(room.port, words, sizeof words);
-            if (online_addon_report(wait, ONLINE_ADDON_FAILED, words)) ok = 2;
+        if (!online_kept_out(ONLINE_COOP)) {    // the wait has that reason already
+            rt_log("coop: create failed: port %u (0: any free one) could not be opened (is it in use?)", room.port);
+            if (room.port) {    // the card's failure window says which port, in place of the game's own words
+                char words[MOD_ACT_TEXT];
+                port_words(room.port, words, sizeof words);
+                if (online_addon_report(wait, ONLINE_ADDON_FAILED, words)) ok = 2;
+            }
         }
     } else {
         // the same passcode the answer carries, for a caller that reads the buffer
@@ -633,7 +656,7 @@ static int addon_join(const char *passcode) {
     } else if (!room_of(passcode, &room)) {
         rt_log("coop: join refused: the passcode is no invite and not a room's port (1 to 65535)");
     } else if (!begin(0, &room, online_addon_wait())) {
-        rt_log("coop: join failed: no socket could be opened");
+        if (!online_kept_out(ONLINE_COOP)) rt_log("coop: join failed: no socket could be opened");
     } else {
         g.from_settings = 0;
         rt_log("coop: joining the room on port %u%s", g.port, kind_words());
@@ -670,6 +693,8 @@ static void addon_start(void) {
 }
 
 int coop_addon_registered(void) { return g.registered; }
+// The room last, once more: one that was being opened, or waited for its next try, at the first look may be up by the others.
+int coop_addon_in_room(void) { return atomic_load(&g.live) || atomic_load(&g.opening) || atomic_load(&g.retry) || atomic_load(&g.live); }
 
 void coop_addon_init(void) {
     const char *set = cfg_get("XCX_COOP_ADDON");
@@ -709,14 +734,14 @@ static void start_from_settings(void) {
     if (!strcmp(set, "create")) {
         room_new(&room);
         if (begin(1, &room, 0)) rt_log("coop: coop_start: creating a room on port %u%s", g.port, kind_words());
-        else {
+        else if (!online_kept_out(ONLINE_COOP)) {   // no later try helps with such a mod, on until the player turns it off or longer
             rt_log("coop: coop_start: create failed: the room's port %u could not be opened (is it in use?)", room.port);
             if (room.port && !couch_brief()) say_port(room.port);   // no card: a toast, once for the split screen's tries
             couch_again();
         }
     } else if (room_of(set, &room)) {
         if (begin(0, &room, 0)) rt_log("coop: coop_start: joining the room on port %u%s", g.port, kind_words());
-        else rt_log("coop: coop_start: join failed: no socket could be opened"), couch_again();
+        else if (!online_kept_out(ONLINE_COOP)) rt_log("coop: coop_start: join failed: no socket could be opened"), couch_again();
     } else {
         rt_log("coop: coop_start is not create, an invite or a room's port (1 to 65535): ignored");
     }
@@ -728,8 +753,10 @@ void coop_addon_poll(void) {
         !atomic_load_explicit(&g.live, memory_order_relaxed))
         return;
     plat_mutex_lock(&g.lock);
-    if (!atomic_load(&g.start_read) && !atomic_load(&g.live) && plat_now_ms() >= g.again)
+    if (!atomic_load(&g.start_read) && !atomic_load(&g.live) && plat_now_ms() >= g.again) {
         atomic_store(&g.start_read, 1), start_from_settings();
+        if (atomic_load(&g.start_read)) atomic_store(&g.retry, 0);   // a room by now, or no later try
+    }
     if (g.session) coop_session_poll(g.session);
     if (g.restart.on) again_step();
     if (g.session) tell_addresses();

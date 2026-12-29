@@ -55,6 +55,9 @@ The owner's enemies are the shared ones; a game that joined shows copies of them
 - **When the owner removes an enemy**, the session removes its object on every game, and the copy goes with it: the
   game's own removal. A copy that goes while this game's player stays is not built again; one that went with a change
   of scene (a travel, a reset) is built again.
+  The joined game keeps the enemies it has read in 128 entries, and shows no new ones while all are taken ("more than
+  128 of the owner's enemies at once" in its log). An entry whose copy went while this game's player stays is kept until
+  the owner's object is gone too: at most one such entry is looked up an update, in turn, and is free then.
 - **At the end.** On the owner's game each enemy keeps its body as a local one: its object is let go
   (main+0x43b0f0, main+0xbae8b0, while the session still holds it), its network part is removed (main+0x1ed5c4) and
   the body no longer holds it, as for a player ([players.md](players.md)). On a game that joined the copies are retired
@@ -381,8 +384,10 @@ boss comes when the owner's does.
 - a joining game: its own enemy goes; its placement's update is held, another caller's is not, and its spawn is not
   changed; after the end the update runs again; objects of the
   owner's are built once each after their values arrived, its own objects and another caller's reads are not; a copy
-  that went is built again only in a new world; none while the list is full; a removed object is not built; at the end
-  the copies are retired.
+  that went is built again only in a new world; none while the list is full; a removed object is not built; a copy
+  that went while its object stands is neither built nor noted again, and the looks at the object leave its references
+  as they were; twice as many enemies as there are entries come and go in one world, and each is shown; at the end the
+  copies are retired.
 
 In the game (two games on one computer, 640x360, the owner from a save in Noctilum, the joiner from a save in New Los
 Angeles, 2026-12-18): the owner gave objects to its 56 enemies; the joiner travelled to it and built 56 copies, and

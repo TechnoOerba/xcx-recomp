@@ -57,6 +57,7 @@ int rt_mod_menu_select(uint64_t controller);
 void rt_mod_menu_install(uint64_t controller);
 void rt_mod_menu_invalidate(void);
 int rt_mod_menu_row(Cpu *c);
+int rt_mod_screen_row(Cpu *c);
 uint64_t rt_mod_menu_label(uint64_t view,uint64_t level,uint64_t visible,uint64_t message);
 uint64_t rt_mod_menu_message(uint64_t view,uint64_t level,uint64_t span,uint64_t offset,uint64_t original);
 int rt_battle_results_ask(Cpu *c);             // battle_results.c: 1 = answered "is a notice still up" for the game
@@ -66,13 +67,19 @@ int rt_battle_spoils_open(Cpu *c);
 int rt_battle_spoils_busy(Cpu *c);
 int rt_battle_spoils_hud(Cpu *c);
 void rt_watch_family(Cpu *c);                // game_watch.c: the game counts a defeat for the enemy's family (x0)
+void rt_watch_dying(uint64_t part);          // game_watch.c: the enemy (its battle part) whose defeat is reported next
 void rt_field_defeat(Cpu *c);                 // game_field.c: the game reported a defeated enemy (w1 = its row)
+void rt_field_chest(uint32_t enemy, uint32_t rank);   // game_field.c: a defeated enemy (its row) leaves a chest of that rank
 void rt_watch_jump(Cpu *c);                  // game_watch.c: the game asks for a map jump (x0 = the request)
+int rt_feats_row(Cpu *c);                     // feats_tutorial.c: the menu asks the Feats row; 1 = answered
 void rt_chest_roll(Cpu *c);                  // chest_roll.c: before the rank roll of a defeated enemy's chest (w2 = bonus)
 void rt_field_notice(Cpu *c);                 // game_field.c: the game's own notice window updates (x0)
 void rt_battle_music_pick(Cpu *c);             // battle_music.c: before the game picks the music layer to play
 void rt_battle_music_lock(Cpu *c, int start);  // battle_music.c: before a battle lock starts or ends
 int rt_battle_music_overdrive(Cpu *c);         // battle_music.c: before Overdrive's theme plays; 1 = skip it
+void rt_squad_position_step(Cpu *c);           // squad_position.c: a fighter's battle step (x1 its AI object)
+int rt_squad_position_queue(Cpu *c);           // squad_position.c: before the AI's queue-an-action function; 1 = held
+void rt_squad_position_move(uint64_t mover);  // squad_position.c: before the AI mover's update (x0)
 void rt_file_cancel_check(uint64_t holder);   // file_cancel.c: a file holder may only cancel its own read
 void rt_load_menu_update(uint64_t menu);   // load_menu.c: the main menu's Data row (Save and Load)
 int rt_load_menu_handler(Cpu *c);
@@ -112,6 +119,7 @@ void rt_coop_enemy_defeated(Cpu *c);  // after main+0x1a426c's call: a copy this
 int rt_coop_enemy_engage(Cpu *c);     // main+0x52050 from main+0x4cd10: the owner's player beside who it fights
 void rt_coop_enemy_read(Cpu *c);       // main+0x43b77c: an enemy object's step after a read
 int rt_coop_member_pick(Cpu *c);       // main+0x89d2bc: a press on the Active Members screen (coop_players.c)
+int rt_coop_member_place(Cpu *c);      // main+0x123890: the command that places a party member (coop_players.c)
 void rt_tutorials_tables(void);                // tutorials.c: our tips in the game's tip tables
 int rt_tutorial_mark(Cpu *c, uint32_t bits, int set);
 int rt_session_test(Cpu *c);            // session_answers.c: 1 = answered the game's session test (x0) for its caller

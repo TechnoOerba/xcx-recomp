@@ -33,6 +33,8 @@ another game notes the
 owner's enemies to build copies of. And one for bosses (runtime/coop_bosses.c): a spawner's condition method
 (main+0x383cd0), which answers "passes" on the owner's game for a spawner it asked for another game. And the owner's
 Active Members press handler (main+0x89d2bc), where an entry another game's player holds is refused as the avatar's is.
+And the command that places a party member (main+0x123890), left out for a member that was asked back after another
+player left when a change of scene has already built it.
 And two for battles: the append to an enemy's list of who fights it
 (main+0x52050), where the owner's player joins a fight another game's player takes up (the call at main+0x4cd0c); and an
 actor's battle counter (main+0x1f0a30), where a joined game leaves out a record's release of a row that counted on a
@@ -90,6 +92,7 @@ HOOKS = {
     0x384f70: 'rt_coop_enemy_placed(c);',
     0x43b77c: 'rt_coop_enemy_read(c);',
     0x89d2bc: 'if (rt_coop_member_pick(c)) return;',
+    0x123890: 'if (rt_coop_member_place(c)) return;',
     0x52050: 'if (rt_coop_enemy_engage(c)) return;',
     0x1f0a30: 'rt_coop_enemy_counted(c);',
     0x1fdbfc: 'rt_coop_skell_ai_event(c);',
@@ -137,6 +140,7 @@ WORDS = {
     0x384f70: 0xb40014a0,     # cbz x0, ...
     0x43b77c: 0x3944a008,     # ldrb w8, [x0, #0x128]
     0x89d2bc: 0xa9bd7bfd,     # stp x29, x30, [sp, #-0x30]!
+    0x123890: 0xd10143ff,     # sub sp, sp, #0x50
     0x52050: 0xf9405808,      # ldr x8, [x0, #0xb0]
     0x4cd0c: 0x940014d1,      # bl main+0x52050: an enemy's AI takes up a fight, and returns to main+0x4cd10
     0x1f0a30: 0xd10183ff,     # sub sp, sp, #0x60

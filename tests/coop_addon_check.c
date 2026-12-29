@@ -145,6 +145,12 @@ const char *cfg_value(const char *name) {
     return set_players ? set_players : "2";
 }
 
+static int kept_out;   // a mod that is not for co-op runs
+static int asked_outside;   // it was asked while a mod switched on now would not have seen that a room is coming (mod_room.h)
+int online_kept_out(int mode) {
+    asked_outside += !coop_addon_in_room();
+    return kept_out && mode == ONLINE_COOP;
+}
 static OnlineAddon kept;            // the registration, as online_route.c keeps it
 static int kept_on, registrations;
 static const OnlineAddon *other_addon;   // an add-on that registered before ours
@@ -211,6 +217,7 @@ int online_addon_details_status(const char *status) {
 // own entries and their fit in each language's rows are checked by tests/native_ui (message_text_test.c).
 const char *ui_text(UiTextId id) {
     switch (id) {
+    case UI_COOP_KEPT_OUT: return "Kept out.";
     case UI_COOP_SQUAD_FULL: return "The squad is full.";
     case UI_COOP_REMOVED: return "You were removed from the squad.";
     case UI_COOP_ENDED: return "The squad has ended.";
@@ -363,6 +370,42 @@ static void test_registration(void) {
     kept.leave();
     kept.start();
     CHECK(!g.session && !told[0] && !logged[0], "leave and Start with no room do nothing");
+}
+
+// While a mod that is not for co-op runs, no room is made or joined, by a card or by the setting coop_start, and a card is told why.
+static void test_kept_out(void) {
+    new_run("1", NULL, NULL);
+    coop_addon_init();
+    kept_out = 1, asked_outside = 0;
+    char passcode[ONLINE_ADDON_PASSCODE_MAX + 1] = "x";
+    wait_now = 7;
+    CHECK(kept.create(passcode, sizeof passcode) == 0 && !passcode[0] && !g.session, "no room is made");
+    CHECK(asked_outside == 1 && !coop_addon_in_room(), "asked as one that is opening, and it is none after the no");   // the other: for the log line, after it
+    CHECK(strstr(told, "7") && strstr(told, "Kept out"), "the card's wait gets the reason: %s", told);
+    CHECK(log_has("not for co-op") && !log_has("could not be opened"), "the log has the reason, not a port's: %s", logged);
+    host_clear();
+    wait_now = 8;
+    CHECK(kept.join("12345") == 0 && !g.session && strstr(told, "Kept out"), "nor joined: %s", told);
+    wait_now = 0;
+    const char *starts[] = {"create", "12345"};
+    for (int i = 0; i < 2; i++) {
+        new_run("1", NULL, starts[i]);
+        coop_addon_init();
+        kept_out = 1;
+        for (int k = 0; k < 3; k++) coop_addon_poll();
+        CHECK(!g.session && !told[0] && log_has("not for co-op") && !log_has("failed"), "coop_start %s: %s", starts[i], logged);
+        host_clear();
+        coop_addon_poll();
+        CHECK(!logged[0], "asked once, not at every poll: %s", logged);
+    }
+    kept_out = 0;
+    new_run("1", NULL, "create");
+    coop_addon_init();
+    coop_addon_poll();
+    CHECK(coop_addon_in_room(), "in a room from the moment it is asked for");
+    CHECK(until(addon_active) && coop_addon_in_room(), "without such a mod the room comes up");
+    kept.leave();
+    CHECK(addon_idle() && !coop_addon_in_room(), "and ends");
 }
 
 // The create card: the wait is answered with the room's passcode once the room is up, the session is told on, other
@@ -1520,7 +1563,7 @@ static void test_split(void) {
     coop_addon_title();
     CHECK(!atomic_load(&g.live) && g.again, "tried again later");
     coop_addon_poll();
-    CHECK(!atomic_load(&g.live), "not at once");
+    CHECK(!atomic_load(&g.live) && coop_addon_in_room(), "not at once, and in between no mod comes in that isn't for co-op");
     g.again = 1;
     couch_port = 0;
     CHECK(until(addon_active) && couch_port == port, "on port %u, not %u", couch_port, port);
@@ -1541,11 +1584,19 @@ static void test_split(void) {
     g.again = 0;
     coop_addon_close();
     for (int k = 0; k < 3; k++) coop_addon_poll();
-    CHECK(!g.again && !atomic_load(&g.live), "left: not made again");
+    CHECK(!g.again && !coop_addon_in_room(), "left: not made again");
     couch_port = 0;
     char passcode[ONLINE_ADDON_PASSCODE_MAX + 1];
     CHECK(addon_create(passcode, sizeof passcode) == 2 && until(addon_active) && couch_port == port,
           "the card's room keeps the port: %u", couch_port);
+    // it ends, and before the next try the player takes a card and then leaves: no try is left, and no mod is kept out any more
+    coop_addon_title();
+    CHECK(g.again && coop_addon_in_room(), "between two tries");
+    CHECK(addon_create(passcode, sizeof passcode) == 2 && until(addon_active), "a card's room in between");
+    addon_leave();
+    CHECK(until(addon_off), "left");
+    for (int k = 0; k < 3; k++) coop_addon_poll();
+    CHECK(!coop_addon_in_room(), "in no room, for good");
     plat_setenv("XCX_COUCH_SPLIT", NULL);
 }
 
@@ -1641,6 +1692,7 @@ int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "exit")) return exit_run(atoi(argv[2]));
     test_not_asked();
     test_registration();
+    test_kept_out();
     test_create_card();
     test_create_port();
     test_default_port();

@@ -116,8 +116,8 @@ static const RtLoaded sdk = {.name = "sdk", .base = 0x7005000000ull};
 const RtLoaded *ldr_module(int i) { return i == 2 ? &sdk : NULL; }
 
 // ---- the answer table: the rows are asked by hand
-static int answer_rows;
-static int (*story_member)(Cpu *c, uint32_t site), (*travel)(Cpu *c, uint32_t site);
+static int answer_rows, cross_found;
+static int (*own_member)(Cpu *c, uint32_t site), (*travel)(Cpu *c, uint32_t site);
 int session_answer_owner(const char *name) { return !strcmp(name, "test") ? 3 : -1; }
 static int answers_held;
 void session_answers_hold(int on) { answers_held = on; }
@@ -125,7 +125,8 @@ int session_answer_row(int owner, uint32_t check, uint32_t site, int answer, int
                        unsigned flags, const char *why) {
     CHECK(owner == 3 && check == SESSION_TEST_CHECK && answer == SESSION_DOWN && !flags && why, "row %#x", site);
     answer_rows++;
-    if (when) *(site == 0xf0c14 ? &travel : &story_member) = when;
+    if (site == 0xc3da4) cross_found = !when;       // asked with nobody's entry in a register: always "no"
+    if (when) *(site == 0xf0c14 ? &travel : &own_member) = when;
     return 1;
 }
 
@@ -1319,19 +1320,21 @@ static void no_room(void) {
     memset(&cpu, 0, sizeof cpu);
 }
 
-static void story_members(void) {
+static void own_party(void) {
     uint64_t records = GAME(NOTES + 0x400);
     put64(GAME(0x1f90530), records);
-    // this player, a story member, another game's player, a hire; then a story member in front, with nobody in the last
+    // Cross in front, a story member, another game's player, a hire; then a story member in front (bits 0 and 1), Cross
+    // behind, a player in another game's own words (bits 0 and 5), and an empty entry
     static const uint8_t modes[2][4] = {{1, 2, 0x20, 0x0a}, {3, 2, 0x21, 0}};
     static const int yes[2][6] = {{1, 1, 0, 1, 0, 0}, {1, 1, 0, 0, 0, 0}};
     for (unsigned n = 0; n < 12; n++) {
         unsigned party = n / 6, i = n % 6;
         for (unsigned k = 0; k < 4; k++) put8(records + 0x28 + 0xb0 * k + 0x12, modes[party][k]);
         cpu.x[19] = i, cpu.x[21] = 99;
-        CHECK(story_member(&cpu, 0xc3b70) == yes[party][i], "party %u, entry %u", party, i);
+        CHECK(own_member(&cpu, 0xc3b70) == yes[party][i], "party %u, entry %u", party, i);
+        CHECK(own_member(&cpu, 0xc3fd8) == yes[party][i], "party %u, entry %u, the Skell", party, i);
         cpu.x[19] = 99, cpu.x[21] = i;
-        CHECK(story_member(&cpu, 0xc5b20) == yes[party][i], "party %u, entry %u, the stand-in", party, i);
+        CHECK(own_member(&cpu, 0xc5b20) == yes[party][i], "party %u, entry %u, the stand-in", party, i);
     }
     memset(&cpu, 0, sizeof cpu);
 }
@@ -4454,8 +4457,9 @@ int main(void) {
     game_setup();
     if (!coop_game_register("test")) return 2;
     CHECK(answer_rows == 17, "%d answer rows", answer_rows);
+    CHECK(cross_found, "Cross's party entry is not always looked for as offline");
     no_room();
-    story_members();
+    own_party();
     travel_answers();
     host_of_three();
     joining();

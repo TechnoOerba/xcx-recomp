@@ -74,6 +74,10 @@ value as it is then.
 | 0x43ebbc | the step after a player's object was read | the player gets its party entry; left out until the entry is ready |
 | 0x44663c, 0x446664 | a station left: its character and Skell are looked up by party entry, to be removed | the lookup gets a number without an entry |
 | 0x446e78 | the session is over: a part of the world is told | left out when there is no world, after a return to the title |
+| 0x6984c, 0x698a8 | a battle's end asks for the Battle Spoils window, then waits for it and lets the enemies go | let go right after the first ([enemies.md](enemies.md), "While someone takes their spoils") |
+| 0x79c8b4, 0x79f26c | the window pauses the enemies too, until it closes | left out |
+| 0x79f238 | the window's closing clears the list of spoils | those that came while it was open are kept first |
+| 0x40a58c | a battle's end asks for the window when the list has spoils | the kept ones go into the list before |
 | 0x4568d0 | queues a record for the other games | left out for an online mission's own state |
 | 0x128bc0 | a fast travel to a skip travel id | noted when the map asks for it (the call at 0x562bcc), for the others to make too ([world.md](world.md)) |
 | 0x38fdc8 | a lift platform's update | the platform follows the other games' platforms of its lift ([world.md](world.md), "Lifts") |

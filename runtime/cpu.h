@@ -116,6 +116,11 @@ void rt_coop_enemy_body(Cpu *c);       // main+0xfcc90: an enemy body's factory
 void rt_coop_enemy_placed(Cpu *c);     // main+0x384f70: a placement's set-up of the body it spawned
 void rt_coop_enemy_counted(Cpu *c);   // main+0x1f0a30: an actor's battle counter changes
 void rt_coop_enemy_defeated(Cpu *c);  // after main+0x1a426c's call: a copy this game fought, defeated
+int rt_coop_spoils_hold(Cpu *c);      // main+0x41e638 from the Battle Spoils window: its pause of the enemies
+void rt_coop_spoils_asked(Cpu *c);     // after main+0x6984c's call: a battle's end has asked for that window
+void rt_coop_spoils_closing(Cpu *c);   // before main+0x79f238's call: that window's closing clears the list of spoils
+void rt_coop_spoils_due(Cpu *c);       // main+0x40a58c: a battle's end asks for that window when the list has spoils
+int rt_coop_battle_over(Cpu *c);       // main+0xf30e0 from main+0x698a8: a battle's end gives its pause back
 int rt_coop_enemy_engage(Cpu *c);     // main+0x52050 from main+0x4cd10: the owner's player beside who it fights
 void rt_coop_enemy_read(Cpu *c);       // main+0x43b77c: an enemy object's step after a read
 int rt_coop_member_pick(Cpu *c);       // main+0x89d2bc: a press on the Active Members screen (coop_players.c)

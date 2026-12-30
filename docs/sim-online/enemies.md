@@ -217,6 +217,32 @@ receiver):
 
 The owner's fourth kill was its own: the joiner was not in the battle, and got no call, no count and no reward.
 
+### While someone takes their spoils
+
+Offline the enemies stand still from a battle's end until the Battle Spoils window is closed. The game counts pauses of
+groups of characters, and two of them add up here: the battle manager's end pauses three groups (main+0xf30e0 with 0x38000
+and 1, from step 1 to 2) and gives them back in its last step (main+0x698a8), which waits for the window; the window
+pauses two of them, 0x30000, once more while it is open (main+0x41e638 at main+0x79c8b4, undone at main+0x79f26c). The
+owner's game runs the enemies of all, so with its window open they stood still for every joiner and took no damage. The
+main menu and the map pause nothing.
+
+In a session the battle's end gives all three back right after it has asked for the window (`rt_coop_spoils_asked`,
+after the call at main+0x6984c), and its last step then none (`rt_coop_battle_over`). Giving back 0x30000 alone changed
+nothing: the third group, 0x8000, is the one that the enemies' behavior and their damage ask about (main+0xf3308 with
+0x8000, for example at main+0x4bc6c and main+0x1a8640). The window's own pause is left out (`rt_coop_spoils_hold`, all
+three in runtime/coop_enemies.c). This holds on every game, since a joiner may become the owner with its window open.
+Only what was given back or left out is not undone later, so a session that begins or ends meanwhile leaves the counts
+right. The battle's end decides anew each time: a return to the title ends a battle without its last step, and clears the
+counts. A battle without spoils ends the same way, a step earlier than offline. The moments before the window, while the
+experience and the notices show, still stop the enemies.
+
+An enemy that a joiner kills meanwhile may owe the player at the window its spoils. The window shows the list of spoils
+(main+0x1f7ac48, up to 20 groups, one an enemy) as it was when it opened, and its closing clears the list
+(main+0x83ea0, called at main+0x79f238). `rt_coop_spoils_closing` keeps the groups that came later in memory of ours, and
+`rt_coop_spoils_due` adds them to the list when the next battle's end is about to ask for the window (main+0x40a58c). They
+do not stay in the list until then: the game refuses some things while it has spoils to show (main+0x5645ac), and a fast
+travel clears it (main+0x121140). The session's end drops what is still kept.
+
 ### A fight before the rest of step 10
 
 Battle starts, deaths and rewards across games are the rest of step 10. Until then a fight is each game's own, apart

@@ -848,6 +848,7 @@ static struct {
     int on;                         // the test's calls are answered here
     unsigned objects, battles, made, updates, built, retired, demoted, unregistered, parts_gone;
     uint64_t made_args[8], made_stack[2];
+    unsigned pauses_back;           // main+0xf30e0: the groups given back, each call's added up
     unsigned appends;               // main+0x52050: rows added to an enemy's list of who fights it
     uint64_t append_list[4], append_handle[4], append_kind[4], append_propagate[4];
     uint32_t rows[20];              // the list's rows, as the game keeps them: a handle once, at most 20
@@ -899,6 +900,41 @@ static int foe_spawn(unsigned *network, uint64_t from) {
     return answered ? (at.x[0] == 0 ? 1 : 2) : 0;
 }
 // A placement's spawning update from its caller (or another): 1 when the hook keeps it from running.
+static int spoils_hold(int hold) {
+    Cpu at = {0};
+    at.x[1] = 0x30000, at.x[2] = (uint64_t)hold;
+    return rt_coop_spoils_hold(&at);
+}
+// a battle's end: the window asked for, then its last step; the groups given back at each
+static void battle_end(int asked, unsigned *early, unsigned *late) {
+    Cpu at = {0};
+    foe.pauses_back = 0;
+    if (asked) rt_coop_spoils_asked(&at);
+    *early = foe.pauses_back;
+    at.x[0] = 0x38000, at.x[1] = 0;
+    *late = rt_coop_battle_over(&at) ? 0 : 0x38000;
+}
+// the spoils window's closing clears the list, and the next battle's end asks for the window: the groups in the list then
+enum { LOOT_AT = 0x1f7ac48, LOOT_GROUP = 0x1040, LOOT_COUNT = 0x14508 };
+static void loot_groups(unsigned from, unsigned to) {
+    for (unsigned i = from; i < to; i++) put32(GAME(LOOT_AT + 8 + i * LOOT_GROUP), 100 + i), put32(GAME(LOOT_AT + 8 + i * LOOT_GROUP + 0x103c), 200 + i);
+    put64(GAME(LOOT_AT + LOOT_COUNT), to);
+}
+static void loot_closed(void) {
+    Cpu at = {0};
+    rt_coop_spoils_closing(&at);
+    memset((void *)(uintptr_t)GAME(LOOT_AT), 0, LOOT_COUNT + 8);
+}
+static unsigned loot_due(int asks) {
+    Cpu at = {0};
+    at.x[0] = GAME(FOES_AT + 0x5e400);
+    put32(at.x[0] + 0x18, asks ? 0x00ffffff : 0x01000000);      // its byte 0x1b
+    rt_coop_spoils_due(&at);
+    return (unsigned)get64(GAME(LOOT_AT + LOOT_COUNT));
+}
+static int loot_is(unsigned at, unsigned mark) {
+    return get32(GAME(LOOT_AT + 8 + at * LOOT_GROUP)) == 100 + mark && get32(GAME(LOOT_AT + 8 + at * LOOT_GROUP + 0x103c)) == 200 + mark;
+}
 static int foe_placement(uint64_t from) {
     Cpu at = {0};
     at.x[0] = 0x1234, at.x[30] = GAME(from);
@@ -1014,6 +1050,10 @@ static int foe_call(Cpu *c, uint64_t fn, const uint64_t *a, uint64_t x8, uint64_
         if (get8(a[0] + 0xb4) != 5) return 0;
         foe.starts++, foe.start_actor = a[0], foe.start_event = get32(a[1]), foe.start_movement = get16(a[1] + 4);
         foe.start_parameter = get64(a[1] + 8);
+        return 1;
+    case 0xf30e0:           // a pause of groups of characters, or its end
+        CHECK(!(a[1] & 1), "a pause begun");
+        foe.pauses_back += (unsigned)a[0];
         return 1;
     case 0x52050:           // an enemy's AI adds a row to its list of who fights it
         if (foe.appends < 4) {
@@ -3273,6 +3313,13 @@ static void enemies(void) {
     put32(GAME(PARTY_AT + 0xc), 0), fight.x[30] = GAME(0x4cd10);
     CHECK(rt_coop_enemy_engage(&fight) && foe.appends == 1, "a row for no player of the owner's");
     put32(GAME(PARTY_AT + 0xc), entry0), put32(GAME(PARTY_AT + 0x10), skell0);
+    loot_groups(0, 0), spoils_hold(1), loot_groups(0, 2), loot_closed(), spoils_hold(0);     // dropped by the end
+    CHECK(spoils_hold(1) && spoils_hold(0) && spoils_hold(1), "the owner's spoils window pauses the enemies");   // closed after the end
+    {
+        Cpu asked = {0};
+        foe.pauses_back = 0, rt_coop_spoils_asked(&asked);   // its last step never comes: the title
+        CHECK(foe.pauses_back == 0x38000, "the owner's battle end gave back %x", foe.pauses_back);
+    }
     // the end: each enemy keeps its body and loses its object (the players' end takes its own player's part)
     unsigned parts = foe.parts_gone;
     coop_game_room(0, 0);
@@ -3284,9 +3331,22 @@ static void enemies(void) {
     fight.x[30] = GAME(0x4cd10), foe.appends = 0;
     CHECK(!rt_coop_enemy_engage(&fight) && !foe.appends, "a fight's row taken after the end");
 
+    unsigned early, late;
+    battle_end(1, &early, &late);
+    CHECK(!early && late == 0x38000, "a battle's end without a session: %x, then %x", early, late);
+    for (int i = 0; i < 2; i++) {   // a battle that a return to the title ended after it asked, in a session: no last step
+        battle_end(1, &early, &late);
+        CHECK(!early && late == 0x38000, "a battle after one without a last step: %x, then %x", early, late);
+    }
+    // the spoils window opened before that end closes after it, without the call that would undo a pause never made
+    CHECK(spoils_hold(0) && !spoils_hold(1) && !spoils_hold(0), "the window's pause after the end");
+
     // a joining game: its own enemies give way, its placements make none, the owner's are built from their objects
     party_reset(0);
     foes_reset();
+    loot_groups(0, 1), spoils_hold(1), loot_groups(1, 3), loot_closed();
+    CHECK(!loot_due(1), "spoils kept without a session, or past the end of one");
+    CHECK(!spoils_hold(1), "a window without a session does not pause");   // closed in the session below
     uint64_t own = foe_body(4025, 40, 700, 0, 0);
     foe_spawned(own, 7, 4, 100);
     joined_room(2, 1);
@@ -3294,6 +3354,38 @@ static void enemies(void) {
     steps(1);
     fight.x[30] = GAME(0x4cd10), foe.appends = 0;
     CHECK(!rt_coop_enemy_engage(&fight) && !foe.appends, "a joined game's fight took a row of ours");
+    CHECK(!spoils_hold(0), "a pause from before the session was not undone");
+    battle_end(0, &early, &late);
+    CHECK(!early && late == 0x38000, "a battle's end that asked before the session: %x, then %x", early, late);
+    for (int i = 0; i < 2; i++) {
+        battle_end(1, &early, &late);
+        CHECK(early == 0x38000 && !late, "a battle's end in a session: %x, then %x", early, late);
+    }
+    {
+        Cpu at = {0};
+        rt_coop_spoils_asked(&at);      // and no last step: the title
+        battle_end(1, &early, &late);
+        CHECK(early == 0x38000 && !late, "a session's battle after one without a last step: %x, then %x", early, late);
+    }
+    CHECK(spoils_hold(1) && spoils_hold(0) && !spoils_hold(0), "a joined game's spoils window pauses the enemies");
+    // three groups came while the window with two was open: not in the list until a battle's end asks, after its own then
+    loot_groups(0, 2), spoils_hold(1), loot_groups(2, 5), loot_closed(), spoils_hold(0);
+    CHECK(!get64(GAME(LOOT_AT + LOOT_COUNT)), "spoils in the list without a window");
+    loot_groups(0, 1);
+    CHECK(loot_due(0) == 1, "spoils given to an end that asks for no window");
+    CHECK(loot_due(1) == 4 && loot_is(0, 0) && loot_is(1, 2) && loot_is(2, 3) && loot_is(3, 4), "the kept spoils after the new ones");
+    CHECK(loot_due(1) == 4, "the kept spoils given twice");
+    spoils_hold(1), loot_closed(), spoils_hold(0);
+    CHECK(!loot_due(1), "spoils the window showed came back");
+    // more than the list has room for: the rest waits for the window after
+    loot_groups(0, 0), spoils_hold(1), loot_groups(0, 5), loot_closed(), spoils_hold(0), loot_groups(0, 18);
+    CHECK(loot_due(1) == 20 && loot_is(17, 17) && loot_is(18, 0) && loot_is(19, 1), "a list made full");
+    spoils_hold(1), loot_closed(), spoils_hold(0);
+    CHECK(loot_due(1) == 3 && loot_is(0, 2) && loot_is(2, 4), "the rest of the kept spoils");
+    // two windows in a row with 15 each: 20 are kept
+    for (int i = 0; i < 2; i++) loot_groups(0, 0), spoils_hold(1), loot_groups(0, 15), loot_closed(), spoils_hold(0);
+    CHECK(loot_due(1) == 20 && loot_is(14, 14) && loot_is(15, 0), "more spoils kept than the game's list has");
+    loot_groups(0, 0);
     // a copy dies in the death handler: told defeated when this game was in its battle, as an enemy of its own is
     {
         uint64_t dying = GAME(FOES_AT + 0x5d000), combat = GAME(FOES_AT + 0x5d800), at = GAME(FOES_AT + 0x5dc00);

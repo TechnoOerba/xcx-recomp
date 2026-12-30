@@ -691,6 +691,7 @@ static int party_call(Cpu *c, uint64_t fn, const uint64_t *a, uint64_t x8, uint6
     }
 }
 
+static int level_call(uint64_t fn, const uint64_t *a, uint64_t *result);
 static int world_call(Cpu *c, uint64_t fn, const uint64_t *a, uint64_t *result);
 static int lift_call(uint64_t fn, const uint64_t *a, uint64_t *result);
 static int foe_call(Cpu *c, uint64_t fn, const uint64_t *a, uint64_t x8, uint64_t *result);
@@ -718,6 +719,7 @@ uint64_t rt_call(Cpu *c, uint64_t fn, int n, ...) {
     if (skell_call(c, fn - MOD_MAIN_BASE, a, x8, &result)) return result;
     if (world_call(c, fn - MOD_MAIN_BASE, a, &result)) return result;
     if (lift_call(fn - MOD_MAIN_BASE, a, &result)) return result;
+    if (level_call(fn - MOD_MAIN_BASE, a, &result)) return result;
     switch (fn - MOD_MAIN_BASE) {
     case 0x89d2bc:          // Active Members' press handler: reads the chosen entry's kind
         party.presses++, party.press_kind = get8(a[0] + 0x60 + 8 * (uint64_t)(int16_t)get16(a[0] + 0x9c));
@@ -4096,13 +4098,13 @@ static void face_says(unsigned station, uint32_t sequence, unsigned mustache, un
 }
 static unsigned faces_told(unsigned station) {
     unsigned n = 0;
-    for (unsigned i = 0; i < sent_count; i++) n += sent[i].station == station && sent[i].bytes[0] == DOMAIN_LOOKS;
+    for (unsigned i = 0; i < sent_count; i++) n += sent[i].station == station && sent[i].bytes[0] == DOMAIN_LOOKS && sent[i].bytes[1] == TYPE_FACIAL;
     return n;
 }
 static int face_told(unsigned station, unsigned mustache, unsigned beard, uint64_t styles) {   // the last one
     for (unsigned i = sent_count; i-- > 0;)
-        if (sent[i].station == station && sent[i].bytes[0] == DOMAIN_LOOKS)
-            return sent[i].kind == COOP_WIRE_STATE && sent[i].size == HEADER + 12 && sent[i].bytes[1] == TYPE_FACIAL &&
+        if (sent[i].station == station && sent[i].bytes[0] == DOMAIN_LOOKS && sent[i].bytes[1] == TYPE_FACIAL)
+            return sent[i].kind == COOP_WIRE_STATE && sent[i].size == HEADER + 12 &&
                    sent[i].bytes[HEADER] == mustache && sent[i].bytes[HEADER + 1] == beard &&
                    !sent[i].bytes[HEADER + 2] && !sent[i].bytes[HEADER + 3] && !memcmp(sent[i].bytes + HEADER + 4, &styles, 8);
     return 0;
@@ -4443,6 +4445,158 @@ static void facial(void) {
     memset(&face, 0, sizeof face);
 }
 
+// ---- levels: a character's fighter part and its numbers object, whose maxima the part has only once it was made again
+enum { LEVEL_VTABLES = 0x583c000, LEVEL_CALLS = 0x5f00000, PART_IN = 0x320, NUMBERS_IN = 0x3a0, NUMBERS_CLASS = 0x800 };
+static struct { int refreshed, foreign; uint64_t last; } lv;
+static uint64_t fighter(unsigned e, uint32_t hp, uint32_t most, uint32_t tp) {   // the character in entry e fights
+    uint64_t a = coop_actor(in_entry(e)), part = a + PART_IN, numbers = a + NUMBERS_IN;
+    for (unsigned slot = 0; slot < 0x200; slot += 8) {
+        put64(GAME(LEVEL_VTABLES) + slot, GAME(LEVEL_CALLS) + slot);
+        put64(GAME(LEVEL_VTABLES) + NUMBERS_CLASS + slot, GAME(LEVEL_CALLS) + NUMBERS_CLASS + slot);
+    }
+    put64(a + 0x200, part), put64(part, GAME(LEVEL_VTABLES)), put64(numbers, GAME(LEVEL_VTABLES) + NUMBERS_CLASS);
+    put32(part + 8, hp), put32(part + 12, most), put32(part + 16, tp), put32(part + 20, 3000);
+    return part;
+}
+static int level_call(uint64_t fn, const uint64_t *a, uint64_t *result) {
+    *result = 0;
+    if (fn == 0x2007b0) return *result = a[1] == 0x26 && get64(a[0]) == GAME(LEVEL_VTABLES), 1;
+    if (fn == 0x1ef060) return *result = a[0] + NUMBERS_IN, 1;
+    if (fn < LEVEL_CALLS || fn >= LEVEL_CALLS + 0x1000) return 0;
+    uint64_t part = a[0], numbers = part - PART_IN + NUMBERS_IN;
+    switch (fn - LEVEL_CALLS) {
+    case NUMBERS_CLASS + 0x110: put32(a[0] + 8, (uint32_t)a[1]); return 1;
+    case 0xc8:              // the part's numbers from its level: 100 HP and 1000 TP a level
+        CHECK(!a[1], "a refresh that gives the HP back");
+        put32(part + 12, 100 * get32(numbers + 8)), put32(part + 20, 1000 * get32(numbers + 8));
+        lv.refreshed++, lv.last = part;
+        return 1;
+    case 0xf0: put32(part + 8, (uint32_t)a[1]); return 1;
+    case 0xf8: *result = get32(part + 8); return 1;
+    case 0x110: *result = get32(part + 12); return 1;
+    case 0x150: put32(part + 16, (uint32_t)a[1]); return 1;
+    case 0x158: *result = get32(part + 16); return 1;
+    case 0x178: *result = get32(part + 20); return 1;
+    default: lv.foreign++; return 1;
+    }
+}
+static void levels_say(unsigned station, uint32_t sequence, unsigned l0, unsigned l1, unsigned l2, unsigned l3, size_t size) {
+    uint8_t m[HEADER + 8] = {DOMAIN_LOOKS, TYPE_LEVELS};
+    memcpy(m + 4, &sequence, 4);
+    m[HEADER] = (uint8_t)l0, m[HEADER + 1] = (uint8_t)l1, m[HEADER + 2] = (uint8_t)l2, m[HEADER + 3] = (uint8_t)l3;
+    coop_game_message(&members[station], COOP_WIRE_STATE, m, HEADER + size);
+}
+static unsigned levels_told(unsigned station, const uint8_t **last) {
+    unsigned n = 0;
+    for (unsigned i = 0; i < sent_count; i++)
+        if (sent[i].station == station && sent[i].bytes[0] == DOMAIN_LOOKS && sent[i].bytes[1] == TYPE_LEVELS) {
+            CHECK(sent[i].kind == COOP_WIRE_STATE && sent[i].size == HEADER + 4, "the message: %u bytes", (unsigned)sent[i].size);
+            *last = sent[i].bytes + HEADER, n++;
+        }
+    return n;
+}
+static int levels_are(const uint8_t *f, unsigned l0, unsigned l1, unsigned l2, unsigned l3) {
+    return f && f[0] == l0 && f[1] == l1 && f[2] == l2 && f[3] == l3;
+}
+static void save_level(unsigned number, unsigned level) { put8(GAME(SAVE_AT) + 0xf8 + 0x7f8 * number + 0x7a, (uint8_t)level); }
+#define FIGHTS(part, hp, most, tp) (get32((part) + 8) == (hp) && get32((part) + 12) == (most) && get32((part) + 16) == (tp))
+
+static void levels_of_the_owner(void) {
+    // told: the player's own character and the companions shown, by their number, not by the entry
+    const uint8_t *f = NULL;
+    party_reset(1u << 1 | 1u << 2);
+    memset(&lv, 0, sizeof lv);
+    players_room(1);
+    uint64_t p2 = arrives(2);
+    for (int i = 0; i < 12; i++) read_player(2), steps(1);
+    CHECK(holder(3) == p2 && !levels_told(2, &f), "told levels of a save that has none");
+    put16(coop_actor(in_entry(1)) + 0x28c, 7), put16(coop_actor(in_entry(2)) + 0x28c, 0x17);
+    save_level(0, 5), save_level(7, 9), save_level(1, 60), save_level(0x17, 50);
+    steps(1);
+    CHECK(levels_told(2, &f) == 1 && levels_are(f, 5, 9, 0, 0), "told %u times", levels_told(2, &f));
+    steps(5);
+    CHECK(levels_told(2, &f) == 1, "told again within a second");
+    steps(6);
+    CHECK(levels_told(2, &f) == 2, "not repeated after a second: %u", levels_told(2, &f));
+    save_level(7, 10), steps(1);
+    CHECK(levels_told(2, &f) == 3 && levels_are(f, 5, 10, 0, 0), "a companion's new level was not told at once");
+    member(3, 1), status(3, BOTH), steps(2);
+    CHECK(levels_told(3, &f) && levels_are(f, 5, 10, 0, 0), "a member that came later was not told");
+
+    // taken: the copy's record, numbers and maximum, the same share of its HP, no TP over the maximum
+    uint64_t data = data_at(3), part = fighter(3, 125, 250, 3000);
+    put8(data + 0x7a, 1);
+    levels_say(2, 10, 2, 0, 0, 0, 4), steps(1);
+    CHECK(get8(data + 0x7a) == 2 && lv.refreshed == 1 && lv.last == part && FIGHTS(part, 100, 200, 2000),
+          "level 2: HP %u of %u, TP %u", get32(part + 8), get32(part + 12), get32(part + 16));
+    CHECK(log_has("station 2's player is level 2 now, was 1 (HP 100 of 200, were 125 of 250)"), "%s", logged);
+    steps(20);
+    CHECK(lv.refreshed == 1, "made again with no new level: %d", lv.refreshed);
+    levels_say(2, 9, 8, 0, 0, 0, 4), steps(1);
+    CHECK(get8(data + 0x7a) == 2, "an older message was taken");
+    levels_say(2, 11, 8, 0, 0, 0, 3), steps(1);
+    CHECK(get8(data + 0x7a) == 2, "a short message was taken");
+    levels_say(2, 12, 100, 0, 0, 0, 4), steps(1);
+    CHECK(get8(data + 0x7a) == 2 && lv.refreshed == 1, "level 100 was taken");
+    levels_say(2, 13, 0, 0, 0, 0, 4), steps(1);
+    CHECK(get8(data + 0x7a) == 2 && lv.refreshed == 1, "level 0 was taken");
+    levels_say(2, 14, 10, 90, 90, 90, 6), steps(1);
+    CHECK(get8(data + 0x7a) == 10 && FIGHTS(part, 500, 1000, 2000), "a longer message: HP %u", get32(part + 8));
+    CHECK(get8(data_at(1) + 0x7a) != 90 && get8(data_at(2) + 0x7a) != 90, "a joiner set the owner's companions");
+    // somebody with little HP left does not fall by it; somebody down stays down
+    put32(part + 8, 1);
+    levels_say(2, 15, 3, 0, 0, 0, 4), steps(1);
+    CHECK(FIGHTS(part, 1, 300, 2000), "the last HP: %u", get32(part + 8));
+    put32(part + 8, 0);
+    levels_say(2, 16, 4, 0, 0, 0, 4), steps(1);
+    CHECK(FIGHTS(part, 0, 400, 2000), "somebody down: HP %u", get32(part + 8));
+    // a character whose fighter part is not there yet gets it once it is
+    put64(coop_actor(in_entry(3)) + 0x200, 0);
+    levels_say(2, 17, 6, 0, 0, 0, 4), steps(3);
+    CHECK(get8(data + 0x7a) == 4, "a record changed without its part");
+    part = fighter(3, 400, 400, 0), steps(1);
+    CHECK(get8(data + 0x7a) == 6 && FIGHTS(part, 600, 600, 0), "the part that came later: HP %u", get32(part + 8));
+    // the next one at a station that somebody left does not get the last one's
+    member(2, 0), steps(15);
+    member(2, 1), status(2, BOTH), steps(5);
+    p2 = arrives(2);
+    for (int i = 0; i < 12; i++) read_player(2), steps(1);
+    unsigned e = 0;
+    while (e < 4 && holder(e) != p2) e++;
+    CHECK(e < 4, "the player is not back: %s", logged);
+    if (e < 4) {
+        int before = lv.refreshed;
+        put8(data_at(e) + 0x7a, 30), fighter(e, 100, 100, 0), steps(3);
+        CHECK(get8(data_at(e) + 0x7a) == 30 && lv.refreshed == before, "the last one's level at that station was kept");
+        levels_say(2, 1, 31, 0, 0, 0, 4), steps(1);
+        CHECK(get8(data_at(e) + 0x7a) == 31, "a new member's first message was taken for an old one");
+    }
+    CHECK(!lv.foreign, "%d calls of the part that nobody asked for", lv.foreign);
+    coop_game_room(0, 0);
+    steps(20);
+}
+
+static void levels_on_a_joined_game(void) {
+    const uint8_t *f = NULL;
+    party_reset(1u << 1 | 1u << 2);
+    memset(&lv, 0, sizeof lv);
+    save_level(0, 12);
+    joined_room(2, 1);
+    uint64_t c1 = companion_arrives(1, 1), c2 = companion_arrives(1, 2), p1 = arrives(1);
+    for (int i = 0; i < 14; i++) read_object(c1), read_object(c2), read_player(1), steps(3);
+    CHECK(holder(1) == c1 && holder(2) == c2 && holder(3) == p1, "shown: %s", logged);
+    CHECK(levels_told(1, &f) && levels_are(f, 12, 0, 0, 0), "a joiner told companions");
+    uint64_t own1 = fighter(1, 100, 100, 0), own2 = fighter(2, 100, 100, 0), player = fighter(3, 100, 100, 0);
+    levels_say(1, 500, 20, 21, 22, 23, 4), steps(1);
+    CHECK(get8(data_at(1) + 0x7a) == 21 && get8(data_at(2) + 0x7a) == 22 && get8(data_at(3) + 0x7a) == 20,
+          "the owner's: %u %u %u", get8(data_at(1) + 0x7a), get8(data_at(2) + 0x7a), get8(data_at(3) + 0x7a));
+    CHECK(FIGHTS(own1, 2100, 2100, 0) && FIGHTS(own2, 2200, 2200, 0) && FIGHTS(player, 2000, 2000, 0), "their HP");
+    CHECK(log_has("station 1's companion 1 is level 21 now"), "%s", logged);
+    CHECK(get8(GAME(SAVE_AT) + 0xf8 + 0x7a) == 12, "the player's own level in the save changed");
+    coop_game_room(0, 0);
+    steps(30);
+}
+
 int main(void) {
 #ifdef _WIN32
     void *at = VirtualAlloc((void *)(uintptr_t)MOD_MAIN_BASE, GUEST_BYTES, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
@@ -4491,6 +4645,8 @@ int main(void) {
     facial();
     facial_crowd();
     facial_first_pick();
+    levels_of_the_owner();
+    levels_on_a_joined_game();
     printf("coop_game_check: %d checks, %d failed\n", checks, failures);
     return failures != 0;
 }

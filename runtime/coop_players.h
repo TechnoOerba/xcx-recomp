@@ -31,6 +31,12 @@ int coop_players_leave(Cpu *c, unsigned station, uint64_t actor, int attached, i
 // All of them and this game's own object: 1 once done.
 int coop_players_end(Cpu *c, uint64_t actor, int attached, int late);
 
+// The levels this game's characters have now: its player's, then those of the companions in party entries 1 to 3, which only
+// the owner's game shows to the others (0: none). 0 while the save cannot be read.
+enum { COOP_LEVEL_BYTES = 4 };
+int coop_players_levels(uint8_t out[COOP_LEVEL_BYTES]);
+// What station's game told of its own. 1 when it was taken; the characters here get them in the update.
+int coop_players_levels_given(unsigned station, const uint8_t *fields, size_t size);
 unsigned coop_players_shown(void);   // the stations whose player stands in this world, bit s for station s
 // The station whose player's character stands in party entry `entry` here; 0 for a companion or nobody, and with *leaving
 // set while the game takes the character out, for good or to build it with other looks: its models are freed then.

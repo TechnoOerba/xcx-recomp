@@ -69,6 +69,8 @@ enum {
 enum {
     TYPE_FACIAL = 1,        // the player's mustache and beard (coop_facial.h, COOP_FACIAL_BYTES); how they are now, repeated,
                             // not answered
+    TYPE_LEVELS = 2,        // the levels of the player and of the companions it shows (coop_players.h, COOP_LEVEL_BYTES);
+                            // how they are now, repeated, not answered
 };
 enum {
     STATUS_WORLD = 1,       // this game's player stands in the world
@@ -167,6 +169,9 @@ static struct {
     uint8_t facial[COOP_FACIAL_BYTES];
     uint64_t facial_sent;
     uint32_t facial_had[STATIONS + 1];
+    uint8_t levels[COOP_LEVEL_BYTES];
+    uint64_t levels_sent;
+    uint32_t levels_had[STATIONS + 1];
     // a joined game's bosses: what it told last and when; the owner: the sequence of the last ones taken
     uint8_t bosses[COOP_BOSS_REQUESTS * COOP_BOSS_BYTES];
     unsigned boss_bytes;
@@ -453,6 +458,8 @@ static void begin(Cpu *c, uint64_t controller, uint64_t now) {
     coop_facial_start();
     memset(g.facial, 0, sizeof g.facial), g.facial_sent = 0;
     memset(g.facial_had, 0, sizeof g.facial_had);
+    memset(g.levels, 0, sizeof g.levels), g.levels_sent = 0;
+    memset(g.levels_had, 0, sizeof g.levels_had);
     g.boss_bytes = 0, g.bosses_sent = 0;
     memset(g.bosses_had, 0, sizeof g.bosses_had);
     g.fight_count = 0, g.fights_sent = 0, g.fights_had = 0;
@@ -484,7 +491,7 @@ static void stations(Cpu *c, uint64_t actor, uint64_t now) {
             g.value_had[s] = 0;
             g.place_open &= ~(1u << s);
             g.travel_open &= ~(1u << s);
-            g.lifts_had[s] = 0, g.bosses_had[s] = 0, g.facial_had[s] = 0;
+            g.lifts_had[s] = 0, g.bosses_had[s] = 0, g.facial_had[s] = 0, g.levels_had[s] = 0;
             coop_lift_left(s);
             coop_facial_left(s);
             coop_bosses_left(s);
@@ -495,7 +502,7 @@ static void stations(Cpu *c, uint64_t actor, uint64_t now) {
             g.seen[s] = arrival;
             coop_players_join(s);
             if (g.room.self == HOST) g.place_open |= 1u << s, g.place_sequence[s] = ++g.sequence, g.place_sent = 0;
-            g.lifts_sent = 0, g.fights_sent = 0, g.facial_sent = 0;
+            g.lifts_sent = 0, g.fights_sent = 0, g.facial_sent = 0, g.levels_sent = 0;
             if (g.value_sequence) g.value_open |= 1u << s, g.value_sent = 0;
         }
     }
@@ -526,6 +533,7 @@ static void topic_send(Cpu *c, uint64_t now) {
 static void travel_share(Cpu *c, uint64_t actor, uint64_t now);
 static void lifts_share(uint64_t now);
 static void facial_share(uint64_t now);
+static void levels_share(uint64_t now);
 static void bosses_share(uint64_t now);
 static void fights_share(uint64_t now);
 static void range_update(uint64_t actor, uint64_t now);
@@ -534,6 +542,7 @@ static void world_share(Cpu *c, uint64_t actor, uint64_t now) {
     travel_share(c, actor, now);
     lifts_share(now);
     facial_share(now);
+    levels_share(now);
     bosses_share(now);
     fights_share(now);
     if (g.room.self == HOST) {
@@ -757,6 +766,18 @@ static void facial_share(uint64_t now) {
         if (g.seen[s] && s != g.room.self) domain_send(s, DOMAIN_LOOKS, TYPE_FACIAL, g.sequence, f, sizeof f);
 }
 
+// The levels (coop_players.c, "levels"), the same way.
+static void levels_share(uint64_t now) {
+    uint8_t f[COOP_LEVEL_BYTES];
+    if (!coop_players_levels(f)) return;
+    if (!memcmp(f, g.levels, sizeof f) && g.levels_sent && now - g.levels_sent < WORLD_MS) return;
+    memcpy(g.levels, f, sizeof f);
+    g.levels_sent = now;
+    g.sequence++;
+    for (unsigned s = 1; s <= STATIONS; s++)
+        if (g.seen[s] && s != g.room.self) domain_send(s, DOMAIN_LOOKS, TYPE_LEVELS, g.sequence, f, sizeof f);
+}
+
 // A joined game's bosses that wait for the owner's: told to the owner when they change and every WORLD_MS.
 static void bosses_share(uint64_t now) {
     if (g.room.self == HOST || !g.seen[HOST]) return;
@@ -801,6 +822,9 @@ static int take(Cpu *c, const Message *m) {
         if (m->bytes[1] == TYPE_FACIAL && (!g.facial_had[s] || (int32_t)(sequence - g.facial_had[s]) > 0) &&
             coop_facial_given(s, m->bytes + HEADER, m->size - HEADER))
             g.facial_had[s] = sequence;
+        if (m->bytes[1] == TYPE_LEVELS && (!g.levels_had[s] || (int32_t)(sequence - g.levels_had[s]) > 0) &&
+            coop_players_levels_given(s, m->bytes + HEADER, m->size - HEADER))
+            g.levels_had[s] = sequence;
         return 1;
     }
     if (m->bytes[0] == DOMAIN_WORLD) {

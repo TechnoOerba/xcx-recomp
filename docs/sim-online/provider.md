@@ -95,7 +95,8 @@ answer table for the game's online checks"), by the caller's return address:
 |---|---|
 | a defeated enemy gives experience, class points, and has its base experience | 0x6aa04, 0x6b5a8, 0xfec64 |
 | the quest manager | 0xcff80 |
-| a story member's character model, Skell model and stand-in for scenes, for a party entry that is a story member | 0xc3b70, 0xc3fd8, 0xc5b20 |
+| a character model, a Skell model and a stand-in for scenes, for an entry of this game's own party, the leader's too | 0xc3b70, 0xc3fd8, 0xc5b20 |
+| which party entry is Cross's, whoever leads | 0xc3da4 |
 | fast travel, when the map (0x562cb8) or the map's state (0x4162dc) asks whether it is possible now | 0xf0c14 |
 | the gauge of a field action that is held, such as a probe's | 0xe5358, 0xe5848, 0xe55f0, 0xe6768, 0xe6af4, 0xe56b0, 0xe639c, 0xe64f4 |
 

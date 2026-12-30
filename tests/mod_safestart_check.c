@@ -35,6 +35,8 @@ static uint8_t *read_or_held(const char *path, uint64_t *size) { return is_held(
 static int failures;
 #define CHECK_ASK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
 
+static uint64_t clock_at;   // not 0: the clock stands still there
+#define plat_unix_time_ns() (clock_at ? clock_at : plat_unix_time_ns())
 #include "../runtime/mod_safestart.c"
 #include "../runtime/mod_boot.c"
 #include "../runtime/run_marker.h"
@@ -1857,6 +1859,9 @@ int main(int argc, char **argv) {
     switches_cut();
     waits_for_its_files();
     settings_in_play();
+    clock_at = plat_unix_time_ns();   // Windows moves it in steps, and all of this can fall into one
+    settings_in_play();
+    clock_at = 0;
     switches_with_an_undo();
     odd_settings_names();
     switches_of_the_game();

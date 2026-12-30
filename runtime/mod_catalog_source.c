@@ -941,6 +941,7 @@ static void find_parts(Set *s) {
 // 0 when there is nothing to show yet: the library's first look at the mods folder runs on its own thread, started by
 // the first modlib_snapshot, which publishes the loading state at once and the folder's rows a few milliseconds later
 // (then the index, over the network). A mods folder with no mods shows once the library is done loading.
+// 0 too when there is no memory for what the mods need of each other. The worker tries again at its next tick.
 static int build(Set *s, int log_now) {
     static char prio[ROMFS_MODS_MAX * 4][65];   // the worker's alone
     ModLibView *lib = &built_view->lib;
@@ -986,7 +987,11 @@ static int build(Set *s, int log_now) {
     left_out = lib->hidden + over;
     s->list = lib->index_ok;
     find_parts(s);
-    cat_deps_apply(s->rows, s->count);   // depends / conflicts and the health they make
+    if (cat_deps_apply(s->rows, s->count) < 0) {   // depends / conflicts and the health they make
+        static int told;   // the worker's alone
+        if (!told++) rt_log("mod catalog: no memory to check what the mods need; the list stays as it was until there is");
+        return 0;   // without it a mod whose needs are missing would look fine
+    }
     count_parts(s, lib);
     for (int i = 0; i < s->count; i++) {   // the install order: 1 the oldest, ties share a place
         s->rows[i].added = 1;
@@ -1031,7 +1036,8 @@ static void worker(void *arg) {
         uint64_t gen = sources_generation();
         const int clashes = menu_is_open() && cat_attention_poll();   // it may merge data tables, which play is not to pay for
         if (!forced && !clashes && gen == last_gen && now - last_ms < REBUILD_MS) continue;
-        if (!build(work_set, first)) {   // the library hasn't looked yet: again at the next tick
+        if (!build(work_set, first)) {   // the library hasn't looked yet, or no memory: again at the next tick, whatever asked for it
+            last_ms = 0;
             soon = short_ticks > 0 && short_ticks--;
             plat_mutex_lock(&lock);
             force |= forced, again = forced;

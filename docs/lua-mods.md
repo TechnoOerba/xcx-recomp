@@ -232,7 +232,7 @@ Turned off, such a mod keeps running until the next start, hearing no game event
 mod's page in the [Mod Catalog](https://github.com/jmars125/xcx-recomp/blob/master/docs/mod-catalog.md) says which of the two it is.
 
 `coop` says whether the mod changes what two games in co-op must agree on. `"shared"`: it does (flags, items, rules),
-so both players need it. `"local"`: its effects stay in this game (a toast, a log, a count only this player sees), so
+so both players need it. `"local"`: nobody else needs it (a toast, a log, a count only this player sees), so
 co-op may leave it out of what the two games compare. `"never"`: the mod isn't for co-op, and while
 it runs its game makes and joins no room ([mod-catalog-cards.md](https://github.com/jmars125/xcx-recomp/blob/master/docs/mod-catalog-cards.md#a-mod-that-isnt-for-co-op)). A `mod.ini` package says the same with
 `coop=shared`, `coop=local` or `coop=never`. Any other value rejects the package.

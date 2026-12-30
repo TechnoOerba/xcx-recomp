@@ -186,14 +186,20 @@ static int registered;
 // in the open world beside the player's own story, so these callers hear no and do what they do offline. The
 // answers last as long as the game's session, which ends a little after the room: a story member that is built in
 // between is built as offline too.
-static int asks_for_follower(Cpu *c, uint32_t site) {
-    // the asked party entry is in a register of the caller; in the entry's character record a story member has bit 1
-    // of its mode set, this game's own player bit 0 and another game's player bit 5
+//
+// The names of a character's and a Skell's models are asked per party entry. In a session the entry of the character
+// this player controls is "myAvatar"; offline that is Cross's entry, whoever leads (main+0xc3d94). With a story member
+// in front the session's names call that member "myAvatar" and leave the member's own name to nobody, so the next
+// player who joins gets the member's group of model files while the member still stands, and the game stops on a
+// weapon with no skeleton. So each entry of this game's own party, the leader's too, keeps its offline name.
+static int asks_for_own(Cpu *c, uint32_t site) {
+    // the asked party entry is in a register of the caller; in the entry's character record the character this player
+    // controls has bit 0 of its mode set, a story member bit 1 and another game's player bit 5
     unsigned slot = (unsigned)c->x[site == 0xc5b20 ? 21 : 19];
     uint64_t records = 0;
     uint8_t mode = 0;
-    return slot >= 1 && slot <= 3 && coop_read(COOP_MAIN(0x1f90530), &records, sizeof records) &&
-           coop_read(records + 0x28 + 0xb0ull * slot + 0x12, &mode, 1) && (mode & 0x23) == 2;
+    return slot <= 3 && coop_read(COOP_MAIN(0x1f90530), &records, sizeof records) &&
+           coop_read(records + 0x28 + 0xb0ull * slot + 0x12, &mode, 1) && (mode & 3) && !(mode & 0x20);
 }
 // One of the game's "not now" conditions for a fast travel is a session, which a fast travel would leave. Two of the
 // askers decide about the player's own map: the map itself and the state it reads each frame. The asker's own caller is
@@ -210,9 +216,10 @@ static void answers(const char *owner_name) {
         {0x6b5a8, NULL, "a defeated enemy gives class points"},
         {0xfec64, NULL, "an enemy has its base experience"},
         {0xcff80, NULL, "the player's own quests go on"},
-        {0xc3b70, asks_for_follower, "a story member keeps its character model"},
-        {0xc3fd8, asks_for_follower, "a story member keeps its Skell's model"},
-        {0xc5b20, asks_for_follower, "a story member has its stand-in for scenes"},
+        {0xc3b70, asks_for_own, "a member of this party keeps its character model"},
+        {0xc3fd8, asks_for_own, "a member of this party keeps its Skell's model"},
+        {0xc5b20, asks_for_own, "a member of this party has its stand-in for scenes"},
+        {0xc3da4, NULL, "Cross's party entry is found whoever leads"},
         {0xf0c14, asks_for_travel, "the player can fast travel"},
         // a mission's host runs these for everybody; here each game has its own world so far
         {0xe5358, NULL, "a field action's gauge fills"},

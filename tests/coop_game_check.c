@@ -1322,14 +1322,16 @@ static void no_room(void) {
 static void story_members(void) {
     uint64_t records = GAME(NOTES + 0x400);
     put64(GAME(0x1f90530), records);
-    static const uint8_t mode[4] = {1, 2, 0x20, 0x0a};      // this player, a story member, another game's player, a hire
-    for (unsigned i = 0; i < 4; i++) put8(records + 0x28 + 0xb0 * i + 0x12, mode[i]);
-    static const int yes[6] = {0, 1, 0, 1, 0, 0};
-    for (unsigned i = 0; i < 6; i++) {
+    // this player, a story member, another game's player, a hire; then a story member in front, with nobody in the last
+    static const uint8_t modes[2][4] = {{1, 2, 0x20, 0x0a}, {3, 2, 0x21, 0}};
+    static const int yes[2][6] = {{1, 1, 0, 1, 0, 0}, {1, 1, 0, 0, 0, 0}};
+    for (unsigned n = 0; n < 12; n++) {
+        unsigned party = n / 6, i = n % 6;
+        for (unsigned k = 0; k < 4; k++) put8(records + 0x28 + 0xb0 * k + 0x12, modes[party][k]);
         cpu.x[19] = i, cpu.x[21] = 99;
-        CHECK(story_member(&cpu, 0xc3b70) == yes[i], "party entry %u", i);
+        CHECK(story_member(&cpu, 0xc3b70) == yes[party][i], "party %u, entry %u", party, i);
         cpu.x[19] = 99, cpu.x[21] = i;
-        CHECK(story_member(&cpu, 0xc5b20) == yes[i], "party entry %u, the stand-in", i);
+        CHECK(story_member(&cpu, 0xc5b20) == yes[party][i], "party %u, entry %u, the stand-in", party, i);
     }
     memset(&cpu, 0, sizeof cpu);
 }
@@ -4451,7 +4453,7 @@ int main(void) {
     }
     game_setup();
     if (!coop_game_register("test")) return 2;
-    CHECK(answer_rows == 16, "%d answer rows", answer_rows);
+    CHECK(answer_rows == 17, "%d answer rows", answer_rows);
     no_room();
     story_members();
     travel_answers();

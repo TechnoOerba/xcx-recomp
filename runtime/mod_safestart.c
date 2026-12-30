@@ -914,6 +914,13 @@ static int cut_off(const SsState *st, int *asked) {
     keep_free(&undo);
     return is;
 }
+// The stamp of a kept setup: the time, or one more than the last, as the clock may stand still between two of them (Windows moves it
+// in steps of up to 16 ms) and two setups with one stamp would pass for the same. At the start, or under g_state_lock.
+static uint64_t new_stamp(void) {
+    static uint64_t last;
+    const uint64_t t = plat_unix_time_ns();
+    return last = t > last ? t : last + 1;
+}
 static int read_kept(const char *what, uint64_t stamp, Keep *k) {
     char path[4400];
     kept_path(what, path, sizeof path);
@@ -1044,7 +1051,7 @@ int mod_safestart_run(const SafeStartPaths *p, int asked) {
     report_now(p->crash_path, &st->report_time, &st->report_size);
     if ((!without || stuck) && !g_unread_is) {   // stuck: half put back is no change of the player's
         st->now = *cur;
-        now.stamp = plat_unix_time_ns();
+        now.stamp = new_stamp();
         char path[4400];
         kept_path("now", path, sizeof path);
         plat_file_mkdir_p(g_kept);
@@ -1142,7 +1149,7 @@ static int record_read(const SafeStartPaths *p, SsState *st) {
 // now.txt first: a run that ends between the two leaves a record without its files, which never reads as a change.
 static int record_write(const SafeStartPaths *p, SsState *st, Keep *now) {
     char path[4400];
-    now->stamp = plat_unix_time_ns();
+    now->stamp = new_stamp();
     kept_path("now", path, sizeof path);
     plat_file_mkdir_p(g_kept);
     if (!keep_write(path, now)) return rt_log("safe start: %s could not be written", path), 0;

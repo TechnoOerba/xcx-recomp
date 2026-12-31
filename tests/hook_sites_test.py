@@ -269,6 +269,15 @@ class HookSites(unittest.TestCase):
         to = mod.base + coop_hooks.TO_TARGET
         self.assertEqual(coop_hooks.call(mod, mod.base + coop_hooks.TO_CALL, to),
                          f'f_{to:x}(c); rt_coop_record_station(c);')
+        self.assertEqual(coop_hooks.call(mod, mod.base + coop_hooks.CUE_TO_CALL, to),
+                         f'f_{to:x}(c); rt_coop_record_station(c);')
+        send = mod.base + coop_hooks.SEND_TARGET
+        for off in coop_hooks.VOICE_SENDS:
+            self.assertEqual(coop_hooks.call(mod, mod.base + off, send),
+                             f'if (!rt_coop_voice_send(c)) f_{send:x}(c);')
+        for off, taker in coop_hooks.VOICE_TAKEN.items():
+            self.assertEqual(coop_hooks.call(mod, mod.base + off, mod.base + taker),
+                             f'rt_coop_voice_taken(c); f_{mod.base + taker:x}(c);')
         clear = mod.base + coop_hooks.CLEAR_TARGET
         self.assertEqual(coop_hooks.call(mod, mod.base + coop_hooks.CLEAR_CALL, clear),
                          f'rt_coop_spoils_closing(c); f_{clear:x}(c);')

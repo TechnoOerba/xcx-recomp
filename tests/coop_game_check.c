@@ -361,6 +361,11 @@ enum {
     OBJECTS_AT = 0x5900000, OBJECT_BYTES = 0x2000, INTERFACE_AT = 0x5858000, QUEUE_AT = 0x5859000, OWN_OBJECT = 0,
     COMPANION_OBJECT = 40,
 };
+enum { VOICES_AT = 0x5838000 };         // the soul voices: a table for each entry
+static int voices_given_up;
+static uint64_t voice_state(unsigned entry, unsigned row) {
+    return GAME(VOICES_AT + 8 + 0x410 * (uint64_t)entry + 0x28 * (uint64_t)row + 0x34);
+}
 static struct {
     unsigned rows;                  // of actors so distant; 16 is the first
     struct { uint32_t handle, weapon[2]; int in; } going[16];
@@ -559,6 +564,10 @@ static int skell_call(Cpu *c, uint64_t fn, const uint64_t *a, uint64_t x8, uint6
         return 1;
     case 0x1f81a0: *result = sk.animation; return 1;
     case 0x1f8168: *result = 0; return 1;
+    case 0x96e30:                       // a soul voice given up
+        CHECK(a[0] == GAME(VOICES_AT) && a[1] < 4 && get32(voice_state((unsigned)a[1], (unsigned)a[2])) == 1, "the voice given up");
+        put32(voice_state((unsigned)a[1], (unsigned)a[2]), 4), voices_given_up++;
+        return 1;
     case 0x1753ec: put8(entry_at((unsigned)a[0]) + 0x16, (uint8_t)a[1]); return 1;
     case 0x111d68: {        // the entry's body: the Skell (byte 0, ridden bit 3, pilot aboard) or the character
         unsigned e = (unsigned)a[0];
@@ -1667,6 +1676,27 @@ static void save_of(uint8_t *out) {
     memcpy(out, (void *)(uintptr_t)GAME(SAVE_AT), 0x1c000);
 }
 
+// How a soul voice's record names the character in that entry (0: it is not sent), and the entry a name means here.
+static uint32_t voice_name(uint32_t entry) {
+    uint64_t data = GAME(0x118804);     // the record's data, in the game's memory
+    put32(data, entry), put32(data + 4, 7);
+    Cpu c = {0};
+    c.x[4] = data;
+    int left_out = rt_coop_voice_send(&c);
+    CHECK(get32(data + 4) == 7 && (!left_out || get32(data) == entry), "a record's other data changed");
+    CHECK(left_out || get32(data) >> 16 == 0x564f, "a name without its mark");
+    return left_out ? 0 : get32(data) & 0xffff;
+}
+static uint64_t voice_taken(uint32_t name) {
+    Cpu c = {0};
+    c.x[1] = name, c.x[2] = 7;
+    rt_coop_voice_taken(&c);
+    CHECK(c.x[2] == 7, "a line's number changed");
+    return c.x[1];
+}
+static uint64_t voice_entry(uint32_t name) { return voice_taken(0x564f0000 | name); }
+enum { NOBODY = 4 };                    // an entry the game does nothing for
+
 static void three_players(void) {
     static uint8_t before[0x1c000], after[0x1c000], data[3][0x748];
     int had = blocks;
@@ -1690,6 +1720,9 @@ static void three_players(void) {
           party.built, logged);
     // the empty entry first, then from the last story member down, in the order of the stations
     CHECK(holder(3) == object_at(2) && holder(2) == object_at(3) && holder(1) == object_at(4), "who stands where");
+    CHECK(voice_name(0) == 0x100 && voice_name(1) == 0x400 && voice_name(2) == 0x300 && voice_name(3) == 0x200 &&
+          voice_entry(0x100) == 0 && voice_entry(0x400) == 1 && voice_entry(0x300) == 2 && voice_entry(0x200) == 3,
+          "a full room's names: %x %x %x %x", voice_name(0), voice_name(1), voice_name(2), voice_name(3));
     for (unsigned s = 2; s <= 4; s++) CHECK(!read_player(s) && owners(object_at(s)) == 2, "station %u's object", s);
     Cpu other = {0};
     other.x[0] = object_at(OWN_OBJECT), other.x[30] = GAME(0x3b00d8);
@@ -2280,6 +2313,16 @@ static void companions(void) {
     CHECK(log_has("the companion of station 1's entry 2 stands in party entry 2"), "%s", logged);
     CHECK(record_goes(1, ~0ull) == 1 && record_goes(2, 3) == 1 && record_goes(0, 2) == 2,
           "a hit on the host's companion does not go to the host");
+    // soul voices: every game gives a character the same name, and finds its own entry by it
+    CHECK(voice_name(0) == 0x200 && voice_name(1) == 0x101 && voice_name(2) == 0x102 && voice_name(3) == 0x100,
+          "names on a joined game: %x %x %x %x", voice_name(0), voice_name(1), voice_name(2), voice_name(3));
+    CHECK(voice_entry(0x200) == 0 && voice_entry(0x101) == 1 && voice_entry(0x102) == 2 && voice_entry(0x100) == 3,
+          "names a joined game takes");
+    CHECK(voice_entry(0x201) == NOBODY && voice_entry(0x300) == NOBODY && voice_entry(0x103) == NOBODY,
+          "a name that nobody has here");
+    for (uint32_t old = 0; old < 4; old++) CHECK(voice_taken(old) == NOBODY, "an older build's entry %u was used", old);
+    CHECK(voice_taken(0x100) == NOBODY && voice_taken(0x12340100) == NOBODY && voice_entry(0x1000) == NOBODY &&
+          voice_entry(0x104) == NOBODY && voice_entry(0x2ff) == NOBODY, "a number that is no name was used");
     // a companion's object names a story member here: it is the companion's, not another player's
     CHECK(get8(c1 + 0x1d8) == 1 && get8(p1 + 0x1d8) == 3, "the entries the objects were told");
     // a behaviour's movement input is left out for a companion's copy, not for the other player or a Skell
@@ -2322,6 +2365,7 @@ static void companions(void) {
     CHECK(party.returned == 2 && !memcmp(data[1], (void *)(uintptr_t)data_at(1), 0x748) &&
           !memcmp(data[2], (void *)(uintptr_t)data_at(2), 0x748), "this game's members: %d back", party.returned);
     CHECK(!owners(c1) && !owners(c2) && !owners(p1), "an object is still held");
+    CHECK(voice_taken(1) == 1 && voice_taken(0x564f0100) == 0x564f0100, "a soul voice's record was read with no session");
     save_of(after);
     CHECK(!memcmp(before, after, sizeof after), "the save's party list after it");
     CHECK(blocks == had, "%d blocks left", blocks - had);
@@ -2337,12 +2381,20 @@ static void companions(void) {
     for (int i = 0; i < 14; i++) read_object(c1), read_player(1), read_player(2), steps(3);
     CHECK(holder(1) == c1 && holder(2) == p2 && holder(3) == p1, "P3, C, P2, P1: %s", logged);
     CHECK(coop_players_shown() == 6, "shown %#x", coop_players_shown());
+    CHECK(voice_name(0) == 0x300 && voice_name(1) == 0x101 && voice_name(2) == 0x200 && voice_name(3) == 0x100,
+          "names with three players");
+    CHECK(voice_entry(0x300) == 0 && voice_entry(0x200) == 2 && voice_entry(0x100) == 3, "three players' names");
+    put64(GAME(0x1e0b150), GAME(VOICES_AT)), put32(GAME(VOICES_AT + 8), 1), put32(voice_state(0, 1), 1);
+    voices_given_up = 0, steps(100);
+    CHECK(!voices_given_up, "a joined game gave a voice up");
+    put64(GAME(0x1e0b150), 0), put32(voice_state(0, 1), 0);
 
     // the owner leaves: its player and its companion go, this game's members come back
     member(1, 0);
     steps(30);
     CHECK(held == 4 && in_entry(1) && !holder(1) && in_entry(3) == 0 && holder(2) == p2, "the owner left: held %#x",
           held);
+    CHECK(!voice_name(1) && !voice_name(3), "a story member that only this game shows was named");
     coop_game_room(0, 0);
     steps(30);
     CHECK(log_has("has ended after") && !held, "the end: %s", logged);
@@ -2357,6 +2409,27 @@ static void owner_companions(void) {
     uint64_t c1 = object_at(COMPANION_OBJECT + 1), c2 = object_at(COMPANION_OBJECT + 2);
     CHECK(holder(3) == p2 && party.companions_made == 2 && holder(1) == c1 && holder(2) == c2, "shown: %s", logged);
     CHECK(get8(c1 + 0x1d8) == 1 && get8(c2 + 0x1d8) == 2 && owners(c1) == 2, "the companions' objects");
+    CHECK(voice_name(0) == 0x100 && voice_name(1) == 0x101 && voice_name(2) == 0x102 && voice_name(3) == 0x200,
+          "names on the owner's game");
+    CHECK(voice_entry(0x100) == 0 && voice_entry(0x101) == 1 && voice_entry(0x102) == 2 && voice_entry(0x200) == 3 &&
+          voice_entry(0x103) == NOBODY, "names the owner takes");
+    // a line that its character never says is given up, so that others can speak; one that is said is left alone
+    put64(GAME(0x1e0b150), GAME(VOICES_AT));
+    for (unsigned e = 0; e < 4; e++) put32(GAME(VOICES_AT + 8 + 0x410 * e), 1);
+    voices_given_up = 0;
+    put32(voice_state(3, 16), 1), put32(voice_state(1, 1), 1), steps(40);
+    CHECK(!voices_given_up, "a voice was given up at once");
+    put32(voice_state(1, 1), 2), steps(35);
+    CHECK(!voices_given_up, "a voice was given up too early");
+    steps(10);
+    CHECK(voices_given_up == 1 && get32(voice_state(3, 16)) == 4 && get32(voice_state(1, 1)) == 2, "%d given up", voices_given_up);
+    put32(voice_state(3, 16), 1), steps(40);
+    CHECK(voices_given_up == 1, "the next line did not get its own time");
+    steps(45);
+    CHECK(voices_given_up == 2, "the next line was not given up");
+    put32(GAME(VOICES_AT + 8 + 0x410 * 2), 0), put32(voice_state(2, 5), 1), steps(100);
+    CHECK(voices_given_up == 2, "a character without voices was asked");
+    put64(GAME(0x1e0b150), 0), memset((void *)(uintptr_t)GAME(VOICES_AT), 0, 0x1100);
     CHECK(party.told_companion == 2 && !get8(c1 + 0x560) && !get8(c2 + 0x560), "their first data made a new version");
     int updates = party.updates;
     steps(1);
@@ -4220,6 +4293,7 @@ static void facial_crowd(void) {
           (unsigned long long)record_goes(entry, ~0ull));
     for (unsigned e = 0; e < 6; e++)
         if (e != entry) CHECK(record_goes(e, ~0ull) == ~0ull && record_goes(e, 1) == 1, "entry %u's records were sent on", e);
+    CHECK(voice_name(entry) == 0x200 && voice_entry(0x200) == entry, "station 2's player, by name");
     unsigned first = face_built(0xa000, (int)entry);
     for (unsigned i = 0; i < 80; i++) {
         face_built(0x10000 + 0x100 * i, 0);

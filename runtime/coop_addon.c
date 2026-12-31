@@ -95,6 +95,9 @@ static struct {
     atomic_int opening;     // begin is at it: up before it asks whether a mod keeps the room out (mod_room.h)
 } g;
 
+// The F1 menu's Leave the squad: what it reads (COOP_SQUAD_, written under the lock), and what it asks of the next poll.
+static atomic_int squad, leave_asked;
+
 // The leave at the game's end (coop_addon_exit). Not in `g`: the thread serves every room of the process.
 enum { EXIT_WAIT_MS = 500 };    // a leave takes the transport's two threads one receive wait each, about 20 ms
 static atomic_int exit_asked;   // set with no lock held: the asker can be a signal handler on the waiting thread
@@ -193,6 +196,7 @@ static void squad_off(void) {
     if (g.told_on) online_ext_session(0);
     g.told_on = 0;
     if (g.code_told) tell_passcode(NULL);
+    atomic_store(&squad, COOP_SQUAD_NONE);
     atomic_store(&g.live, 0);
 }
 
@@ -223,6 +227,12 @@ static void again_fail(const char *why) {
     else say_ended(0), squad_off();
 }
 
+// Who makes the room again when its creator goes: 0 when fewer than two members are left, and the squad ends.
+static unsigned heir_of(unsigned roster, unsigned creator) {
+    unsigned left = roster & ~(creator ? 1u << (creator - 1) : 0);
+    return left & (left - 1) ? coop_next_creator(roster, creator) : 0;
+}
+
 // An end that was the creator going, with two or more games left: the room is to be made again. 0: it is over.
 static int again_plan(unsigned reason) {
     if (coop_couch_half()) return 0;    // the split screen makes its room again itself (couch_again)
@@ -232,9 +242,8 @@ static int again_plan(unsigned reason) {
         !(reason == COOP_HUB_NOT_MEMBER && !g.room.invite.count))
         return 0;
     CoopSessionLast last = coop_session_last(g.session);
-    unsigned next = coop_next_creator(last.roster, last.creator);
-    unsigned left = next ? last.roster & ~(1u << (last.creator - 1)) : 0;
-    if (!(left & (left - 1))) return 0;     // fewer than two bits
+    unsigned next = heir_of(last.roster, last.creator);
+    if (!next) return 0;
     uint64_t now = plat_now_ms();
     g.restart.on = 1;
     g.restart.next = next;
@@ -668,8 +677,7 @@ static int addon_join(const char *passcode) {
 
 // The card's wait timed out, or the details screen's Leave button. A wait that timed out is closed, so its answer
 // is dropped here and on_session reports nothing for it.
-static void addon_leave(void) {
-    plat_mutex_lock(&g.lock);
+static void leave_room(void) {   // the lock is held
     int up = g.session && coop_session_state(g.session) != COOP_SESSION_IDLE;
     if (up || g.restart.on) {
         rt_log("coop: leaving the room on port %u", up ? g.port : g.restart.room.port);
@@ -679,6 +687,10 @@ static void addon_leave(void) {
         if (up) coop_session_leave(g.session);
         else squad_off();
     }
+}
+static void addon_leave(void) {
+    plat_mutex_lock(&g.lock);
+    leave_room();
     plat_mutex_unlock(&g.lock);
 }
 
@@ -747,6 +759,25 @@ static void start_from_settings(void) {
     }
 }
 
+// Only a squad the screens were told of: leaving while a card waits for its answer is that card's own.
+static void squad_note(void) {
+    int now = COOP_SQUAD_NONE;
+    if (g.told_on) {
+        now = COOP_SQUAD_JOINED;
+        unsigned self = coop_session_self(g.session);
+        if (g.restart.on) {
+            if (g.restart.mine) now = COOP_SQUAD_ENDS;     // the others wait for the room this game makes
+        } else if (coop_session_creator(g.session) == self) {
+            now = heir_of(coop_roster_mask(g.session), self) ? COOP_SQUAD_GOES_ON : COOP_SQUAD_ENDS;
+        }
+    }
+    atomic_store(&squad, now);
+}
+int coop_addon_squad(void) { return atomic_load(&squad); }
+void coop_addon_ask_leave(void) {
+    if (atomic_load(&squad) != COOP_SQUAD_NONE) atomic_store(&leave_asked, 1);
+}
+
 void coop_addon_poll(void) {
     if (!g.registered) return;
     if (atomic_load_explicit(&g.start_read, memory_order_relaxed) &&
@@ -757,10 +788,13 @@ void coop_addon_poll(void) {
         atomic_store(&g.start_read, 1), start_from_settings();
         if (atomic_load(&g.start_read)) atomic_store(&g.retry, 0);   // a room by now, or no later try
     }
+    // Before the session's poll tells of a new room, so what was asked of an earlier squad never reaches it.
+    if (atomic_exchange(&leave_asked, 0) && g.told_on) leave_room();
     if (g.session) coop_session_poll(g.session);
     if (g.restart.on) again_step();
     if (g.session) tell_addresses();
     if (g.count_due && g.session && coop_roster_count(g.session) != g.count_shown) show_count();
+    squad_note();
     plat_mutex_unlock(&g.lock);
 }
 

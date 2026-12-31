@@ -436,6 +436,15 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_COOP_ADDRESS_NONE] = "None",
     [UI_MENU_COOP_ADDRESS_PROMPT] = "Your VPN or public address, up to three with commas (empty: none)",
     [UI_MENU_COOP_ADDRESS_BAD] = "Not an address: kept as before.",
+    [UI_MENU_COOP_LEAVE] = "Leave the squad",
+    [UI_MENU_COOP_LEAVE_DESC] = "Leaves the co-op squad you are in, and you go on in your own world. Use it when a story boss "
+                                "doesn't appear or the game's own menu doesn't open. It asks first.",
+    [UI_MENU_COOP_LEAVE_NONE] = "You aren't in a squad", [UI_MENU_COOP_LEAVE_SPLIT] = "Not in split screen",
+    [UI_MENU_COOP_LEAVE_JOINED] = "Leave the squad?\nYou go on in your own world. While the squad is up, you can join it again with its invite.",
+    [UI_MENU_COOP_LEAVE_ENDS] = "Leave the squad?\nIt is yours, so it ends for everyone in it.",
+    [UI_MENU_COOP_LEAVE_GOES_ON] = "Leave the squad?\nIt is yours. The next player in line takes it over, "
+                                   "if the others can reach them.",
+    [UI_MENU_COOP_LEAVE_YES] = "Leave",
     [UI_MENU_GRASS] = "Grass distance",
     [UI_MENU_GRASS_DESC] = "How far from the camera grass loads and is drawn. Original keeps the game's ranges (10 to 90 m "
                            "per grass layer); higher values multiply them, so grass appears further away and its denser "

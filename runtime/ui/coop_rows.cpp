@@ -15,6 +15,7 @@
 extern "C" {
 #include "cfg.h"
 #include "coop_addon.h"
+#include "coop_couch.h"
 #include "platform/platform.h"
 #include "swkbd.h"
 // host.h pulls in cpu.h, which is C only: the one function needed from it, as declared there.
@@ -123,4 +124,46 @@ void coop_rows_draw(UiTextId off) {
                    menu_text(address && *address ? UI_MENU_COOP_ADDRESS_SET : UI_MENU_COOP_ADDRESS_NONE)))
         entry_open(ROW_ADDRESS);
     bad_note(ROW_ADDRESS);
+}
+
+bool coop_leave_row(void) {
+    // In split screen a room that ends is made again by itself, but not one that was left: the two halves would stay apart.
+    const bool split = coop_couch_half() != 0, off = split || coop_addon_squad() == COOP_SQUAD_NONE;
+    if (off) opt_disable_next(split ? UI_MENU_COOP_LEAVE_SPLIT : UI_MENU_COOP_LEAVE_NONE);
+    return opt_button("##coop_leave", UI_MENU_COOP_LEAVE, UI_MENU_COOP_LEAVE_DESC) && !off;
+}
+
+// Cancel has the cursor first, so a press too many changes nothing. The words follow the squad as it is now: a member
+// can come or go, or the squad end, while the question is up.
+bool coop_leave_window(bool open) {
+    if (open) ImGui::OpenPopup("##coop_leave_confirm");
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal("##coop_leave_confirm", nullptr,
+                                ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize))
+        return false;
+    const int squad = coop_addon_squad();
+    const UiTextId words = squad == COOP_SQUAD_ENDS      ? UI_MENU_COOP_LEAVE_ENDS
+                           : squad == COOP_SQUAD_GOES_ON ? UI_MENU_COOP_LEAVE_GOES_ON
+                                                         : UI_MENU_COOP_LEAVE_JOINED;
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 24.0f * ImGui::GetFontSize());
+    ImGui::TextUnformatted(menu_text(words));
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    const char *yes = menu_text(UI_MENU_COOP_LEAVE_YES), *no = menu_text(UI_MENU_RESET_NO);
+    const float yes_w = ImGui::CalcTextSize(yes).x, no_w = ImGui::CalcTextSize(no).x;
+    const ImVec2 size((yes_w > no_w ? yes_w : no_w) + ImGui::GetStyle().FramePadding.x * 4, 0);
+    bool close = ImGui::Button(no, size) || squad == COOP_SQUAD_NONE;
+    if (ImGui::IsWindowAppearing()) ImGui::SetItemDefaultFocus();
+    ImGui::SameLine();
+    if (ImGui::Button(yes, size)) {
+        rt_log("menu: co-op: leave the squad");
+        coop_addon_ask_leave();
+        close = true;
+    }
+    if (close || ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
+        ImGui::CloseCurrentPopup();
+        opt_focus_key("##coop_leave");
+    }
+    ImGui::EndPopup();
+    return true;
 }

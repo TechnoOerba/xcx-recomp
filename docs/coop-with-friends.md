@@ -94,6 +94,9 @@ a stream.
   ended, up to 30 seconds, then join again.
 - **Far from the host?** The enemies are where the host is. **Online > Return to Squad Leader** in the main menu takes you
   back.
+- **Want to stop?** Press **F1 > Game > Leave the squad**. It asks first, and then you go on in your own world. It also
+  works where the game's own menu doesn't open. If you joined, you can join again with the squad's current invite. If the
+  squad is yours, see [When the host leaves](#when-the-host-leaves).
 - **A new squad has a new invite.** Old ones don't work.
 
 ## When the host leaves

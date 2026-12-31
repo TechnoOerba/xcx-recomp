@@ -1245,6 +1245,7 @@ static void tab_game(float scale) {
     opt_begin("##game", scale);
     uint64_t total = 0, session = 0;
     bool stats = playtime_get(&total, &session) && opt_button("##stats", UI_MENU_STATS, UI_MENU_PLAY_TIME_DESC);
+    bool leave = false;   // Leave the squad was pressed
     static const char *const style_values[] = {"game", "classic"};   // this menu's look (ui/menu_look.h)
     const char *style_names[] = {menu_text(UI_MENU_STYLE_GAME), menu_text(UI_MENU_STYLE_CLASSIC)};
     opt_choice_list("XCX_MENU_STYLE", UI_MENU_STYLE, style_values, style_names, sizeof style_values / sizeof *style_values,
@@ -1305,6 +1306,7 @@ static void tab_game(float scale) {
             if (off != UI_TEXT_COUNT) opt_disable_next(off);
             opt_choice_list("XCX_COOP_PLAYERS", UI_MENU_COOP_PLAYERS, players, player_names, 3, UI_MENU_COOP_PLAYERS_DESC);
             coop_rows_draw(off);
+            leave = coop_leave_row();
         }
         bool coop_real = mode_cur == ONLINE_COOP && online_addon_serves_squad();
         UiTextId sim_unused = !sim_online_available()  ? UI_MENU_NEEDS_GAME_200
@@ -1347,6 +1349,7 @@ static void tab_game(float scale) {
     opt_toggle("XCX_WHATS_NEW", UI_WN_ROW, UI_WN_ROW_DESC);   // What's new after an update: also under the launcher
     opt_end();
     stats_window(stats, total, session);
+    if (coop_leave_window(leave)) g_modal = true;
 }
 
 // Sound: the volume, the speaker setup (stereo or 5.1), the voices' language, when a fight changes the music and whether

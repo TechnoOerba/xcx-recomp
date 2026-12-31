@@ -33,8 +33,14 @@ under Online mode: **Co-op players** (the game's own create window has no choice
 computers**, **Port** and **Address**. **Port** and **Address** open the text entry. **Port** shows the port the next
 room takes, or that it takes any free one. **Address** shows only whether one is set, so that it stays out of
 screenshots. An entry that is not a port or an address is refused and the setting stays.
-The rows show only with the add-on registered, and are grayed in Online mode Off and Simulated. A room keeps its seats
-until it ends; a join past them is turned away as a full room. How to use them:
+**Leave the squad**, under them, does what the details screen's Leave does, for the places where the game's menu doesn't
+open. It asks first, in words that fit who leaves (`coop_addon_squad`): a member, the owner of a room that ends with it,
+or one whose room the next in line makes again. The press only asks (`coop_addon_ask_leave`); the next poll leaves, so
+the menu never waits for the session's lock. The row is grayed outside a squad, and in split screen: a room that was left
+is not made again there, so the two games would stay apart.
+
+The rows show only with the add-on registered, and all but Leave the squad are grayed in Online mode Off and Simulated.
+A room keeps its seats until it ends; a join past them is turned away as a full room. How to use them:
 [playing co-op with friends](../coop-with-friends.md).
 
 A port that can't be opened is told on the screen, with its number: the failure window of the create card, or a toast
@@ -219,6 +225,9 @@ a room are sessions the test opens beside the add-on's. No game files.
   `coop_start` and a room that starts again), a value that is no port is ignored; a room open to other computers takes
   24872 without one, a room on this computer any free port; the next in line keeps the value it had at the join;
 - what the F1 menu's **Port** and **Address** rows accept, and what the **Port** row shows;
+- **Leave the squad**: what the menu is told in no squad, while a card waits, as a member and as the creator with one and
+  with two others; the poll leaves, with no toast; the room a member left stays up, and it can join again;
+  while a room is made again, by this game or another; what was asked of an earlier squad never reaches the next;
 - the join card: into another game's room; the room's end reaches the screens; a second session in the same process;
 - a mod that isn't for co-op: create, join and both kinds of `coop_start` are refused with the reason, once;
 - passcodes that name no room, a room that does not answer (the game's own message) and a full room (its words);

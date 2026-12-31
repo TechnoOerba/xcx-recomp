@@ -2582,6 +2582,42 @@ static void joiner_companion_skells(void) {
     CHECK(blocks == had, "%d blocks left", blocks - had);
 }
 
+// The lead of the owner's party passes from a member who has a Skell to one who has none: that Skell goes as the player's
+// (state 2) and is there as the companion's in the same update. It is built once the player's copy no longer stands, or
+// after 5 s when that copy does not go.
+static void joiner_lead_passes(int stays) {
+    int had = blocks;
+    memset(&sk, 0, sizeof sk);
+    party_reset(1u << 1 | 1u << 2);
+    sk.loaded = 1;
+    joined_room(2, 2);
+    uint64_t c = companion_arrives(1, 1);
+    arrives(1);
+    for (int i = 0; i < 14; i++) read_object(c), read_player(1), steps(3);
+    unsigned e = (unsigned)entry_of(1);
+    CHECK(holder(1) == c && e && e != 1, "the owner in entry %u, its companion in entry 1: %s", e, logged);
+    uint64_t player = skell_arrives(1);
+    read_skell(1);
+    for (int i = 0; i < 12 && !skell_at(e); i++) steps(1);
+    steps(2);
+    CHECK(sk.built == 1 && coop_u64(skell_at(e), 0x1c8) == player, "the player's Skell stands: %s", logged);
+    put16(player + 0x64, 2);
+    uint64_t k = companion_skell_arrives(1, 1);
+    CHECK(!read_skell_object(k), "the read goes on");
+    steps(3);
+    CHECK(sk.built == 1 && !skell_at(1), "built while the player's copy still stands: %d", sk.built);
+    CHECK(get32(player + 0x1bb0) == 2, "the player's object was not asked to let its copy go: %u", get32(player + 0x1bb0));
+    if (stays) clock_ms += 5000;
+    else put32(entry_at(e) + 0x10, 0);
+    steps(3);
+    CHECK(sk.built == 2 && skell_at(1) && coop_u64(skell_at(1), 0x1c8) == k, "the companion's was not built %s: %d",
+          stays ? "after 5 s" : "once the copy had gone", sk.built);
+    coop_game_room(0, 0);
+    steps(30);
+    CHECK(log_has("has ended after"), "the end: %s", logged);
+    CHECK(blocks == had, "%d blocks left", blocks - had);
+}
+
 // The owner's clock and weather: the owner sends them to every other game in the session, again when they change and
 // once a second; the others take them only from the owner, only once their player stands in the world, with the game's
 // own routines, and only what differs.
@@ -4728,6 +4764,8 @@ int main(void) {
     owner_companions();
     owner_companion_skells();
     joiner_companion_skells();
+    joiner_lead_passes(0);
+    joiner_lead_passes(1);
     world_state();
     range();
     travel_with_owner();

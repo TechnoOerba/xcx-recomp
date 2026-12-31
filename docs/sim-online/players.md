@@ -183,7 +183,10 @@ stands here and once the entry's record is a network member's (the game names th
 built in the same frames get the same heap group, so one is built at a time, the next once the first has loaded its
 files (main+0x1fb248). A Skell of this game's own that still stands in an entry the other player now holds is asked to
 go first (main+0x1ef7e0), and the build waits for it, 5 s at most: the game would give the new Skell that Skell's heap
-group while it still stands. After a world reset that removed a built Skell, the object asks for it again (bit 3 of
+group while it still stands. For the same reason the build waits, 5 s at most, while an object whose owner reports its
+Skell gone (state 2) still has its copy standing here: when the lead passes from a member who has a Skell to one who has
+none, that Skell goes as the player's and comes back at once as a companion's, and built in the same frame it never
+loads and stays invisible. After a world reset that removed a built Skell, the object asks for it again (bit 3 of
 +0x66).
 
 In the game over a link that loses 10% of datagrams each way (60 ms): the owner boards, fast travels riding, fights from

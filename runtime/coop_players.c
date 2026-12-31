@@ -123,8 +123,8 @@ enum { KEPT_EVENTS = 48 };
 typedef struct {
     CoopPair object;
     int built;                          // its Skell has stood here: a new world asks for it again
-    uint32_t leftover;                  // this game's own Skell that was asked to go from the entry, and when
-    uint64_t leftover_ms;
+    uint32_t leftover;                  // the Skell in the entry that has to go first: this game's own, or a copy
+    uint64_t leftover_ms;               // and since when
     // Riding (11b): whether the slot here rides as its player's game reports, and what was done to make it so.
     uint8_t wanted, attempts, woken;
     uint64_t mismatch_ms, next_ms;
@@ -1216,6 +1216,17 @@ static int leftover_gone(Cpu *c, Received *r, unsigned entry, uint64_t actor) {
     return 1;
 }
 
+// Whether the copy of a Skell that its owner reports gone still stands here: the object's own update asks it to go, which
+// takes effect in a later frame. Until then its heap group would be given to a Skell built now, whose model then never
+// loads: when the lead passes from a member who has a Skell to one who has none, the same Skell comes back at once as a
+// companion's. A copy that does not go holds the others back for 5 s at most.
+static int copy_going(Received *r, uint64_t actor) {
+    uint32_t handle = coop_u32(actor, ACTOR_HANDLE);
+    uint64_t now = plat_now_ms();
+    if (r->leftover != handle) r->leftover = handle, r->leftover_ms = now;
+    return now - r->leftover_ms < 5000;
+}
+
 // Whether a Skell's model has loaded its files, the game's own question (main+0x1fb248): until then its heap group is not
 // settled, and a second Skell built meanwhile gets the same group.
 static int skell_loaded(Cpu *c, uint64_t actor) {
@@ -1242,8 +1253,9 @@ static void skells_update(Cpu *c) {
             skell_drop(c, &received[s], 0);
             rt_log("coop: the Skell of %s is no longer shown by its owner", skell_of(s));
         }
-    // First what holds a build back: a Skell that was built and has not loaded yet, or a Skell of this game's own still
-    // standing in any entry a received Skell goes to (its heap group would be free for any new Skell).
+    // First what holds a build back: a Skell that was built and has not loaded yet, a copy whose owner reports it gone and
+    // that still stands, or a Skell of this game's own still standing in any entry a received Skell goes to (the heap group
+    // of the last two would be free for any new Skell).
     for (unsigned s = 1; s < BODIES; s++) {
         Received *r = &received[s];
         const Body *p = &bodies[s];
@@ -1253,7 +1265,7 @@ static void skells_update(Cpu *c) {
         uint16_t state = 0;
         coop_read(object + OBJECT_STATE, &state, sizeof state);
         if (actor && coop_u64(actor, ACTOR_HOLDER) == object) {
-            if (state != 2 && !skell_loaded(c, actor)) busy = 1;
+            if (state == 2 ? copy_going(r, actor) : !skell_loaded(c, actor)) busy = 1;
         } else if (state != 2 && !leftover_gone(c, r, p->entry, actor)) {
             clear = 0;
         }

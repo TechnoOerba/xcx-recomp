@@ -148,7 +148,8 @@ Stored values go by the setting's id and the option's id. To change one without 
   that is left out and says why, up to 20 of them. A `mod.json` that can't be read to its end gives no old names.
 
 This works for a settings page in `mod.json` and for one a script registers; `"was"` is in the mod's `mod.json` either way.
-It covers settings only: a mod can't change its own id this way.
+What a save keeps for the mod (flags, rewards, values of the rules, a WebAssembly mod's store, feats) has old names in the same
+`"was"`: `docs/mod-state.md`, "Renaming a saved value". A mod can't change its own id this way.
 
 ### Feeding a feature: `@setting:` in options
 

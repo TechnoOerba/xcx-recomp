@@ -45,7 +45,7 @@ class ModState(unittest.TestCase):
                         f'-I{rt / "platform"}', str(ROOT / 'tests/mod_state_check.c'), str(rt / 'collect_box.c'),
                         # "@setting:" options read the mod's settings page (runtime/mod_data_pages.c)
                         str(rt / 'mod_data_pages.c'), str(rt / 'mod_page.c'), str(rt / 'mod_settings.c'),
-                        str(rt / 'mod_was.c'), str(rt / 'folder_json.c'), str(rt / 'mod_store.c'),
+                        str(rt / 'mod_was.c'), str(rt / 'mod_saved_names.c'), str(rt / 'folder_json.c'), str(rt / 'mod_store.c'),
                         str(rt / 'mod_in_play.c'),
                         str(rt / f'platform/{plat}.c'), str(rt / 'platform/common.c'), *libs, '-o', str(cls.exe)],
                        check=True)
@@ -1204,6 +1204,205 @@ class ModState(unittest.TestCase):
                          {'flags': {'cache': 1, 'found': 1, 'new': 1, 'visits': 201}, 'rewards': {}, 'values': {'logic/kills': 12},
                           'version': '1.1.0'})   # (a name no longer declared is written with the flags and read from either)
         self.assertNotIn('_undeclared', self.state()['mods'])
+
+    # ---- saved values an update renames: "was" (runtime/mod_saved_names.c)
+
+    # 1.0.0 is SHOAL. 1.1.0 and 1.2.0 call its flag visits "calls", then "tours", its reward cache "hoard" and its value kills
+    # "defeats", then "wins"
+    def renamed(self, version='1.2.0', **more):
+        last = version == '1.2.0'
+        flag, value = ('tours', 'wins') if last else ('calls', 'defeats')
+        was = {'flags': {flag: ['calls', 'visits'] if last else ['visits']}, 'rewards': {'hoard': ['cache']},
+               'values': {value: ['defeats', 'kills'] if last else ['kills']}}
+        return self.shoal(version, flags=[self.SHOAL['flags'][0], {'name': flag, 'type': 8, 'id': FLAG + 41}],
+                          rewards=[{'name': 'hoard', 'index': REWARD + 9}], logic={'values': {value: {'keep': 'save'}}, 'rules': []},
+                          **{'was': was, **more})
+
+    def shoal_reads(self, value, *more, time=1000):
+        """What the mod in place reads of the save, before it does the rest: its flag visits, its value and its reward."""
+        out = self.run_script(*self.load(time=time), 'present 10', f'get 8 {FLAG + 41}', f'vget shoal logic/{value}', *more)
+        self.assertFalse([x for x in out if 'was.' in x], out)
+        return self.answers(out, 'get')[0][1], self.answers(out, 'vget')[0][1]
+
+    def test_renamed_values_go_on_forward_and_back(self):
+        """Counted on by every version in turn: none starts again, and the save has one entry for each."""
+        section = self.shoal_save()
+        time = 1000
+        # 1.0.0 to 1.2.0 (a version skipped), back to 1.0.0, 1.1.0, 1.2.0, 1.1.0, 1.0.0, 1.2.0
+        steps = ('1.2.0', '1.0.0', '1.1.0', '1.2.0', '1.1.0', '1.0.0', '1.2.0')
+        for k, version in enumerate(steps):
+            with self.subTest(step=k, version=version):
+                self.shoal() if version == '1.0.0' else self.renamed(version)
+                value = {'1.0.0': 'kills', '1.1.0': 'defeats', '1.2.0': 'wins'}[version]
+                self.assertEqual(self.shoal_reads(value, f'set 8 {FLAG + 41} {201 + k}', f'vset shoal logic/{value} {13 + k}',
+                                                  *self.save(time=time + 1), time=time), (str(200 + k), str(12 + k)))
+                time += 1
+                self.assertEqual(self.state()['mods']['shoal'], {**section, 'version': version, 'values': {'logic/kills': 13 + k},
+                                                                 'flags': {'found': 1, 'visits': 201 + k}})
+                out = self.run_script(*self.load(time=time), 'present 10', f'reward {REWARD + 9} 0')
+                self.assertEqual(self.answers(out, 'reward'), [['4']])   # claimed
+
+    def test_a_save_begun_on_the_new_version_is_read_by_the_old_one(self):
+        self.renamed()
+        self.run_script(f'set 8 {FLAG + 41} 3', f'reward {REWARD + 9} 0', 'vset shoal logic/wins 4', *self.save())
+        self.assertEqual(self.state()['mods']['shoal'], {'flags': {'visits': 3}, 'rewards': {'cache': 1}, 'values': {'logic/kills': 4},
+                                                         'version': '1.2.0'})
+        self.shoal()
+        self.assertEqual(self.shoal_reads('kills'), ('3', '4'))
+
+    def test_a_rename_that_came_out_without_was(self):
+        """1.1.0 forgot it, so a save has both names: the newest counts, and the other stays as it is."""
+        self.shoal_save()
+        self.renamed('1.1.0', was={})
+        self.assertEqual(self.shoal_reads('defeats', f'set 8 {FLAG + 41} 7', 'vset shoal logic/defeats 5', *self.save(time=1001)), ('0', '0'))
+        self.renamed()
+        self.assertEqual(self.shoal_reads('wins', f'set 8 {FLAG + 41} 8', 'vset shoal logic/wins 6', *self.save(time=1002), time=1001), ('7', '5'))
+        section = self.state()['mods']['shoal']
+        self.assertEqual((section['flags'], section['values']),
+                         ({'found': 1, 'visits': 200, 'calls': 8}, {'logic/kills': 12, 'logic/defeats': 6}))
+        self.renamed('1.1.0', was={})
+        self.assertEqual(self.shoal_reads('defeats', time=1002), ('8', '6'))
+
+    def test_renamed_while_the_mod_is_off_and_in_every_slot(self):
+        for n in (1, 2, 3):
+            self.shoal()
+            self.run_script(f'set 8 {FLAG + 41} {n}', f'vset shoal logic/kills {10 * n}', *self.save(f'gamedata0{n}', 1000 * n))
+        before = self.state('gamedata02')['mods']['shoal']
+        self.enable('isle')
+        self.run_script(*self.load('gamedata02', 2000), 'present 10', *self.save('gamedata02', 2001))
+        self.renamed()
+        self.enable('isle')
+        self.run_script(*self.load('gamedata02', 2001), 'present 10', *self.save('gamedata02', 2002))
+        self.assertEqual(self.state('gamedata02')['mods']['shoal'], before)
+        self.enable('isle', 'shoal')
+        for n, time in ((1, 1000), (2, 2002), (3, 3000)):
+            out = self.run_script(*self.load(f'gamedata0{n}', time), 'present 10', f'get 8 {FLAG + 41}', 'vget shoal logic/wins')
+            self.assertEqual((self.answers(out, 'get'), self.answers(out, 'vget')), ([['1', str(n)]], [['1', str(10 * n)]]))
+
+    def test_renamed_while_the_game_runs(self):
+        """Forward and back in one session, with a change not saved yet each time."""
+        self.shoal_save()
+        v1, v2 = self.shoal(), self.renamed()
+        self.shoal()
+        ask = f'get 8 {FLAG + 41}'
+        out = self.run_switching([*self.load(), 'present 30', f'set 8 {FLAG + 41} 201', 'vset shoal logic/kills 13',
+                                  f'update {v2}', 'reload', 'present 60', ask, 'vget shoal logic/wins', f'set 8 {FLAG + 41} 202', 'vset shoal logic/wins 14',
+                                  f'update {v1}', 'reload', 'present 60', ask, 'vget shoal logic/kills', *self.save(time=1100)])
+        self.assertEqual((self.answers(out, 'get'), self.answers(out, 'vget')), ([['1', '201'], ['1', '202']], [['1', '13'], ['1', '14']]))
+        self.assertEqual(self.state()['mods']['shoal'], {'flags': {'found': 1, 'visits': 202}, 'rewards': {'cache': 1},
+                                                         'values': {'logic/kills': 14}, 'version': '1.0.0'})
+
+    def test_what_the_game_sets_during_a_load_counts_under_any_name(self):
+        self.shoal_save()
+        self.renamed('1.1.0', was={})
+        self.run_script(*self.load(), 'present 10', f'set 8 {FLAG + 41} 7', *self.save(time=1001))   # visits 200, calls 7
+        self.renamed()
+        out = self.run_script('title', 'present 5', 'read gamedata01', f'set 8 {FLAG + 41} 9', 'present 10', 'time 1001', 'present 5', 'world',
+                              'present 5', f'get 8 {FLAG + 41}')
+        self.assertEqual(self.answers(out, 'get'), [['1', '9']])
+
+    def test_a_store_key_and_a_value_of_the_rules_moved_to_the_store(self):
+        self.shoal_save()
+        self.shoal('2.0.0', was={'store': {'zone/best': [{'values': 'kills'}], 'n': ['m']}})
+        out = self.run_script('publish', *self.load(), 'present 200', 'sget shoal zone/best 77', 'sset shoal zone/best 13', 'sget shoal n 77',
+                              'sset shoal n 1', *self.save(time=1001))
+        self.assertEqual((self.answers(out, 'sget'), self.answers(out, 'sset')), ([['12'], ['77']], [['1'], ['1']]))
+        self.assertEqual(self.state()['mods']['shoal']['values'], {'logic/kills': 13, 'store/m': 1})
+        self.shoal('2.1.0', logic={'values': {'kills': {'keep': 'save'}}, 'rules': []}, was={'values': {'kills': [{'store': 'm'}]}})
+        self.assertEqual(self.shoal_reads('kills', time=1001)[1], '13')   # its own name first
+
+    def test_a_feats_records_keep_together(self):
+        """A feat has its count, tier, dates and what was seen: all follow, under the owner of every mod's feats."""
+        self.shoal()
+        kept = {'shoal/hunts': 30, 'shoal/hunts.tier': 2, 'shoal/hunts.at1': 111, 'shoal/hunts.at2': 222, 'shoal/hunts.seen': 1}
+        self.run_script('owner feats', *[f'vset feats {k} {v}' for k, v in kept.items()], 'vset feats other/hunts 5', *self.save())
+        self.shoal('1.1.0', was={'feats': {'big-hunts': ['hunts']}})
+        out = self.run_script('owner feats', *self.load(), 'present 10', *[f'vget feats {k.replace("hunts", "big-hunts")}' for k in kept],
+                              'vget feats shoal/big-hunts.at3', 'vget feats other/big-hunts', 'vget feats shoal/big-hunts.more',
+                              'vset feats shoal/big-hunts 31', 'vset feats shoal/big-hunts.at3 333', *self.save(time=1001))
+        self.assertEqual(self.answers(out, 'vget'), [['1', str(v)] for v in kept.values()] + [['0', '0']] * 3)
+        self.assertEqual(self.state()['mods']['feats']['values'], {**kept, 'shoal/hunts': 31, 'shoal/hunts.at3': 333, 'other/hunts': 5})
+
+    def test_a_feat_whose_id_goes_on_from_a_renamed_one(self):
+        """"hunts.attack" is a feat of its own, whatever "hunts" was, and may have been renamed too."""
+        self.shoal()
+        self.run_script('owner feats', 'vset feats shoal/hunted 1', 'vset feats shoal/hunts.attack 2', 'vset feats shoal/charge 3', *self.save())
+        self.shoal('1.1.0', was={'feats': {'hunts': ['hunted'], 'hunts.fast': ['charge']}})
+        out = self.run_script('owner feats', *self.load(), 'present 10', *[f'vget feats shoal/{n}' for n in ('hunts', 'hunts.attack', 'hunts.fast', 'hunts.at12')],
+                              'vset feats shoal/hunts.attack 4', *self.save(time=1001))
+        self.assertEqual(self.answers(out, 'vget'), [['1', '1'], ['1', '2'], ['1', '3'], ['0', '0']])
+        self.assertEqual(self.state()['mods']['feats']['values'], {'shoal/hunted': 1, 'shoal/hunts.attack': 4, 'shoal/charge': 3})
+
+    def test_a_script_of_the_version_before_that_still_runs(self):
+        """After an update in play it asks by names that are old ones now, and finds what the save has."""
+        self.shoal()
+        self.run_script('publish', 'vset shoal store/a 12', *self.save())
+        self.shoal('1.2.0', was={'store': {'c': ['b', 'a']}})
+        out = self.run_script('publish', *self.load(), 'present 200', 'sget shoal b 77', 'sset shoal b 13', 'sget shoal c 77', *self.save(time=1001))
+        self.assertEqual(self.answers(out, 'sget'), [['12'], ['13']])
+        self.assertEqual(self.state()['mods']['shoal']['values'], {'store/a': 13})
+
+    def test_a_file_only_this_reader_refuses_says_so(self):
+        self.shoal('1.1.0', was={'flags': {'visits': ['tours']}}, note='two lines')
+        path = self.mods / 'shoal/mod.json'
+        path.write_bytes(path.read_bytes().replace(b'two lines', b'two\nlines'))
+        out = self.run_script('present 10')
+        self.assertTrue([x for x in out if "was: mod.json isn't strict JSON" in x], out)
+
+    def test_a_renamed_flag_still_marks_the_saves_that_need_the_mod(self):
+        self.shoal_save()
+        self.renamed(saves_need={'which': 'marked', 'flag': 'tours'})
+        self.run_script(*self.load(), 'present 10', *self.save(time=1001))
+        self.assertEqual(list(self.state()['needs']['mods']), ['shoal'])
+
+    def test_a_value_renamed_back(self):
+        """a, then b, then a again: with its own name last, a save begun on any of the three is read by all."""
+        versions = {'1': ('kills', {}), '2': ('wins', {'values': {'wins': ['kills']}}), '3': ('kills', {'values': {'kills': ['wins', 'kills']}})}
+        for first in versions:
+            time = 1000
+            for n, version in enumerate((first, *versions), 1):
+                name, was = versions[version]
+                self.shoal(version, logic={'values': {name: {'keep': 'save'}}, 'rules': []}, was=was)
+                play = [] if n == 1 else [*self.load(time=time), 'present 10', f'vget shoal logic/{name}']
+                out = self.run_script(*play, f'vset shoal logic/{name} {n}', *self.save(time=time + 1))
+                self.assertEqual(self.answers(out, 'vget'), [] if n == 1 else [['1', str(n - 1)]], (first, version))
+                time += 1
+            self.assertEqual(self.state()['mods']['shoal']['values'], {'logic/kills': 4})
+
+    def test_forget_takes_a_renamed_value_too(self):
+        self.shoal_save()
+        self.renamed()
+        self.assertEqual(self.shoal_reads('wins', 'forget shoal', f'get 8 {FLAG + 41}', 'vset shoal logic/wins 1', *self.save(time=1001)), ('200', '12'))
+        self.assertEqual(self.state()['mods']['shoal'], {'flags': {}, 'rewards': {}, 'values': {'logic/kills': 1}, 'version': '1.2.0'})
+
+    def test_mistakes_in_was_cost_their_entry(self):
+        """Each is said with its place, and the entries beside it count."""
+        self.shoal_save()
+        kills = {'values': {'wins': ['kills']}}
+        cases = [
+            ({'flags': {'nobody': ['visits']}}, 'was.flags.nobody: the mod declares no such flag'),
+            ({'flags': {'found': ['visits'], 'calls': ['visits']}}, 'was.flags.calls: an old name is there twice'),
+            ({'flags': {'calls': ['found']}}, 'was.flags.calls: an old name is still in use'),
+            ({'flags': {'calls': ['cache']}}, 'was.flags.calls: an old name is still in use'),   # flags and rewards share their names
+            ({'flags': {'calls': 'visits'}}, 'was.flags.calls: not a list of old names'),
+            ({'flags': {'calls': ['collect/melon']}}, 'was.flags.calls: an old name is one a row or a region has'),
+            ({'flags': {'calls': [{'values': 'kills'}]}}, 'was.flags.calls: an old name is a text'),
+            ({'flags': {'calls': [4]}}, 'was.flags.calls: an old name is not a name'),
+            ({'flags': {'calls': [f'old{i}' for i in range(9)]}}, 'was.flags.calls: 8 old names at most'),
+            ({'flags': 3}, 'was.flags: not an object'),
+            ({'flag': {'calls': ['visits']}}, 'was.flag: unknown key'),
+            ({'rewards': {'visits': ['x']}}, 'was.rewards.visits: the mod declares no such reward'),
+            ({'values': {**kills['values'], 'streak': ['x']}}, 'was.values.streak: the rules keep no such value with the save'),
+            ({'values': {**kills['values'], 'Wins': ['x']}}, 'was.values.Wins: not a name'),
+            ({'store': {'b': ['a b']}}, 'was.store.b: an old name is not a name'),
+        ]
+        for was, line in cases:
+            with self.subTest(line):
+                self.shoal('1.1.0', flags=[self.SHOAL['flags'][0], {'name': 'calls', 'type': 8, 'id': FLAG + 41}], was={**kills, **was},
+                           logic={'values': {'wins': {'keep': 'save'}, 'streak': {}}, 'rules': []})
+                out = self.run_script(*self.load(), 'present 10', 'vget shoal logic/wins', f'get 1 {FLAG + 40}')
+                self.assertTrue([x for x in out if line in x], out)
+                self.assertEqual((self.answers(out, 'vget'), self.answers(out, 'get')), ([['1', '12']], [['1', '1']]))
 
     # ---- leaving a mod's land
 

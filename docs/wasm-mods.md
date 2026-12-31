@@ -72,7 +72,7 @@ shared("chain", &chain, sizeof chain);     // in draw: how many bytes came
 - **The store** holds whole numbers from 0 to 4294967295 under names the module makes up, so unlike flags they need no list in `mod.json`. It is written
   when the player saves, beside the save ([mod-state.md](mod-state.md)), and belongs to that save: read it again in `on_save_loaded`, or when you need it.
   A number set is there for the next `store_get`. A save that never had the key gives the second argument, so "never set" and 0 are
-  two things.
+  two things. To rename a key, give its old name in `mod.json` ([mod-state.md](mod-state.md), "Renaming a saved value").
 - While the mod is off, or its folder is gone, what it kept stays in the save. No other mod can read it.
 - Without a save in play, as in `init` when the game starts or at the title screen, a get gives its second argument and a set is refused.
 - **Shared blocks** are for the parts of a mod, the script, `draw` and the [page](mod-screens.md), which have a memory each. Each gives bytes a name with `share`, and each

@@ -289,8 +289,31 @@
     "was-name": {"kind": "id", "wrong": "entry", "max": 64, "object": "was-name-object"},
     "was-names": {"kind": "list", "wrong": "entry", "over": "cut", "max": 8, "item": "was-name"},
     "was-settings": {"kind": "map", "wrong": "entry", "item": "was-names"},
-    "was": {"x-note": "Old names of settings and options: runtime/mod_was.c. A mistake costs its own entry. What needs the settings page (a name it doesn't have, one still in use) is that file's own answer.", "kind": "object", "wrong": "entry", "keys": {
-      "settings": {"takes": "was-settings"}
+    "was-saved-name": {"x-note": "Old names of what a save keeps: runtime/mod_saved_names.c.", "kind": "name", "wrong": "entry", "over": "entry", "min": 1, "max": 95},
+    "was-saved-names": {"kind": "list", "wrong": "entry", "over": "cut", "max": 8, "item": "was-saved-name"},
+    "was-saved": {"kind": "map", "wrong": "entry", "item": "was-saved-names"},
+    "was-value-id": {"kind": "id", "wrong": "entry", "max": 47},
+    "was-store-key": {"kind": "name", "wrong": "entry", "over": "entry", "min": 1, "max": 48},
+    "was-moved": {"kind": "object", "wrong": "entry", "keys": {
+      "values": {"takes": "was-value-id"},
+      "store": {"takes": "was-store-key"}
+    }},
+    "was-value": {"kind": "id", "wrong": "entry", "max": 47, "object": "was-moved"},
+    "was-value-names": {"kind": "list", "wrong": "entry", "over": "cut", "max": 8, "item": "was-value"},
+    "was-rule-values": {"kind": "map", "wrong": "entry", "item": "was-value-names"},
+    "was-stored": {"kind": "name", "wrong": "entry", "over": "entry", "min": 1, "max": 48, "object": "was-moved"},
+    "was-stored-names": {"kind": "list", "wrong": "entry", "over": "cut", "max": 8, "item": "was-stored"},
+    "was-store": {"kind": "map", "wrong": "entry", "item": "was-stored-names"},
+    "was-feat": {"kind": "id", "wrong": "entry", "max": 24},
+    "was-feat-names": {"kind": "list", "wrong": "entry", "over": "cut", "max": 8, "item": "was-feat"},
+    "was-feats": {"kind": "map", "wrong": "entry", "item": "was-feat-names"},
+    "was": {"x-note": "Old names of settings and options: runtime/mod_was.c, of what a save keeps: runtime/mod_saved_names.c. A mistake costs its own entry. What needs the settings page or the mod's own names (one it doesn't have, one still in use) is those files' own answer.", "kind": "object", "wrong": "entry", "keys": {
+      "settings": {"takes": "was-settings"},
+      "flags": {"takes": "was-saved"},
+      "rewards": {"takes": "was-saved"},
+      "values": {"takes": "was-rule-values"},
+      "store": {"takes": "was-store"},
+      "feats": {"takes": "was-feats"}
     }},
     "top-id": {"kind": "id", "wrong": "names", "max": 63},
     "top-version": {"kind": "name", "wrong": "names", "over": "names", "max": 31},

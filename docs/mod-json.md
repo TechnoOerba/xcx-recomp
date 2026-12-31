@@ -89,7 +89,7 @@ More: [All or nothing](mod-all-or-nothing.md) and [Mod state](mod-state.md), "Mo
 | Key | Takes | When it's wrong | More |
 |---|---|---|---|
 | `settings` | a settings page | the page is turned off; the mod still loads | [Settings pages](mod-settings.md) |
-| `was` | old names of its settings and their options, so that players keep their choices | that entry is left out | [Settings pages](mod-settings.md), "Renaming a setting" |
+| `was` | old names of its settings and their options, and of what a save keeps for it, so that players keep both; the second needs `"saved-names"` in `requires` | that entry is left out | [Settings pages](mod-settings.md), "Renaming a setting"; [Mod state](mod-state.md), "Renaming a saved value" |
 | `logic` | `values`, `tables`, `texts`, `feats`, `answers` and `rules` | one mistake leaves out all of it; the rest of the mod loads | [Mod logic](mod-logic.md) |
 | `tutorial` | `tab`, `title`, up to 8 `pages`, and `"opens": "start"` if it opens by itself the first time the mod is on in a save; name `"mod-tutorials"` in `requires`, so an older build leaves the mod out and says why | there is no tutorial, with a line in the log; a page with a bad picture shows none, one without a text is left out; the rest of the mod loads | [Tutorials](https://github.com/jmars125/xcx-recomp/blob/master/docs/tutorials.md#from-any-mod) |
 | `script` | the script's file name: lower case letters, digits, `_` and `-`, ending in `.lua` or `.wasm`; a `.wasm` one needs `"wasm-mods"` in `requires` | the mod isn't started; with any other ending it has no script | [Lua mods](lua-mods.md), [WebAssembly mods](wasm-mods.md) |

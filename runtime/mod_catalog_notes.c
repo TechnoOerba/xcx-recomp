@@ -6,6 +6,7 @@
 #include "mod_rules.h"
 #include "mod_screen_row.h"
 #include "mod_state.h"
+#include "mod_saved_names.h"
 #include "mod_was.h"
 #include "platform/platform.h"
 #include "romfs_mods.h"
@@ -116,6 +117,17 @@ static void settings_too(const char *json, size_t n, ModNotes *out) {
     }
     mod_page_text_free(text);
     free(view);
+}
+
+// The names "was" gives what a save keeps, with or without a page. An older game would start each such value at 0 and count
+// under its new name, so the mod should ask for a game that knows them.
+static void saved_names_too(const char *json, size_t n, ModNotes *out) {
+    ModOldName *names;
+    const int count = mod_saved_names(json, n, &names, old_name, out);
+    free(names);
+    if (count <= 0 || json_lists(json, json + n, "requires", "saved-names")) return;
+    ModNote *x = refused(json, n, out, MOD_NOTE_WAS, MOD_EFFECT_NONE, "requires", "put \"saved-names\" in \"requires\", or an older game starts the renamed values at 0");
+    x->severity = MOD_NOTE_WARN;
 }
 
 // The same of the rules: what a line of "if", "do" or "else" names after its first word, and everything else mod_notes.c has no rule for.
@@ -285,6 +297,7 @@ int cat_notes_read_disk(const char *id, ModNotes *out) {
     mod_notes_check(&f, out);
     if (json && f.json_n <= MOD_NOTES_JSON_BYTES) {
         settings_too(json, f.json_n, out);
+        saved_names_too(json, f.json_n, out);
         rules_too(id, json, f.json_n, out);
         requires_too(id, json, f.json_n, out);
         wasm_too(dir, json, f.json_n, "script", out);

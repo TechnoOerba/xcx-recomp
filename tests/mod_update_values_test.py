@@ -22,14 +22,15 @@ def field(id_, type_, default, **more):
 
 
 def manifest(mid, version):
-    """1.0 has the settings speed and extra. 1.1 calls speed pace, drops extra and has a new one; 1.2 is as 1.1."""
+    """1.0 has the settings speed and extra. 1.1 calls speed pace, drops extra and has a new one; 1.2 is as 1.1. The flag found is
+    known from 1.1 on: what each version reads of a save is tests/mod_state_test.py's (test_renamed_...)."""
     old = version == '1.0'
     fields = [field('speed' if old else 'pace', 'integer', 3, min=0, max=10), field('extra' if old else 'glow', 'bool', False)]
     doc = {'id': mid, 'version': version, 'applies': 'restart',
-           'flags': [{'name': 'found', 'type': 1, 'id': 60000}] + ([] if old else [{'name': 'new', 'type': 1, 'id': 60001}]),
+           'flags': [{'name': 'found' if old else 'known', 'type': 1, 'id': 60000}] + ([] if old else [{'name': 'new', 'type': 1, 'id': 60001}]),
            'settings': {'version': 2, 'id': 'options', 'title': 'Options', 'sections': [{'id': 'main', 'title': 'Main', 'fields': fields}]}}
     if not old:
-        doc['was'] = {'settings': {'pace': ['speed']}}
+        doc['was'] = {'settings': {'pace': ['speed']}, 'flags': {'known': ['found']}}
     return json.dumps(doc).encode()
 
 

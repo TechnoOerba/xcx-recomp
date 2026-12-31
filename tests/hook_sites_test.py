@@ -282,6 +282,9 @@ class HookSites(unittest.TestCase):
         to = mod.base + coop_hooks.TO_TARGET
         self.assertEqual(coop_hooks.call(mod, mod.base + coop_hooks.TO_CALL, to),
                          f'f_{to:x}(c); rt_coop_record_station(c);')
+        answer = mod.base + coop_hooks.ANSWER_TARGET
+        self.assertEqual(coop_hooks.call(mod, mod.base + coop_hooks.ANSWER_CALL, answer),
+                         f'rt_coop_order_answer(c); f_{answer:x}(c);')
         clear = mod.base + coop_hooks.CLEAR_TARGET
         self.assertEqual(coop_hooks.call(mod, mod.base + coop_hooks.CLEAR_CALL, clear),
                          f'rt_coop_spoils_closing(c); f_{clear:x}(c);')

@@ -60,6 +60,8 @@ main+0x79f238), and go back into it when a battle's end is about to ask for the 
 another game's character (a hit, a heal, a reaction, a buff) to the station whose player has the number of that
 character's party entry (main+0x45eb50, the call at main+0x820ec); it gets the station that character comes from. The same
 lookup for a soul voice's cue (main+0x6a240) is left alone: the cue names a party entry, which is another one there.
+A character's spoken answer to a battle order is played by the order's code on its own game alone (main+0x4d948); the hook
+in front of that call also sends it to the other games.
 Another build gets no hook.
 """
 
@@ -76,10 +78,11 @@ ASKED_CALL, ASKED_TARGET = 0x6984c, 0x203884         # a battle's end, right aft
 CLEAR_CALL, CLEAR_TARGET = 0x79f238, 0x83ea0         # the window's closing clears the list of spoils
 END_CALL, END_TARGET = 0x698a8, 0xf30e0              # and is over: its pause given back
 TO_CALL, TO_TARGET = 0x820ec, 0x45eb50   # the station a record about a character goes to
+ANSWER_CALL, ANSWER_TARGET = 0x4d948, 0x201d40        # a character's spoken answer to a battle order
 CALLS = {UPDATE_CALL: UPDATE_TARGET, **LEFT_CALLS, OVER_CALL: OVER_TARGET, DEFEAT_CALL: DEFEAT_TARGET,
          EVENT_CALL: EVENT_TARGET, SPOILS_HOLD: SPOILS_TARGET, SPOILS_RELEASE: SPOILS_TARGET,
          ASKED_CALL: ASKED_TARGET, END_CALL: END_TARGET, CLEAR_CALL: CLEAR_TARGET,
-         TO_CALL: TO_TARGET}
+         TO_CALL: TO_TARGET, ANSWER_CALL: ANSWER_TARGET}
 HOOKS = {
     0x3bb5f0: 'if (rt_coop_start_host(c)) return;',
     0x3bbe90: 'if (rt_coop_start_join(c)) return;',
@@ -130,6 +133,7 @@ WORDS = {
     0x441408: 0x540045a0,     # b.eq main+0x441cbc: no actor, and the record is dropped
     ASKED_CALL: 0x9406680e,   # bl main+0x203884
     TO_CALL: 0x940f7299,      # bl main+0x45eb50: a hit, heal, reaction or buff for another game's character
+    ANSWER_CALL: 0x9406d0fe,  # bl main+0x201d40 (a voice part, a line, 1)
     END_CALL: 0x9402260e,     # bl main+0xf30e0 (groups 0x38000, 0)
     0x40a58c: 0xa9bf7bfd,     # stp x29, x30, [sp, #-0x10]!
     CLEAR_CALL: 0x97e3931a,   # bl main+0x83ea0 (the list of spoils, 0: all of it)
@@ -214,6 +218,8 @@ def call(mod, address, target):
         return f'f_{target:x}(c); rt_coop_record_station(c);'
     if site == EVENT_CALL:
         return f'f_{target:x}(c); rt_coop_skell_event(c);'
+    if site == ANSWER_CALL:
+        return f'rt_coop_order_answer(c); f_{target:x}(c);'
     if site == ASKED_CALL:
         return f'f_{target:x}(c); rt_coop_spoils_asked(c);'
     if site == CLEAR_CALL:

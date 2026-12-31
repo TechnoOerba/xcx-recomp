@@ -26,8 +26,18 @@ the whole object once more.
 
 A change of gear, fashion gear too, also makes the game build the character again (main+0x12bae0, where a hook takes
 note of it). In a mission the game then gives the object the player's data from the save (main+0x462c80); outside of one
-it leaves that out, so the same is done here, with the game's functions (main+0xd5dc, 0x34a700, 0x449710), once the new
+it leaves that out, so the same is done here, with the game's functions (main+0x34ac50, 0x449710), once the new
 character is there. Nothing is sent after a mere change of scene, when the looks are the same.
+
+**Who leads.** A mission is played as the avatar, so the game fills a player's object with the avatar's data, both when
+it makes the object and in its refresh. In the open world a story member can lead the party, and with the avatar's data
+the others would see a second Cross. So the object is given the data of the member in party entry 0: the record's kind
+(+0x78: 1 the avatar, 2 a story member) and number (+0x79) go to the function that fills the party's own records from
+the save (main+0x34ac50). For a story member that happens right after the object is made, with its byte "no data yet"
+set again, as for a companion below, so the others build the character once. It happens again when somebody else leads
+after a change of the party. The Skell's object gets the record of the Skell in entry 0 the same way, and the level told
+to the others is the leader's. With Cross in front nothing changes: the object's own data are already right. A hired
+avatar in front (kind 3) is not told: the others see Cross.
 
 ## Another player
 
@@ -60,16 +70,16 @@ The mustache and beard styles of the facial hair head mod are not in the game's 
 other in a message of their own, `DOMAIN_LOOKS` (domain 3): [character-creator-beards.md](../character-creator-beards.md),
 "A co-op partner".
 
-**Levels.** The game sends a player's data when the object is made and after a change of gear, so a level gained in between
-would stay unknown to the others: the old level, and HP over the old maximum. Giving the object new data would make
-the others build the character again, in the fight that paid the level. So each game tells the levels in a message of its
-own (`DOMAIN_LOOKS`, type 2): four bytes, the player's own level and, from the owner's game, those of the companions in
-party entries 1 to 3 (0: none). It goes out when one changes, when a member arrives and once a second, and is not
-answered; a build that does not know the type drops it. The game that shows the character puts the level in the party
-record, gives it to the numbers object (main+0x1ef060) and has the fighter part's numbers made again, as the game's own
-walk over the party does (main+0x1791b0). HP keep their share of the maximum until the player's own next arrive: the
-level-up (main+0x6b050, then its event 0x73) fills them on the player's own game. The save is not touched
-(`level_follow` in `runtime/coop_players.c`).
+**Levels.** The game sends a player's data when the object is made and after a change of gear, so a level gained in
+between would stay unknown to the others: the old level, and HP over the old maximum. Giving the object new data would
+make the others build the character again, in the fight that paid the level. So each game tells the levels in a message
+of its own (`DOMAIN_LOOKS`, type 2): four bytes, the level of the player's character (whoever leads) and, from the
+owner's game, those of the companions in party entries 1 to 3 (0: none). It goes out when one changes, when a member
+arrives and once a second, and is not answered; a build that does not know the type drops it. The game that shows the
+character puts the level in the party record, gives it to the numbers object (main+0x1ef060) and has the fighter part's
+numbers made again, as the game's own walk over the party does (main+0x1791b0). HP keep their share of the maximum until
+the player's own next arrive: the level-up (main+0x6b050, then its event 0x73) fills them on the player's own game. The
+save is not touched (`level_follow` in `runtime/coop_players.c`).
 
 The entries in use are held through `party_slot_hold` ([coop.md](coop.md)).
 
@@ -201,11 +211,12 @@ and gets from the creation. The game builds the Skell actor again when they chan
 (main+0x462d80) then makes the record anew from the save (main+0xd75c, main+0x34a830) and gives it to the object with
 its setter (main+0x4380b8), which raises the object's appearance revision (+0x618), and the other games build their copy
 again. That refresh finds the object by the session member's index as party entry, which outside a mission is not entry
-0, so each time this game's Skell is tied to a new actor after its object was made, the record is made the same way and
-given to the object only when the comparison the receiving game makes before it builds a Skell again calls the two
-different (parts main+0x461ad0, gear main+0x461bc0, colours main+0x461cac, and +0x3f4 and +0x3f6). A record compared
-byte by byte also differs in values a fight changes, and a revision raised for those would build the other games' copy
-again, on foot, before its riding is restored.
+0, so each time this game's Skell is tied to a new actor after its object was made, the record is made the same way
+(with a story member in front it is the party's own record for entry 0) and given to the object only when the comparison
+the receiving game makes before it builds a Skell again calls the two different (parts main+0x461ad0, gear
+main+0x461bc0, colours main+0x461cac, and +0x3f4 and +0x3f6). A record compared byte by byte also differs in values a
+fight changes, and a revision raised for those would build the other games' copy again, on foot, before its riding is
+restored.
 
 In the game, two copies on one PC, the joiner went to the Barracks hangar and back while the owner watched: a new colour
 (Customize Colors, All Armor, red) and two weapons set there (a railgun on the left back, a missile pod on the left
@@ -353,30 +364,32 @@ weapon files that the receiving game has never loaded are not loaded ahead: the 
 empty entry, who stands in which entry, the save's party list when the game overwrites it and when it saves right after,
 one player leaving while the others stay, the records and the heading of a member that returns, a character the game
 asked for by itself, other gear on either side, a change of scene, the records that stay here, an end outside the world
-and one at the title, and that nothing stays allocated. On a joiner: the owner's two companions in their own entries
-beside the owner's player, a companion seen before its player, another joiner's object that names an entry, the save's
-party list, this game's members back after the end; with three players, the companion beside the other joiner, and the
-owner leaving with its companion, and one companion that the owner stops showing. On the owner: no companion in an
-entry a player holds, Active Members free on the owner only and only for an entry another game holds, a member that
-comes back when a player leaves shown as a companion, the first data without a new
-version, the objects updated each frame, another member in an entry, a change of scene, a member that leaves the party,
-and the end. For the Skells: this game's Skell object and its flight flag, the state it last posted, the two setters' calls left out only for this game's Skell, unchanged within 1e-6 and after its first call, two other players'
-Skell objects given their entries here, a Skell of this game's own asked to go first, one Skell built at a time until
-the first has loaded, a parked Skell read before its player had an entry, this game's Skell destroyed and back, and the
-objects let go at the end. For the looks: a Skell built again with the same record, or one that differs only outside the
-receiver's comparison, is not told; a change in the parts, the gear, the colours, +0x3f4 or +0x3f6 is told once, with
-the record given and the revision raised. For the companions' Skells: on the owner, an object for the companion that has a Skell and
-none for one without, its member's record without a new revision, the state it last posted, gone and back, another
-member's record with a new revision, the object going with its member; on a joiner, the object held and the Skell built
-in the companion's entry, a read after the entry was changed, another joiner's object that names an entry, and the
-object let go when the owner lets go of it. For the AI's Skells: on the owner, a take-off, an Art start and a stop from the
-AI's calls published with the animation and payload, and nothing from a person's call, another event, another Skell's
-queue or a copy; the companion's riding reported without the player's settled byte, and on foot without a Skell; on a
-joiner, a behaviour request naming the copy's target left out, another target and another caller made, and the
-companion's copy put on its Skell and back on foot as the owner reports. For riding: a report that the other player rides, made at once while both actors are free,
-event records kept for a Skell that does not stand yet and posted in order (one of another object left alone), a ridden
-Skell left parked woken once after 120 updates and three times at most, the getting-out after two seconds, a boarding
-with the boarding's own routines when the Skell's part is busy, and this game's own report, kept while its entry is
-built again.
+and one at the title, and that nothing stays allocated. A story member in front: its data, Skell and level, another
+leader, also before the first one's character is tied, and Cross again. On a joiner: the owner's two companions in their
+own entries beside the owner's player, a companion seen before its player, another joiner's object that names an entry,
+the save's party list, this game's members back after the end; with three players, the companion beside the other
+joiner, and the owner leaving with its companion, and one companion that the owner stops showing. On the owner: no
+companion in an entry a player holds, Active Members free on the owner only and only for an entry another game holds, a
+member that comes back when a player leaves shown as a companion, the first data without a new version, the objects
+updated each frame, another member in an entry, a change of scene, a member that leaves the party, and the end. For the
+Skells: this game's Skell object and its flight flag, the state it last posted, the two setters' calls left out only for
+this game's Skell, unchanged within 1e-6 and after its first call, two other players' Skell objects given their entries
+here, a Skell of this game's own asked to go first, one Skell built at a time until the first has loaded, a parked Skell
+read before its player had an entry, this game's Skell destroyed and back, and the objects let go at the end. For the
+looks: a Skell built again with the same record, or one that differs only outside the receiver's comparison, is not
+told; a change in the parts, the gear, the colours, +0x3f4 or +0x3f6 is told once, with the record given and the
+revision raised. For the companions' Skells: on the owner, an object for the companion that has a Skell and none for one
+without, its member's record without a new revision, the state it last posted, gone and back, another member's record
+with a new revision, the object going with its member; on a joiner, the object held and the Skell built in the
+companion's entry, a read after the entry was changed, another joiner's object that names an entry, and the object let
+go when the owner lets go of it. For the AI's Skells: on the owner, a take-off, an Art start and a stop from the AI's
+calls published with the animation and payload, and nothing from a person's call, another event, another Skell's queue
+or a copy; the companion's riding reported without the player's settled byte, and on foot without a Skell; on a joiner,
+a behaviour request naming the copy's target left out, another target and another caller made, and the companion's copy
+put on its Skell and back on foot as the owner reports. For riding: a report that the other player rides, made at once
+while both actors are free, event records kept for a Skell that does not stand yet and posted in order (one of another
+object left alone), a ridden Skell left parked woken once after 120 updates and three times at most, the getting-out
+after two seconds, a boarding with the boarding's own routines when the Skell's part is busy, and this game's own
+report, kept while its entry is built again.
 
 It does not show that the game builds and moves the characters. That needs two copies of the game.

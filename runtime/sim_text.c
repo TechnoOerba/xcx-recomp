@@ -45,9 +45,10 @@ _Static_assert(NLANGS == SIM_TEXT_LANGS, "host.h's SIM_TEXT_LANGS counts the fol
 // into a squad (Hybrid, docs/sim-online/coop.md), when "simulated, no internet needed" holds only for the squad simulated
 // online still serves (Quick Assignment's). for_world() picks exactly one of the two.
 // kind: ALL while simulated online is on. PROMPT: the load's online prompt (sim_online.c sim_prompt_answer), in every
-// mode while its patch set is on; PROMPT_COOP / PROMPT_NO_COOP by whether a co-op add-on is present. Where a row has
+// mode while its patch set is on; PROMPT_COOP / PROMPT_NO_COOP by whether a co-op add-on is present, and
+// PROMPT_KEPT_OUT in place of the first while a mod that runs is not for co-op (online_kept_out). Where a row has
 // several lines for the run as it is, the last one wins (wanted()).
-enum { ALL, PROMPT, PROMPT_COOP, PROMPT_NO_COOP };
+enum { ALL, PROMPT, PROMPT_COOP, PROMPT_NO_COOP, PROMPT_KEPT_OUT };
 typedef struct { uint32_t table, row; const char *text[NLANGS]; int hybrid, kind; } Line;
 
 static const Line lines[] = {
@@ -252,28 +253,29 @@ static const Line lines[] = {
         [TW] = "在線上模式下，特遣隊及其成員在本機上模擬運作。\n不會上傳或公開任何資料。",
     }, 0, ALL},
     // The load's online prompt: its message (written over the Messages line on the same row, 1549847829, while the
-    // prompt is on), then its choices
+    // prompt is on; at most 255 bytes of UTF-8, as a Japanese one of 266 crashed the game when the box opened:
+    // tests/sim_online_hooks_test.py checks it), then its choices
     // (the last is the game's Play in Offline Mode). The Co-op (0x140a) and Hybrid (0x140b) rows are ones the DE
     // leaves blank and no code shows.
     {SCREENS, 1549847829u, {
         [US] = "How would you like to play?\nSimulated Online gives you a squad on this system.\n"
-               "Co-op plays with your friends.\n(You can change this later in F1 > Game > Online mode.)",
+               "Co-op (alpha) plays with your friends.\n(You can change this later in F1 > Game > Online mode.)",
         [JP] = "どのように遊びますか？\nシミュレーション：この本体の中のスコードに参加します\n"
-               "協力プレイ：フレンドと一緒に遊びます\n（F1＞ゲーム＞オンラインモードで後から変更できます）",
+               "協力プレイ（α版）：フレンドと遊びます\n（F1＞ゲーム＞オンラインモードで後から変更できます）",
         [FR] = "Comment voulez-vous jouer ?\nEn ligne simulé : une escouade sur ce système.\n"
-               "Coopérative : jouez avec vos amis.\n(Modifiable ensuite : F1 > Jeu > Mode en ligne.)",
+               "Coopérative (alpha) : jouez avec vos amis.\n(Modifiable ensuite : F1 > Jeu > Mode en ligne.)",
         [GE] = "Wie möchtest du spielen?\nOnline simuliert: ein Trupp auf diesem System.\n"
-               "Co-op: Spiele mit deinen Freunden.\n(Später änderbar unter F1 > Spiel > Online-Modus.)",
+               "Co-op (Alpha): Spiele mit deinen Freunden.\n(Später änderbar unter F1 > Spiel > Online-Modus.)",
         [IT] = "Come vuoi giocare?\nOnline simulato: un gruppo su questo sistema.\n"
-               "Coop: gioca con i tuoi amici.\n(Puoi cambiare da F1 > Gioco > Modalità online.)",
+               "Coop (alfa): gioca con i tuoi amici.\n(Puoi cambiare da F1 > Gioco > Modalità online.)",
         [SP] = "¿Cómo quieres jugar?\nEn línea simulado: una patrulla en este sistema.\n"
-               "Co-op: juega con tus amigos.\n(Puedes cambiarlo en F1 > Juego > Modo en línea.)",
+               "Co-op (alfa): juega con tus amigos.\n(Puedes cambiarlo en F1 > Juego > Modo en línea.)",
         [KR] = "어떻게 플레이하시겠습니까?\n시뮬레이션: 이 기기 안의 스쿼드에 참가합니다\n"
-               "협동 플레이: 친구와 함께 플레이합니다\n(F1 > 게임 > 온라인 모드에서 변경할 수 있습니다)",
+               "협동 플레이(알파): 친구와 함께 플레이합니다\n(F1 > 게임 > 온라인 모드에서 변경할 수 있습니다)",
         [CN] = "想以哪种方式游玩？\n模拟在线：加入在本机上模拟的特遣队。\n"
-               "联机：与好友一起游玩。\n（之后可在F1＞游戏＞在线模式中更改。）",
+               "联机（Alpha）：与好友一起游玩。\n（之后可在F1＞游戏＞在线模式中更改。）",
         [TW] = "想以哪種方式遊玩？\n模擬線上：加入在本機上模擬的特遣隊。\n"
-               "聯機：與好友一起遊玩。\n（之後可在F1＞遊戲＞線上模式中更改。）",
+               "聯機（Alpha）：與好友一起遊玩。\n（之後可在F1＞遊戲＞線上模式中更改。）",
     }, 0, PROMPT_COOP},
     {SCREENS, 1549847829u, {
         [US] = "How would you like to play?\nSimulated Online gives you a squad on this system.\n"
@@ -295,6 +297,26 @@ static const Line lines[] = {
         [TW] = "想以哪種方式遊玩？\n模擬線上：加入在本機上模擬的特遣隊。\n"
                "聯機：即將推出。\n（之後可在F1＞遊戲＞線上模式中更改。）",
     }, 0, PROMPT_NO_COOP},
+    {SCREENS, 1549847829u, {
+        [US] = "How would you like to play?\nSimulated Online gives you a squad on this system.\n"
+               "Co-op: a mod that is on isn't for it.\n(You can change this later in F1 > Game > Online mode.)",
+        [JP] = "どのように遊びますか？\nシミュレーション：この本体の中のスコードに参加します\n"
+               "協力プレイ：非対応のModが有効です\n（F1＞ゲーム＞オンラインモードで後から変更できます）",
+        [FR] = "Comment voulez-vous jouer ?\nEn ligne simulé : une escouade sur ce système.\n"
+               "Coopérative : un mod actif l'exclut.\n(Modifiable ensuite : F1 > Jeu > Mode en ligne.)",
+        [GE] = "Wie möchtest du spielen?\nOnline simuliert: ein Trupp auf diesem System.\n"
+               "Co-op: Ein aktiver Mod schließt es aus.\n(Später änderbar unter F1 > Spiel > Online-Modus.)",
+        [IT] = "Come vuoi giocare?\nOnline simulato: un gruppo su questo sistema.\n"
+               "Coop: una mod attiva lo esclude.\n(Puoi cambiare da F1 > Gioco > Modalità online.)",
+        [SP] = "¿Cómo quieres jugar?\nEn línea simulado: una patrulla en este sistema.\n"
+               "Co-op: un mod activo no lo admite.\n(Puedes cambiarlo en F1 > Juego > Modo en línea.)",
+        [KR] = "어떻게 플레이하시겠습니까?\n시뮬레이션: 이 기기 안의 스쿼드에 참가합니다\n"
+               "협동 플레이: 지원하지 않는 모드가 켜져 있습니다\n(F1 > 게임 > 온라인 모드에서 변경할 수 있습니다)",
+        [CN] = "想以哪种方式游玩？\n模拟在线：加入在本机上模拟的特遣队。\n"
+               "联机：已开启的模组中有不支持联机的。\n（之后可在F1＞游戏＞在线模式中更改。）",
+        [TW] = "想以哪種方式遊玩？\n模擬線上：加入在本機上模擬的特遣隊。\n"
+               "聯機：已開啟的模組中有不支援聯機的。\n（之後可在F1＞遊戲＞線上模式中更改。）",
+    }, 0, PROMPT_KEPT_OUT},
     {SCREENS, 0x5CCC5C05u, {
         [US] = "Simulated Online (Solo)",
         [JP] = "シミュレーション（ひとり）",
@@ -366,7 +388,8 @@ static unsigned card_ours(uint32_t table, uint32_t row) {
 static int for_world(int k) {
     switch (lines[k].kind) {
     case PROMPT: return sim_online_prompt_on();
-    case PROMPT_COOP: return sim_online_prompt_on() && online_coop_available();
+    case PROMPT_COOP: return sim_online_prompt_on() && online_coop_available() && !online_kept_out(ONLINE_COOP);
+    case PROMPT_KEPT_OUT: return sim_online_prompt_on() && online_coop_available() && online_kept_out(ONLINE_COOP);
     case PROMPT_NO_COOP: return sim_online_prompt_on() && !online_coop_available();
     }
     if (!sim_online_active()) return 0;

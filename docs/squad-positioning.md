@@ -1,8 +1,10 @@
 # Party AI Positioning
 
-Squad members walk to a foe's back or side before an art that does more from there. The code is `runtime/squad_position.c`; the mod
-`positioning` turns it on and lists the arts. It comes with XCX Recomp, off at first, and needs game version 2.0.0: another version gets
-no hooks.
+Squad members walk to a foe's back or side before an art that does more from there. **Party AI Positioning** is a mod that comes with
+XCX Recomp, off by default: turn it on in the [Mod Catalog](mod-catalog.md) (F1 > **Mods** > **Open the Mod Catalog**). It needs game
+version 2.0.0: another version gets no hooks.
+
+The code is `runtime/squad_position.c`; the mod, `positioning`, turns it on and lists the arts.
 
 ## What happens
 
@@ -29,7 +31,7 @@ A game-file mod with this in its `mod.json` ([mod-state.md](mod-state.md), "feat
 No table of the game marks a back or side art, so the mod lists them by their row in `BTL_ArtsList` (2.0.0). Any other mod that is on
 can have a `"positions"` of its own, for arts it adds or changes; its rows go on top, and of two mods that name one art, the one with
 the higher mod priority counts. Whether it is on, and the list, are read again when the enabled mods change, so the switch in
-F1 > Mods works at once.
+the mod catalog works at once.
 
 "Back" is within 45 degrees of straight behind the foe, "side" is between 45 and 135 degrees from its front, as the game's own
 move commands count it.

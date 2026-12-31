@@ -50,8 +50,8 @@ static int ask_odd(uint32_t key, uint32_t *n) {
 }
 
 static void odd_ones(void) {
-    static const struct { const char *mod, *says; } broken[] = {{"odd1", "used more steps than it may"}, {"odd2", "outside its memory"}, {"odd3", "another part of a mod"},
-                                                                {"odd4", "another part of a mod"}, {"odd8", "called itself too deep"}};
+    static const struct { const char *mod, *says; } broken[] = {{"odd1", "used more steps than it may"}, {"odd2", "outside its memory"}, {"odd3", "another part of the mod"},
+                                                                {"odd4", "another part of the mod"}, {"odd8", "called itself too deep"}};
     uint32_t n;
     mods("odd0", NULL);
     for (uint32_t k = 1; k < 4; k++) {

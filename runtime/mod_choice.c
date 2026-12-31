@@ -139,7 +139,7 @@ static void let_go(Decider *d) {
     char text[80];
     if (d->tell) rt_log(LOG "%s: stopped: it %s (%u steps)", d->id, wasm_stop_text(d->code, text, sizeof text), d->steps);
     if (d->api) d->api->end(WASM_MOD_DECIDES);
-    plat_lib_close(d->lib);
+    wasm_lib_close(d->lib, d->id);
     rt_log(LOG "%s: off (at most %u steps a question)", d->id, d->most);
 }
 
@@ -147,14 +147,14 @@ static int open_module(Decider *d) {
     static uint8_t number;
     const char *why = NULL;
     int kinds = 0;
-    d->lib = wasm_lib_open(d->sha, &d->api, &why);
+    d->lib = wasm_lib_open(d->sha, d->id, &d->api, &why);
     if (!d->lib) return d->api = NULL, left_out(d->folder, why), 0;
     for (int k = 0; k < MOD_CHOICE_KINDS; k++) {
         d->place[k] = -1;
         for (int i = 0; d->api->questions && d->api->questions[i]; i++)
             if (!strcmp(d->api->questions[i], names[k])) d->place[k] = (int8_t)i, kinds++;
     }
-    if (!kinds) return plat_lib_close(d->lib), d->lib = NULL, left_out(d->folder, "its module answers no question the game asks (choose_squad)"), 0;
+    if (!kinds) return wasm_lib_close(d->lib, d->id), d->lib = NULL, left_out(d->folder, "its module answers no question the game asks (choose_squad)"), 0;
     if (!++number) number = 1;
     d->number = number;
     d->live = start(d);

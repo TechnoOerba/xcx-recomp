@@ -40,9 +40,14 @@ static int data_off;
 int mod_rules_mod_off(const char *o) { return data_off && strcmp(o, "plain"); }
 int mod_action_flag(const char *o, const char *n, uint32_t v) { (void)o, (void)n, (void)v; return 1; }
 int mod_action_item(const char *o, uint32_t t, uint32_t i, uint32_t c) { (void)o, (void)t, (void)i, (void)c; return 1; }
+int mod_tutorials_ask(const char *o) { (void)o; return 1; }
 int mod_action_toast(const char *o, const char *t) { (void)o, (void)t; return 1; }
 static int world;
 int mod_events_loaded(uint32_t *loads) { *loads = 3; return world; }
+// mod-events' extras (rules, Feats): not what this check is about
+int mod_feats_declare(const char *o, int s, const ModFeatSet *set, char *err, size_t cap) { (void)o, (void)s, (void)set, (void)err, (void)cap; return 0; }
+void mod_feats_drop(const char *o, int s) { (void)o, (void)s; }
+int mod_feats_report(const char *o, const char *id, int r, uint32_t v) { (void)o, (void)id, (void)r, (void)v; return 0; }
 
 // mod_events.c's side: which kinds got a listener, and their names
 static ModEventFn fns[MOD_EV_KINDS];
@@ -56,12 +61,13 @@ int mod_events_listen(uint32_t kind, ModEventFn fn, void *user) {
 const char *mod_event_name(uint32_t kind) {
     static const char *const n[MOD_EV_KINDS] = {[MOD_EV_ENEMY_DEFEATED] = "enemy.defeated", [MOD_EV_SAVE_LOADED] = "save.loaded",
         [MOD_EV_ZONE_ENTERED] = "zone.entered", [MOD_EV_FAST_TRAVELED] = "fast.traveled", [MOD_EV_PARTY_WIPED] = "party.wiped",
-        [MOD_EV_ZONE_MOVED] = "zone.moved", [MOD_EV_CITY_ENTERED] = "city.entered"};
+        [MOD_EV_ZONE_MOVED] = "zone.moved", [MOD_EV_CITY_ENTERED] = "city.entered", [MOD_EV_CHEST_DROPPED] = "chest.dropped"};
     return kind < MOD_EV_KINDS ? n[kind] : NULL;
 }
 const char *mod_event_field(uint32_t kind, int i) {
-    static const char *const defeated[] = {"row", "family", "kind"}, *const zone[] = {"zone", "from"};
-    if (kind == MOD_EV_ENEMY_DEFEATED) return i >= 0 && i < 3 ? defeated[i] : NULL;
+    static const char *const defeated[] = {"row", "family", "kind", "own"}, *const zone[] = {"zone", "from"}, *const chest[] = {"row", "rank"};
+    if (kind == MOD_EV_ENEMY_DEFEATED) return i >= 0 && i < 4 ? defeated[i] : NULL;
+    if (kind == MOD_EV_CHEST_DROPPED) return i >= 0 && i < 2 ? chest[i] : NULL;
     if (kind == MOD_EV_ZONE_ENTERED || kind == MOD_EV_ZONE_MOVED || kind == MOD_EV_CITY_ENTERED) return i >= 0 && i < 2 ? zone[i] : NULL;
     return NULL;
 }
@@ -98,8 +104,8 @@ int main(void) {
     fire(MOD_EV_ZONE_MOVED, 5000, 1501, 0);
     fire(MOD_EV_FAST_TRAVELED, 0, 0, 0);
     ModGameEvent g;
-    WANT(mod_game_take(&g) && g.kind == MOD_EV_ENEMY_DEFEATED && !strcmp(g.name, "enemy.defeated") && g.n == 3 &&
-         !strcmp(g.field[0], "row") && !strcmp(g.field[1], "family") && !strcmp(g.field[2], "kind") && g.value[0] == 2021 &&
+    WANT(mod_game_take(&g) && g.kind == MOD_EV_ENEMY_DEFEATED && !strcmp(g.name, "enemy.defeated") && g.n == 4 &&
+         !strcmp(g.field[0], "row") && !strcmp(g.field[1], "family") && !strcmp(g.field[2], "kind") && !strcmp(g.field[3], "own") && g.value[0] == 2021 &&
          g.value[1] == 610 && g.value[2] == 610 && g.fired_ns == 5000000 && g.seq == 1, "enemy.defeated's fields");
     WANT(mod_game_take(&g) && g.kind == MOD_EV_ZONE_MOVED && g.n == 2 && !strcmp(g.field[0], "zone") &&
          !strcmp(g.field[1], "from") && g.value[0] == 5000 && g.value[1] == 1501 && g.seq == 1, "zone.moved's fields (its own seq)");
@@ -152,6 +158,8 @@ int main(void) {
     }
     verdict = ROMFS_MOD_BUILDING;
     WANT(mod_game_there("both") == -1, "being made");
+    verdict = ROMFS_MOD_ROOM;
+    WANT(mod_game_there("both") == -1, "not for co-op, and in a room: its script waits too");
     verdict = ROMFS_MOD_VERSION, data_on = 0;
     WANT(mod_game_there("both") == 1, "left out for good");
     verdict = 0;

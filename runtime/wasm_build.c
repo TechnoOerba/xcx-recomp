@@ -117,14 +117,15 @@ static int make_c(const Bench *b, const WasmChecked *m, char *why, size_t cap) {
     free(c);
     if (!limited) return mine(why, cap, "This mod's code can't be used: %s.", no);
     size_t at = 0, to = 0;
-    int draws = 0;
+    int draws = 0, screen = 0;
     at += (size_t)snprintf(heard, sizeof heard, "#define MOD_HANDLERS");
     for (int i = 0; wasm_export_names[i]; i++)
         if (!(m->exports >> i & 1)) continue;
         else if (!strcmp(wasm_export_names[i], "draw")) draws = 1;
+        else if (!strncmp(wasm_export_names[i], "screen_", 7)) screen = 1;
         else if (wasm_export_asks[i]) to += (size_t)snprintf(asked + to, sizeof asked - to, " X(%s)", wasm_export_names[i]);
         else at += (size_t)snprintf(heard + at, sizeof heard - at, " X(%s)", wasm_export_names[i]);
-    at += (size_t)snprintf(heard + at, sizeof heard - at, "%s\n", draws ? "\n#define MOD_DRAWS" : "");
+    at += (size_t)snprintf(heard + at, sizeof heard - at, "%s%s\n", draws ? "\n#define MOD_DRAWS" : "", screen ? "\n#define MOD_SCREEN" : "");
     if (to) at += (size_t)snprintf(heard + at, sizeof heard - at, "#define MOD_QUESTIONS%s\n", asked);
     const int ok = write_in(b, "mod.c", limited, made) && write_in(b, "handlers.h", heard, at);
     free(limited);

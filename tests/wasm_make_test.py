@@ -64,7 +64,7 @@ class Game(unittest.TestCase):
         env = dict(os.environ, PATH=str(Path(CC).parent) + os.pathsep + os.environ['PATH'])
         cls.wasm2c = os.environ.get('XCX_WASM2C') or build_wasm2c.build(Path(CC).with_name('clang++' + EXE), top / f'wasm2c{EXE}')
         libs = ['-static', '-lbcrypt', '-lwinmm'] if WIN else ['-lm', '-lpthread', '-ldl']
-        jobs = [[*B.SOURCES[1:], *(R / f'{n}.c' for n in ('wasm_setup', 'wasm_lib', 'mod_in_play')), ROOT / 'tests' / 'wasm_make_check.c', '-std=gnu17', '-w', '-DXCX_NO_TEST_HOOKS', '-I', R, '-o', cls.exe, *libs]]
+        jobs = [[*B.SOURCES[1:], *(R / f'{n}.c' for n in ('wasm_setup', 'wasm_lib', 'mod_in_play', 'mod_make')), ROOT / 'tests' / 'wasm_make_check.c', '-std=gnu17', '-w', '-DXCX_NO_TEST_HOOKS', '-I', R, '-o', cls.exe, *libs]]
         for name, flags in (('slow', ('-DSLEEP=60', '-DBAD_VERSION=0')), ('other', ('-DSLEEP=0', '-DBAD_VERSION=1'))):
             (top / f'{name}.c').write_text(FAKE)
             jobs.append([top / f'{name}.c', *flags, '-w', *(['-static'] if WIN else []), '-o', top / f'{name}{EXE}'])
@@ -150,6 +150,7 @@ class Game(unittest.TestCase):
         self.assertEqual((got['one'], got['two']), (READY, READY), said)
         self.assertEqual(said.count('made ready in'), 2)
         self.assertIn('reloads 2 checks 2 ended 2', said)
+        self.assertRegex(said, r' new 2\b')   # what is made while the game runs is a change of the mods
         self.assertNotIn('ended before', said)
         self.whole(2)
         was = sorted((p.name, p.stat().st_mtime_ns) for p in self.built.iterdir())
@@ -367,10 +368,26 @@ class Game(unittest.TestCase):
         got, said = self.run_game('ask:m')
         self.assertEqual(got['m'], (2, "The mod's .wasm file is missing."), said)
 
+    def test_a_mod_with_a_page(self):
+        """The file of "menu" is made like the others, beside them or alone (docs/mod-screens.md)."""
+        menu = {'list': 'intel', 'label': 'x', 'screen': 'page.wasm'}
+        d = self.mod('m', module(), {'script': 'main.wasm', 'menu': menu, 'requires': ['wasm-mods']})
+        got, said = self.run_game('ask:m', 'done:m')
+        self.assertEqual(got['m'], (2, "The mod's .wasm file is missing."), said)
+        (d / 'page.wasm').write_bytes(OTHER)
+        got, said = self.run_game('ask:m', 'done:m')
+        self.assertEqual(got['m'], READY, said)
+        self.whole(2)
+        self.mod('n', OTHER, {'menu': {**menu, 'screen': 'main.wasm'}, 'requires': ['wasm-mods']})   # only a page, made already
+        got, said = self.run_game('ask:n')
+        self.assertEqual(got['n'], (0, ''), said)
+
     def test_what_can_be_switched_in_play(self):
         yes = [{}, {'card': {'tagline': 'x', 'romfs': 1}, 'applies': 'restart', 'depends': ['other'], 'conflicts': [{'id': 'b', 'version': '1.x'}]},
-               {'was': {'settings': {'a': ['b']}}, 'settings': {'title': 'x'}, 'logic': {}, 'api': 2}, {'decide': 'main.wasm'}]
-        no = [{'api': 1}, {'features': ['x']}, {'rows': {}}, {'a-later-key': 1}]
+               {'was': {'settings': {'a': ['b']}}, 'settings': {'title': 'x'}, 'logic': {}, 'api': 2}, {'decide': 'main.wasm'},
+               {'tutorial': {'tab': 'field', 'title': 'title', 'pages': [{'picture': 'tutorial/1.jpg', 'text': 'one'}]}},
+               {'credits': [{'names': ['Ann']}], 'saves_need': {'which': 'none'}, 'positions': {'back': [1]}}]
+        no = [{'api': 1}, {'features': ['x']}, {'build': 'facial-hair'}, {'rows': {}}, {'a-later-key': 1}]
         for i, more in enumerate(yes + no):
             self.mod(f'm{i}', module(), {'script': 'main.wasm', 'requires': ['wasm-mods'], **more})
         _, out = self.run_game(*(f'in_play:m{i}' for i in range(len(yes + no))))
@@ -405,22 +422,24 @@ class Game(unittest.TestCase):
                 finally:
                     self.unlink_setup(where)
                 self.assertEqual(got['m'], READY, said)
-        self.new_game('updates', setup=False)       # the newest of the update's, in whatever order the folder lists them
-        self.mod('m', module())
-        at = [self.game / 'update' / f'setup-{v}' for v in ('0.10.0', '0.9.0', '0.2.1')]
-        for a in at:
-            if WIN:
-                self.make_setup(a, self.wasm2c if a == at[0] else Path(self.top.name) / f'other{EXE}')
-            else:
-                a.mkdir(parents=True), self.appimage(a / 'XCX-Setup.AppImage', self.setup_dir)
-        try:
-            got, said = self.run_game('ask:m', 'done:m')
-        finally:
+        for name, versions in (('updates', ('0.10.0', '0.9.0', '0.2.1')), ('candidates', ('0.3.0', '0.3.0-rc10', '0.3.0-rc9')),
+                               ('candidate', ('0.3.0-rc2', '0.3.0-rc1', '0.2.9'))):
+            self.new_game(name, setup=False)   # the newest of the update's, in whatever order the folder lists them
+            self.mod('m', module())
+            at = [self.game / 'update' / f'setup-{v}' for v in versions]
             for a in at:
-                self.unlink_setup(a)
-        self.assertEqual(got['m'], READY, said)
-        if not WIN:
-            self.assertEqual([(a / 'XCX-Setup.AppImage.asked').exists() for a in at], [True, False, False])
+                if WIN:
+                    self.make_setup(a, self.wasm2c if a == at[0] else Path(self.top.name) / f'other{EXE}')
+                else:
+                    a.mkdir(parents=True), self.appimage(a / 'XCX-Setup.AppImage', self.setup_dir)
+            try:
+                got, said = self.run_game('ask:m', 'done:m')
+            finally:
+                for a in at:
+                    self.unlink_setup(a)
+            self.assertEqual(got['m'], READY, said)
+            if not WIN:
+                self.assertEqual([(a / 'XCX-Setup.AppImage.asked').exists() for a in at], [True, False, False])
         for bad in ('', 'setup', '../setup', 7):   # no whole path: as if nothing was written there
             self.new_game(f'bad{bad!r}'.replace('/', '_').replace("'", ''), setup=False)
             (self.game / 'xcx-install.json').write_text(json.dumps({'setup': bad}))

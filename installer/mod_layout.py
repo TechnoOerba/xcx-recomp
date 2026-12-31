@@ -23,17 +23,18 @@ or loose at the top ("bdat/common.bdat"). plan() reads such an archive the way a
 Beside its game files a mod may carry files the game reads from the mod's own folder, mods/<id>/ (MOD_ROOT): its
 mod.json (runtime/mod_state.c, mod_manifest_read: the names its data tables use), its cheats/ (runtime/cheats.c,
 load_mod), its minimap/ and mapscreen/ tiles (runtime/minimap_tiles.c), its collectopedia/ pictures
-(runtime/collect_sheets.c), its card's card/ pictures (docs/mod-catalog-cards.md), and the text/, tutorial/ and art/ of
-a feature whose code is ours (docs/mod-folders.md). They sit next to the romfs folder, or in the top folder when there
+(runtime/collect_sheets.c), its mod catalog card's card/ pictures and collections/ (docs/mod-catalog-cards.md), its page (README.md and CHANGELOG.md,
+both also per language, and pictures/: docs/mod-page.md), and the text/ and tutorial/ of its tutorial (docs/tutorials.md),
+with art/ also those of a feature whose code is ours (docs/mod-folders.md). They sit next to the romfs folder, or in the top folder when there
 is none, and go to the mod's folder as they are (Plan.root_files). An archive with one mod.json and no game files is a
-mod too, of settings or rules (from_data).
+mod too, of settings, rules or collections (from_data).
 
 Files that are not game files are left out and named: exefs/ (Switch code, which XCX Recomp does not run), read-me
 files, pictures, archives inside the archive. Files under the chosen top that the game does not have are installed
 (a mod may add files) but named, since a misplaced file is the usual reason a mod does nothing.
 
 runtime/mod_layout.c holds the same rules for the game, and tests/mod_layout_c_test.py compares the two: a change here goes
-there too. Only refuse_script_mod is Setup's alone.
+there too. refuse_script_mod is in runtime/mod_zip.c and runtime/mod_files.c.
 
 A script mod, Lua or WebAssembly (refuse_script_mod), is refused: its script runs from the mod's own folder, never from
 the game's files, and a mod that is a program is unpacked into mods/ by hand (docs/lua-mods.md, docs/wasm-mods.md).
@@ -52,7 +53,8 @@ REGION_RASTER = 'zone/zone0001.atr'   # the world's region map, which a mod's re
 FILE_PATCH_EXT = '.xpatch'          # a file patch of a game file (runtime/file_patch.h FILE_PATCH_EXT)
 SHOWN = 12   # names a note lists before "and N more"
 # What the game reads from a mod's own folder, mods/<id>/, beside romfs/: a file, or a folder (ending in '/') with
-# everything below it. Matched in any case and installed in this one, the spelling the game opens on every system.
+# everything below it. A '*' stands for a language code (root_name). Matched in any case and installed in this one, the
+# spelling the game opens on every system.
 # A new file the game reads there is one more entry here and in MOD_ROOT of runtime/mod_zip.h.
 MOD_ROOT = ('mod.json',    # its names for regions, flags, rewards, rows (runtime/mod_state.c, mod_manifest_read)
             'cheats/',     # Atmosphere cheat files for the Cheats tab (runtime/cheats.c, load_mod)
@@ -61,8 +63,14 @@ MOD_ROOT = ('mod.json',    # its names for regions, flags, rewards, rows (runtim
             'collectopedia/',   # its collectibles' pictures and region banners (runtime/collect_sheets.c)
             'variants/',   # file sets its settings page picks (runtime/romfs_mods.c, runtime/mod_state.c)
             'card/',       # its card's pictures (runtime/mod_catalog_card.c)
+            'collections/',   # its collections of mods (runtime/mod_catalog_collections.c)
+            # its page, also per language (runtime/mod_catalog_docs.h), and the page's pictures
+            'README.md', 'README.*.md', 'CHANGELOG.md', 'CHANGELOG.*.md', 'pictures/',
             # docs/mod-folders.md: a feature's texts (runtime/folder_text.c), tutorial pictures (runtime/tutorials_mod.c), artwork
             'text/', 'tutorial/', 'art/')
+# What a library entry of way 3 takes from its zip beside romfs/ (game_files_plan). Fixed, whatever MOD_ROOT gets: an entry
+# installs the same with every version. runtime/mod_zip.h, MOD_ZIP_BESIDE, is the same.
+ZIP_BESIDE = ('minimap/', 'mapscreen/', 'collectopedia/', 'variants/', 'art/')
 
 # A language code: two or three letters, then maybe '-' and a region of two letters or a script of four
 LANG = re.compile(r'([a-z]{2,3})(?:-(?:([a-z]{2})|([a-z]{4})))?', re.I | re.A)
@@ -238,11 +246,11 @@ def root_name(entry, name):
     return head + lang.lower() + (f'-{region.upper()}' if region else f'-{script.capitalize()}' if script else '') + tail
 
 
-def mod_root_path(rel):
+def mod_root_path(rel, entries=MOD_ROOT):
     """The path in a mod's folder for rel, a path below the archive's mod folder, when the game reads it there
-    (MOD_ROOT), else None: 'Mod.JSON' -> 'mod.json', 'Cheats/a.txt' -> 'cheats/a.txt'."""
+    (entries), else None: 'Mod.JSON' -> 'mod.json', 'Cheats/a.txt' -> 'cheats/a.txt'."""
     first, slash, rest = rel.partition('/')
-    for entry in MOD_ROOT:
+    for entry in entries:
         if entry.endswith('/') != bool(slash and rest):
             continue
         name = root_name(entry, first)
@@ -251,8 +259,8 @@ def mod_root_path(rel):
     return None
 
 
-def take_root(p, files):
-    """Moves the files of p's mod folder that the game reads there (MOD_ROOT) from p's game files and left-out files
+def take_root(p, files, entries=MOD_ROOT):
+    """Moves the files of p's mod folder that the game reads there (entries) from p's game files and left-out files
     to p.root_files. Returns p."""
     if p.root is None:
         return p
@@ -260,7 +268,7 @@ def take_root(p, files):
     folder = (p.root + '/').lower() if p.root else ''   # the same folder in any case, as on Windows
     for name in files:
         if name[:cut].lower() == folder:
-            rel = mod_root_path(name[cut:])
+            rel = mod_root_path(name[cut:], entries)
             if rel is not None:
                 p.root_files[name] = rel
     if p.root_files:
@@ -501,10 +509,21 @@ def plan(members, game=None, top=None, scripted=None):
                        root=top), files)
 
 
-def finish(p, files):
+def game_files_plan(members):
+    """The Plan for the zip of a mod whose own files are in the library: its romfs folder, which it must have, and
+    ZIP_BESIDE. What else the mod's folder holds is left out, a script too. runtime/mod_zip.c,
+    mod_zip_unpack_game_files, is the same."""
+    files = check_members(members)
+    p = from_romfs(files)
+    if not p:
+        raise LayoutError('mods.zip_no_romfs')
+    return finish(p, files, ZIP_BESIDE)
+
+
+def finish(p, files, entries=MOD_ROOT):
     """p with the files of the mod's own folder taken out (take_root), checked for duplicates. Raises
     'mods.zip_no_romfs' when that leaves no game files."""
-    take_root(p, files)
+    take_root(p, files, entries)
     if not p.files:
         raise LayoutError('mods.zip_no_romfs')
     return check_duplicates(p)

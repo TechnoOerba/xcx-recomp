@@ -21,7 +21,7 @@ static const Form imports[] = {
 #undef HANDLER
 #undef QUESTION
 };
-static const Form exports[] = {{"draw", I32, I32},
+static const Form exports[] = {{"draw", I32, I32}, {"screen_open", "", ""}, {"screen_input", I32 I32, ""}, {"screen_draw", I32, ""},
 #define CALL(name, in, out)
 #define HANDLER(name) {name, "", ""},
 #define QUESTION(name) {name, "", ""},
@@ -30,7 +30,7 @@ static const Form exports[] = {{"draw", I32, I32},
 #undef HANDLER
 #undef QUESTION
 };
-const char *const wasm_export_names[] = {"draw",
+const char *const wasm_export_names[] = {"draw", "screen_open", "screen_input", "screen_draw",
 #define CALL(name, in, out)
 #define HANDLER(name) name,
 #define QUESTION(name) name,
@@ -39,7 +39,7 @@ const char *const wasm_export_names[] = {"draw",
 #undef HANDLER
 #undef QUESTION
     NULL};
-const uint8_t wasm_export_asks[] = {0,
+const uint8_t wasm_export_asks[] = {0, 0, 0, 0,
 #define CALL(name, in, out)
 #define HANDLER(name) 0,
 #define QUESTION(name) 1,
@@ -49,6 +49,7 @@ const uint8_t wasm_export_asks[] = {0,
 #undef QUESTION
 };
 enum { NIMPORTS = sizeof imports / sizeof *imports, NEXPORTS = sizeof exports / sizeof *exports };
+_Static_assert(sizeof wasm_export_asks == NEXPORTS, "one for each name");
 _Static_assert(NEXPORTS <= 64 && NIMPORTS <= 64, "a bit for each");
 
 // ---- Reading. The first thing wrong is kept, and every read after it gives 0, so a caller asks bad() where it matters.
@@ -255,6 +256,7 @@ int wasm_check(const uint8_t *data, size_t n, WasmChecked *out, char *why, size_
     if (!said.bad && (!m->memories || !m->memory)) refuse(&said, "it has no memory the game can read (an export named memory)");
     if (!said.bad) {
         if (!m->has) refuse(&said, "it has no function the game calls (draw, init, on_started, on_enemy_defeated, choose_squad...)");
+        if (m->has >> 1 & 7 && (m->has >> 1 & 7) != 7) refuse(&said, "a page needs all of screen_open, screen_input and screen_draw");
         for (int k = 0; k < NEXPORTS && !said.bad; k++) {
             const uint32_t i = m->at[k] - m->nimports;
             if (m->has >> k & 1 && (m->at[k] < m->nimports || i >= m->nfuncs || !is_form(m, &said, m->funcs[i], &exports[k])))

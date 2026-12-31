@@ -37,7 +37,7 @@ class ModWhole(unittest.TestCase):
         subprocess.run([clang(), '-std=gnu11', '-O1', '-Wall',
                         '-DFILE_PATCH_NO_SERVE', '-DXCX_MOD_PAGES_TESTING', '-I%s' % rt, '-I%s' % (rt / 'platform'),
                         str(ROOT / 'tests/mod_whole_check.c'),
-                        *(str(rt / f) for f in ('mod_whole.c', 'mod_state.c', 'mod_ids.c', 'bdat_merge.c', 'gimk_merge.c',
+                        *(str(rt / f) for f in ('mod_whole.c', 'mod_state.c', 'mod_ids.c', 'bdat_merge.c', 'gimk_merge.c', 'mod_in_play.c',
                                                 'file_patch.c', 'mod_data_pages.c', 'mod_page.c', 'mod_settings.c',
                                                 'platform/common.c', 'platform/%s.c' % plat)),
                         *libs, '-o', str(cls.exe)], check=True)
@@ -98,6 +98,11 @@ class ModWhole(unittest.TestCase):
             self.assertIn('log mods: capability %s on' % name, self.run_check('check-all'))
             self.assertIn('log mods: capability %s off' % name,
                           self.run_check('check-all', XCX_TEST_NO_CREATOR_HOOKS='1'))
+
+    def test_check_mods_registers_the_pages_of_mods_as_the_build_has_them(self):
+        """on in a build with the menu's hooks, off in one without (docs/mod-screens.md)"""
+        self.assertIn('log mods: capability mod-screens on', self.run_check('check-all'))
+        self.assertIn('log mods: capability mod-screens off', self.run_check('check-all', XCX_TEST_NO_MENU_HOOKS='1'))
 
     # ---- game_versions
 

@@ -482,8 +482,7 @@ def build_sources(out):
 
 
 def build_mods(out):
-    """mods/<id>/ for each of our mods that has a folder of its own (docs/mod-folders.md), laid out as installed. The
-    others are still in xcx.exe (tools/gen_builtin_mods.py)."""
+    """mods/<id>/ for each of our mods that has a folder of its own (docs/mod-folders.md), laid out as installed."""
     sys.path.insert(0, str(ROOT))
     from installer import mod_folders
     (out / 'mods').mkdir(exist_ok=True)
@@ -491,12 +490,14 @@ def build_mods(out):
 
 
 def ships_notes():
-    """True for a build of the exact tag v<VERSION>: only that package carries release-notes.json (the What's new data
-    of tools/gather_changelog.py --release). A test build or release candidate made later from a branch that still holds
-    the last release's notes would otherwise show them as its own."""
+    """True for a build of the version's own tag: v<VERSION>, or test-<VERSION> when VERSION is a release candidate
+    (X.Y.Z-rcN). Only that package carries release-notes.json (the What's new data of tools/gather_changelog.py
+    --release). A test build made later from a branch that still holds the last release's notes would otherwise show
+    them as its own."""
     if not (ROOT / 'release-notes.json').is_file():
         return False
-    want = 'v' + (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
+    number = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
+    want = ('test-' if '-rc' in number else 'v') + number
     tag = os.environ.get('GITHUB_REF_NAME', '')
     if os.environ.get('GITHUB_REF_TYPE', 'tag') != 'tag':
         tag = ''

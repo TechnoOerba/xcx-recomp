@@ -61,7 +61,7 @@ int main(void) {
     s = good[WASM_SHAPE_QUAD]; s.v[8] = 9; CHECK(one(&s)); s.v[8] = -1; CHECK(one(&s));
     s = TEXT("a"); s.v[2] = 5; CHECK(one(&s)); s.v[2] = 61; CHECK(one(&s)); s.v[2] = 0; CHECK(one(&s));
     s = TEXT("a"); s.style = WASM_TEXT_CENTER | WASM_TEXT_RIGHT; CHECK(one(&s)); s.style = WASM_TEXT_STYLES; CHECK(one(&s));
-    s.style = WASM_TEXT_RIGHT | WASM_TEXT_MIDDLE; CHECK(!one(&s));
+    s.style = WASM_TEXT_RIGHT | WASM_TEXT_MIDDLE; CHECK(!one(&s)); s.style |= WASM_TEXT_NUMERALS; CHECK(!one(&s));
     // texts
     s = TEXT(""); CHECK(!one(&s) && !*out);
     s = TEXT("{counter} +5%"); CHECK(!one(&s) && !strcmp(out, "Cha\xc3\xaene +5%"));
@@ -97,7 +97,7 @@ int main(void) {
         WasmShape r;
         for (size_t k = 0; k < sizeof r / 4; k++) { const uint32_t v = rnd(); memcpy((char *)&r + 4 * k, &v, 4); }
         if (rnd() & 7) r.what %= WASM_SHAPE_KINDS;
-        if (rnd() & 7) r.style &= 7;
+        if (rnd() & 7) r.style &= 15;
         if (rnd() & 7) r.len %= 65;
         if (rnd() & 7) for (int k = 0; k < 9; k++) r.v[k] = nice[rnd() % 11];
         if (rnd() & 1) for (int k = 0; k < 64; k++) r.text[k] = "{}counterlongbad \xc3\xae"[(uint8_t)r.text[k] % 19];
@@ -107,7 +107,7 @@ int main(void) {
         const char *end = memchr(out, 0, sizeof out);
         if (!end) { CHECK(!"a text without an end"); break; }
         for (size_t at = 0, k; out[at]; at += k)
-            if (!(k = character((const unsigned char *)out + at, (size_t)(end - out) - at))) { CHECK(!"a text that is none"); break; }
+            if (!(k = wasm_draw_character((const char *)out + at, (size_t)(end - out) - at))) { CHECK(!"a text that is none"); break; }
         if (why) continue;
         through++;
         int fine = r.what < WASM_SHAPE_KINDS && f.area >= 0 && f.area <= (float)WASM_AREA * WASM_BOX_W * WASM_BOX_H;

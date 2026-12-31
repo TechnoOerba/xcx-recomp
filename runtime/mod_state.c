@@ -3389,15 +3389,17 @@ static const Mod *feature_mod(const char *feature) {
     return NULL;
 }
 
-int mod_state_feature(const char *feature, char *owner, size_t cap) {
+static int ask_feature(const char *feature, char *owner, size_t cap, int folder) {
     if (!enabled() || !feature) return 0;
     plat_mutex_lock(&lock);
     init_once();
     const Mod *m = feature_mod(feature);
-    if (m && owner && cap) snprintf(owner, cap, "%s", m->id);
+    if (m && owner && cap) snprintf(owner, cap, "%s", folder ? m->folder : m->id);
     plat_mutex_unlock(&lock);
     return m != NULL;
 }
+int mod_state_feature(const char *feature, char *owner, size_t cap) { return ask_feature(feature, owner, cap, 0); }
+int mod_state_feature_folder(const char *feature, char *folder, size_t cap) { return ask_feature(feature, folder, cap, 1); }
 
 // An option naming a setting ("@setting:<field>[=<option>]"): its value now. A field alone gives a bool's 0 or 1, an
 // integer's value or an enum's option index; "=<option>" gives 1 when the field holds that option (true or false for a

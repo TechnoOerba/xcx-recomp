@@ -1,15 +1,28 @@
 {
  "version": "upd",
- "recomp_tree": "5a624a2ded7a9b5ba0ca45afe68aeaf3f4120191",
- "merged": "2026-11-11",
- "raw_files": 1,
+ "recomp_tree": "429f66bb94a964c8e882e7bd3bba09f2d67d67ff",
+ "merged": "2026-12-30",
+ "raw_files": 8,
  "gen_headers": {
-  "appendage_glyph.h": "bcb722cc93571714",
-  "cpu.h": "02ba018906e035f4",
-  "input_glyphs.h": "819f1a034210e503",
-  "input_map.h": "085918313a337934",
-  "romfs_mods.h": "90561078e8a8c155",
-  "simd.h": "c730662282682581",
-  "simd_fp.h": "14ab85436eecf5c7"
+  "appendage_glyph.h": "0a2728c0cc122f09",
+  "avatar_beard.h": "d3d882dc541ab060",
+  "avatar_hair.h": "feb3b83900cee744",
+  "cpu.h": "87bfc0d57fcccc53",
+  "creator_modify.h": "750d0df19ca26cb2",
+  "creator_ui.h": "727f2a25ebc2f22d",
+  "enemy_index.h": "2868030138d8cc57",
+  "grass_empty.h": "26ff0b67a5d24d4f",
+  "input_glyphs.h": "f1f04e33d0a20851",
+  "input_map.h": "0f8c3465c6de80bc",
+  "mod_state.h": "cb7da8e297a4ea94",
+  "patch_math.h": "f820a9fb799912a9",
+  "region_sets.h": "65a6e1b0d09a6b00",
+  "regions.h": "8fb0d6b2037c97b4",
+  "romfs_mods.h": "af550391f540ff32",
+  "save_pages.h": "0536a71dce3d76b4",
+  "saves_need.h": "af09f3ffdcd29486",
+  "simd.h": "2985faa75cd081bf",
+  "simd_fp.h": "8d4ba80f596730a0",
+  "stack_size.h": "7ed3615c69749300"
  }
 }

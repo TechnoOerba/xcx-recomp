@@ -41,7 +41,8 @@ enum {
     ENTRIES = PARTY_SLOTS,
     ENTRY_HANDLE = 0xc, ENTRY_SKELL = 0x10, ENTRY_ON_FOOT = 0x16, ENTRY_SIZE = 0x14,
     RECORD_MODE = 0x28 + 0x12, RECORD_SIZE = 0xb0, SECOND = 0x2e8, SECOND_SIZE = 0x18, SECOND_MODES = SECOND + 0x12,
-    DATA = 0x510, DATA_SIZE = 0x748, DATA_SECOND = 0x348, DATA_STATE = 0x78,
+    DATA = 0x510, DATA_SIZE = 0x748, DATA_SECOND = 0x348, DATA_STATE = 0x78, DATA_NUMBER = 0x79,
+    KIND_AVATAR = 1, KIND_STORY = 2,    // DATA_STATE of this game's own party: Cross, and a story member by its number
     LIST = 0x1b5dc, LIST_SIZE = 8,
     // A character's data in the save, by its number (0: the player's), and in a party record's data at the same place.
     CHARACTER = 0xf8, CHARACTER_SIZE = 0x7f8, CHARACTERS = 0x17, LEVEL = 0x7a, LEVEL_TOP = 99,
@@ -157,6 +158,7 @@ static void skell_drop(Cpu *c, Received *r, int attached) {
     memset(r, 0, sizeof *r);
 }
 static int dressed;                     // the game builds this game's player again with other gear
+static unsigned own_number;             // who this game's player's object was given as last: leader_number
 // On the owner's game: the objects of its companions, by party entry, and who each one was given as.
 static struct {
     Tie tie;
@@ -184,6 +186,7 @@ static void clear(void) {
     memset(companions, 0, sizeof companions);
     memset(levels, 0, sizeof levels);
     dressed = 0;
+    own_number = 0;
     world = 0;
 }
 void coop_players_begin(uint64_t of, unsigned station, unsigned owner) {
@@ -200,6 +203,12 @@ static uint32_t entry_handle(unsigned entry) { return coop_u32(PARTY, ENTRY_HAND
 static uint64_t records(void) { return coop_u64(RECORDS, 0); }
 static uint8_t record_mode(unsigned entry) { return coop_u8(records(), RECORD_MODE + RECORD_SIZE * entry); }
 static uint8_t record_state(unsigned entry) { return coop_u8(records(), DATA + DATA_SIZE * entry + DATA_STATE); }
+// The story member this game's player leads with, by its number (1 and up); 0: Cross. A hired avatar in front (kind 3)
+// counts as Cross here.
+static unsigned leader_number(void) {
+    uint8_t number = coop_u8(records(), DATA + DATA_NUMBER);
+    return record_state(0) == KIND_STORY && number < CHARACTERS ? number : 0;
+}
 static int entry_empty(unsigned entry) {
     return !entry_handle(entry) && !record_mode(entry) && !record_state(entry) &&
            !coop_u32(PARTY, ENTRY_SKELL + ENTRY_SIZE * entry);
@@ -779,15 +788,19 @@ void rt_coop_player_dressed(Cpu *c) {
     if (atomic_load_explicit(&on, memory_order_acquire) && thread == plat_thread_id() && !(uint8_t)c->x[0])
         dressed = 1;
 }
-static void looks_tell(Cpu *c) {
+
+// The mission's function reads the avatar's data (main+0x34a700), as a mission is played as the avatar. In the open world a
+// story member can lead, so the data given here are those of the member in party entry 0, by the function that fills the
+// party's own records from the save (main+0x34ac50: kind, number, data, and no mode asked for).
+static void looks_give(Cpu *c) {
+    own_number = leader_number();
     memset(scratch->looks, 0, sizeof scratch->looks);
-    coop_call(c, COOP_MAIN(0xd5dc), coop_address(scratch->looks), 0, 0, 0, 0);
-    coop_call(c, COOP_MAIN(0x34a700), coop_address(scratch->looks), 0, 0, 0, 0);
+    coop_call(c, COOP_MAIN(0x34ac50), own_number ? KIND_STORY : KIND_AVATAR, own_number, coop_address(scratch->looks),
+              0, 0);
     scratch->out = own.object;
     coop_call(c, COOP_MAIN(0x449710), coop_u64(controller, CONTROLLER_INTERFACE), 3, coop_address(&scratch->out),
               coop_address(scratch->looks), 0);
     scratch->out = (CoopPair){0, 0};
-    rt_log("coop: this game's player looks different: the others are told");
 }
 
 // The game's own function makes the object of the character in `entry`, with the descriptor an online mission gives for
@@ -892,11 +905,23 @@ static void own_update(Cpu *c, uint64_t actor) {
     if (!own.object.object) {
         if (!object_make(c, &own.object, 0, actor)) return;
         rt_log("coop: this game's player has its object, as station %u", own_station);
+        if (leader_number()) {
+            // the object was made with the avatar's data: the byte "no data yet" is set again, so that these are its
+            // first and the others build the character once (companion_tell)
+            *(volatile uint8_t *)(uintptr_t)(own.object.object + OBJECT_NO_DATA) = 1;
+            looks_give(c);
+            rt_log("coop: this game's player leads as story member %u: the others are told", own_number);
+        }
     }
     uint32_t handle = coop_u32(actor, ACTOR_HANDLE), had = own.handle;
     if (had != handle) {
         if (!tie(c, &own, actor, handle, 1)) return;
-        if (had && dressed) looks_tell(c);
+        // another leader may have come before the object was tied for the first time
+        if ((had && dressed) || own_number != leader_number()) {
+            looks_give(c);
+            if (own_number) rt_log("coop: this game's player looks different (story member %u): the others are told", own_number);
+            else rt_log("coop: this game's player looks different: the others are told");
+        }
         dressed = 0;
         world++;
     }
@@ -922,6 +947,14 @@ static void skell_state(Cpu *c, const Tie *t, uint16_t state) {
     scratch->out = (CoopPair){0, 0};
 }
 
+// The record of the Skell in a party entry: the second part of its member's data.
+static uint64_t member_skell_record(unsigned entry) { return records() + DATA + DATA_SIZE * entry + DATA_SECOND; }
+// Gives a new Skell object the record of the Skell in the party entry as its first (companion_skell_update).
+static void skell_first_record(Cpu *c, const Tie *t, unsigned entry, uint8_t may_fly) {
+    *(volatile uint8_t *)(uintptr_t)(t->object.object + SKELL_NO_RECORD) = 1;
+    coop_call(c, COOP_MAIN(0x4380b8), t->object.object, member_skell_record(entry), may_fly, 0, 0);
+}
+
 // The Skell's looks after the hangar. The game builds the Skell actor again when its parts, gear or colours change (the
 // Barracks, a gear change). In a mission the owner's refresh (main+0x462d80) then makes the record anew from the save
 // (main+0xd75c, main+0x34a830) and gives it to the Skell's object with its setter (main+0x4380b8), which raises the
@@ -940,11 +973,16 @@ static int skell_looks_same(Cpu *c, uint64_t was, uint64_t now) {
            (coop_call(c, COOP_MAIN(0x461cac), was + 0x364, now + 0x364, 0, 0, 0) & 1) &&
            coop_u8(was, 0x3f4) == coop_u8(now, 0x3f4) && frame_was == frame_now;
 }
+// With a story member in front it is that member's Skell, whose record the party has.
 static void skell_looks_tell(Cpu *c) {
     uint64_t object = own_skell.object.object, now = coop_address(scratch->skell);
-    memset(scratch->skell, 0, sizeof scratch->skell);
-    coop_call(c, COOP_MAIN(0xd75c), now, 0, 0, 0, 0);
-    coop_call(c, COOP_MAIN(0x34a830), now, 0, 0, 0, 0);
+    if (leader_number()) {
+        now = member_skell_record(0);
+    } else {
+        memset(scratch->skell, 0, sizeof scratch->skell);
+        coop_call(c, COOP_MAIN(0xd75c), now, 0, 0, 0, 0);
+        coop_call(c, COOP_MAIN(0x34a830), now, 0, 0, 0, 0);
+    }
     if (skell_looks_same(c, object + SKELL_RECORD, now)) return;
     uint8_t may_fly = (uint8_t)(coop_call(c, COOP_MAIN(0x173ac4), 0, 0, 0, 0, 0) & 1);
     coop_call(c, COOP_MAIN(0x4380b8), object, now, may_fly, 0, 0);
@@ -990,6 +1028,7 @@ static void own_skell_update(Cpu *c) {
         if (!object_make_with(c, &own_skell.object, 0, actor, SKELL_MAKE, SKELL_VTABLE, may_fly)) return;
         own_skell.posted = SKELL_POSTED;
         made = 1;
+        if (leader_number()) skell_first_record(c, &own_skell, 0, may_fly);     // made with the avatar's record
         rt_log("coop: this game's Skell has its object (may fly: %u)", may_fly);
     }
     uint32_t handle = coop_u32(actor, ACTOR_HANDLE);
@@ -1048,7 +1087,6 @@ static void skell_object_drop(Cpu *c, Tie *t, int attached) {
 // its data, +0x348) is given with the class's setter (main+0x4380b8), after the byte "no record yet" (+0x622), which the
 // making used up, is set again: the setter then raises no appearance revision (+0x618), and the other games build the
 // Skell once, after its character, instead of building it at once and again (the split-screen mod's V311, V312, V322).
-static uint64_t member_skell_record(unsigned entry) { return records() + DATA + DATA_SIZE * entry + DATA_SECOND; }
 static void companion_skell_update(Cpu *c, unsigned entry) {
     Tie *t = &companions[entry].skell;
     uint64_t actor = skell_actor_in(entry);
@@ -1078,8 +1116,7 @@ static void companion_skell_update(Cpu *c, unsigned entry) {
         uint8_t may_fly = (uint8_t)(coop_call(c, COOP_MAIN(0x173ac4), 0, 0, 0, 0, 0) & 1);
         if (!object_make_with(c, &t->object, entry, actor, SKELL_MAKE, SKELL_VTABLE, may_fly)) return;
         t->posted = SKELL_POSTED;
-        *(volatile uint8_t *)(uintptr_t)(t->object.object + SKELL_NO_RECORD) = 1;
-        coop_call(c, COOP_MAIN(0x4380b8), t->object.object, member_skell_record(entry), may_fly, 0, 0);
+        skell_first_record(c, t, entry, may_fly);
         rt_log("coop: party entry %u's companion's Skell has its object (may fly: %u)", entry, may_fly);
     }
     uint32_t handle = coop_u32(actor, ACTOR_HANDLE);
@@ -1537,7 +1574,7 @@ int coop_players_levels(uint8_t out[COOP_LEVEL_BYTES]) {
     uint64_t save = coop_u64(SAVE, 0);
     memset(out, 0, COOP_LEVEL_BYTES);
     if (!save) return 0;
-    out[0] = coop_u8(save, CHARACTER + LEVEL);      // the others are shown the player's own character, whoever leads
+    out[0] = coop_u8(save, CHARACTER + CHARACTER_SIZE * own_number + LEVEL);     // of the one the others are shown
     for (unsigned e = 1; own_station == owner_station && e < ENTRIES; e++) {
         uint16_t number = 0;
         uint64_t actor = companions[e].tie.object.object ? companion_actor(e) : 0;

@@ -2030,6 +2030,7 @@ class RuntimeValues(ModState):
         self.assertEqual(self.answers(out, 'option'),
                          [['1', '0.5'], ['3', '600', '800', '9999'], ['0'], ['0'], ['-1'], ['-1']])
         self.assertIn('option other.pace left out', '\n'.join(out))
+        self.assertIn('mods: extras/mod.json: this version of the game has no feature example.extra-rules', '\n'.join(out))
         self.enable('isle', 'tuned', 'extras')   # the top mod's options alone, even for keys only the lower one has
         out = self.run_script('option example.extra-rules caps', 'option example.extra-rules pace')
         self.assertEqual(self.answers(out, 'option'), [['1', '1'], ['-1']])

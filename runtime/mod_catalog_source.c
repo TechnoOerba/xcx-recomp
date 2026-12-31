@@ -518,8 +518,9 @@ static void build_row(Set *s, const ModLibRow *lib, const ModSnapshot *snap, con
     // when a change takes effect: the author's value is a floor. Game files and the data tables are read at start, and so are some
     // parts of a script mod (mod_in_play.h; its script says it when it runs). One without such a part switches at once, whatever its card says,
     // and so does a mod of rules, settings, a drawing or a page in the game's menu alone: it has no script to say it, so its files do.
-    // A built-in part that ships no game files only switches a feature of the runtime: that is live.
-    const int feature_only = lib->builtin && !(r->flags & CAT_F_LUA) && !builtin_mods_game_files(r->id);
+    // A built-in part that ships no game files only switches a feature of the runtime: that is live. So it is for anybody's mod that names
+    // such features, also with files the game makes for it: those say themselves when they wait (r->builds, below).
+    const int feature_only = !(r->flags & CAT_F_LUA) && (lib->builtin ? !builtin_mods_game_files(r->id) : lib->no_files && mod_in_play_but_made(dir));
     const int in_play = ((r->flags & CAT_F_LUA) || (lib->no_files && !lib->builtin)) && (lua && (lua->at_start || lua->status == MOD_LOADED) ? !lua->at_start : mod_in_play(dir));
     if (in_play) r->applies = CAT_APPLIES_LIVE;
     else if ((r->flags & (CAT_F_DATA | CAT_F_LUA)) && !feature_only && r->applies < CAT_APPLIES_RESTART) r->applies = CAT_APPLIES_RESTART;

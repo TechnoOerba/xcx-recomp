@@ -55,6 +55,7 @@
 #include "mod_state.h"
 #include "mod_variants.h"
 #include "mod_ids.h"
+#include "mod_features.h"
 #include "mod_in_play.h"
 #include "mod_safestart.h"
 #include "mod_settings.h"
@@ -1147,8 +1148,11 @@ static void read_manifest(const char *folder) {
         mod_manifest_free(&mf);
         return;
     }
-    for (int i = 0; i < mf.nfeatures && m.nfeatures < MAX_FEATURES; i++)
+    for (int i = 0; i < mf.nfeatures && m.nfeatures < MAX_FEATURES; i++) {
+        if (mod_feature_live(mf.features[i], strlen(mf.features[i])) < 0)
+            rt_log("mods: %s/mod.json: this version of the game has no feature %s", folder, mf.features[i]);
         snprintf(m.features[m.nfeatures++], sizeof m.features[0], "%s", mf.features[i]);
+    }
     for (int i = 0; i < mf.noptions; i++) {
         int named = 0;
         for (int k = 0; k < m.nfeatures && !named; k++) named = !strcmp(m.features[k], mf.options[i].feature);

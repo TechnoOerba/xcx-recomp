@@ -382,8 +382,10 @@ class Game(unittest.TestCase):
         yes = [{}, {'card': {'tagline': 'x', 'romfs': 1}, 'applies': 'restart', 'depends': ['other'], 'conflicts': [{'id': 'b', 'version': '1.x'}]},
                {'was': {'settings': {'a': ['b']}}, 'settings': {'title': 'x'}, 'logic': {}, 'api': 2},
                {'tutorial': {'tab': 'field', 'title': 'title', 'pages': [{'picture': 'tutorial/1.jpg', 'text': 'one'}]}},
-               {'credits': [{'names': ['Ann']}], 'saves_need': {'which': 'none'}, 'positions': {'back': [1]}}]
-        no = [{'api': 1}, {'features': ['x']}, {'build': 'facial-hair'}, {'rows': {}}, {'a-later-key': 1}]
+               {'credits': [{'names': ['Ann']}], 'saves_need': {'which': 'none'}, 'positions': {'back': [1]}},
+               {'features': ['stack-size', 'target-lines'], 'options': {'stack-size': {'a': 1}}}, {'features': []}]
+        no = [{'api': 1}, {'features': ['x']}, {'features': ['stack-size', 'x']}, {'features': ['stack-siz']}, {'features': 'stack-size'}, {'features': [['stack-size']]},
+              {'features': ['stack-size'], 'rows': {}}, {'features': ['creator-facial-hair'], 'build': 'facial-hair'}, {'build': 'facial-hair'}, {'rows': {}}, {'a-later-key': 1}]
         for i, more in enumerate(yes + no):
             self.mod(f'm{i}', module(), {'script': 'main.wasm', 'requires': ['wasm-mods'], **more})
         _, out = self.run_game(*(f'in_play:m{i}' for i in range(len(yes + no))))

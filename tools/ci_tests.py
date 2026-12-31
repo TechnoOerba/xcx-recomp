@@ -304,6 +304,7 @@ TESTS = [
     (['tests/mod_catalog_media_test.py', '-v'], BOTH, [], "the mod catalog's pictures: limits, reading and scaling them, and the library's by address"),
     (['tests/mod_catalog_lua_test.py', '-v'], BOTH, [], "a Lua mod's settings in the list of mods: the states and the texts"),
     (['tests/mod_catalog_running_test.py', '-v'], BOTH, [], "a running mod in the Cheats category counts as a cheat for achievements"),
+    (['tests/mod_features_test.py', '-v'], BOTH, [], "the features a mod can switch are the ones the code asks for"),
     (['tests/ui_plural_test.py', '-v'], BOTH, [], "counted menu texts: one and many in English"),
     (['tests/cloth_step_test.py', '-v'], BOTH, [],
      'runtime/cloth_step.c: fixed-30 Hz cloth stepping and bone interpolation (needs clang)'),

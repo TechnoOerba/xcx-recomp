@@ -48,11 +48,11 @@ The eight main rows, with the number of children:
 
 The Online, Intel and Party extras (`runtime/mod_menu_adapter.c`) share one copy of the eight parent rows: each menu build
 starts from the game's table, and the copy points each of these rows that has extras at its longer child list. A
-synthetic row uses its parent's plain handler and its label id; the label hook swaps in our text. The Online row's choose
+synthetic row uses its parent's plain handler and its label id (the page's row in Party's list uses Intel's); the label hook swaps in our text. The Online row's choose
 hook catches the mod page's row and Return to Squad Leader before the handler runs, so the menu stays open on the sub-list.
-Feats and Disconnect open something of their own instead: the handler's op 6 opens it, and the menu waits (op 4) until it has
-closed, so no button meant for it reaches the list. The runtime's rows and Feats have a mark in their `this` adjustment, by
-which an entry hook on the handler answers for them (`rt_mod_menu_row`, `rt_feats_row`).
+Feats, Disconnect and mods' own pages in Intel's and Party's lists ([mod-screens.md](mod-screens.md)) open something of their own instead: the handler's op 6 opens it, and the menu waits (op 4) until
+it has closed, so no button meant for it reaches the list. The runtime's rows, Feats and those pages have a mark in their `this`
+adjustment, by which an entry hook on the handler answers for them (`rt_mod_menu_row`, `rt_feats_row`, `rt_mod_screen_row`).
 
 Every sub-list shares one layout and has nine slots. The layout has exactly eight main rows and nine sub rows
 (`mc_MenuTitle01..08`, `mc_SubMenuTitle01..09`; probing 09 or higher on the main list finds nothing). A hook alone can't

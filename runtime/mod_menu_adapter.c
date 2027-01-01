@@ -51,7 +51,7 @@ enum {PARTY_OWN=9,PARTY_AT=7};
 _Static_assert(MOD_ROWS_PARTY==1,"the block has room for one");
 // A page's row runs Intel's own plain parent handler (main+0x838fc0) with PAGE_TAG and its place among the pages as the
 // `this` adjustment, for the hook at that handler's entry (rt_mod_screen_row). The game's objects lie on 8 bytes.
-enum {PAGE_TAG=3,PARTY_TAG=PAGE_TAG+MOD_ROWS_INTEL};   // below them: the runtime's own rows, which go through the same handler (Feats: FEATS_ROW_TAG, rt_feats_row)
+enum {PAGE_TAG=3,PARTY_TAG=PAGE_TAG+MOD_ROWS_INTEL};   // below them: Feats, which goes through the same handler (FEATS_ROW_TAG, rt_feats_row)
 _Static_assert(!(WORDS&15)&&!(OURS*8&7)&&!((INTEL-LAYOUT)&7),"words and descriptors lie on 8 bytes");
 _Static_assert(5+OURS<=9,"a list shows nine rows");
 _Static_assert(PARTY_TAG+MOD_ROWS_PARTY<=8,"the tag is below the menu's alignment");
@@ -99,10 +99,11 @@ static int party_matches(void){
  uint64_t party=PARENTS+PARTY_ROW*0x30,kids=LD64(party+0x18);
  return LD32(party+0x20)==PARTY_OWN&&readable(kids,PARTY_OWN*0x30)&&LD16(kids+(PARTY_AT-1)*0x30+0x10)==0x3b6&&LD64(kids+PARTY_AT*0x30)==MAIN+0x837a20&&LD64(kids+PARTY_AT*0x30+8)==0&&LD16(kids+PARTY_AT*0x30+0x10)==0x1071;
 }
-// How many pages Intel's list and Party's have in a block.
+// How many pages Intel's list has in a block.
 static int pages_of(uint64_t b){return b?(int)LD32(b+LAYOUT+4*OURS):0;}
 // Whether it has the Feats row, ahead of them.
 static int feats_of(uint64_t b){return b?(int)LD32(b+LAYOUT+4*OURS+4):0;}
+// Whether Party's list has its page.
 static int party_of(uint64_t b){return b?(int)LD32(b+LAYOUT+4*OURS+8):0;}
 // UTF-8 text cut to fit n bytes with its terminator, never inside a character.
 static void caption(uint64_t to,const char *s,size_t n){size_t k=strlen(s);if(k>n-1){k=n-1;while(k&&((unsigned char)s[k]&0xc0)==0x80)--k;}memcpy((void*)(uintptr_t)to,s,k);ST8(to+k,0);}

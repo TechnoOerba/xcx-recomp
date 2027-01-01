@@ -303,7 +303,7 @@ may lack, or has switched off. Such a mod says so in its `mod.json`:
   `settings-pages`, `setting-flags` and `setting-variants` ([mod-settings.md](mod-settings.md)), `saved-names`
   ("Renaming a saved value" above), `patch-names`
   ([file-patches.md](file-patches.md), "Numbers of the mod's own flags"), and `wasm-mods` and `wasm-draw` ([wasm-mods.md](wasm-mods.md));
-  and `mod-tutorials` ([tutorials.md](tutorials.md#from-any-mod)), `game-events`, `chest-events`, `mod-rules`, `answer-chest-bonus`
+  and `mod-tutorials` ([tutorials.md](tutorials.md#from-any-mod)), `game-events`, `chest-events`, `minus-held`, `mod-rules`, `answer-chest-bonus`
   and `ask-chest-bonus` ([mod-logic.md](mod-logic.md)), `mod-screens` ([mod-screens.md](mod-screens.md)), `mod-choices` ([mod-choices.md](mod-choices.md)),
   `creator-hairstyles` ([character-creator.md](character-creator.md)) and `creator-facial-hair`
   ([character-creator-beards.md](character-creator-beards.md)), on for the 2.0.0 game only. Capabilities are not other mods:

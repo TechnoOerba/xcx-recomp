@@ -11,7 +11,7 @@
 #define MAIN 0x7000000000ull
 #endif
 enum {
-    HANDLES_GOT = 0x1d55130, PARTY_GOT = 0x1d55110, IS_CLASS = 0x2007b0, ART_OF_SLOT = 0x191238, QUEUE = 0x4dfc0,
+    HANDLES_GOT = 0x1d55130, RECORDS = 0x1f90530 /* the party's, as coop_players.c has them */, PARTY_GOT = 0x1d55110, IS_CLASS = 0x2007b0, ART_OF_SLOT = 0x191238, QUEUE = 0x4dfc0,
     OVERDRIVE_TABLE = 0x1dfc988, OVERDRIVE_READY = 0x898e4, SET_TARGET = 0x1ef3fc, SCRIPT_RETURN = 0x13e5ba0,
     TABLE_LIST = 0x1d55a10, TABLE_SLOTS = 0x4c50,
 };
@@ -58,6 +58,18 @@ uint64_t squad_ai_controlled(void) {
 
 int squad_ai_fighting(uint64_t actor) { return actor && ((rd16(actor + 0xb6) >> 5) & 1); }
 
+uint64_t squad_ai_hired(uint64_t actor) {
+    enum { FIRST = 0x510, SIZE = 0x748, KIND = 0x78, KIND_HIRED = 3 };
+    const uint64_t all = actor && rd8(actor + 0xb4) == SQUAD_ON_FOOT ? rd64(MAIN + RECORDS) : 0;
+    const uint64_t pos = all ? rd16(actor + 0x28e) : SQUAD_MATES, r = pos < SQUAD_MATES ? all + FIRST + pos * SIZE : 0;
+    return rd8(r ? r + KIND : 0) == KIND_HIRED ? r : 0;
+}
+
+uint16_t squad_ai_row(uint64_t actor) {
+    const uint64_t r = squad_ai_hired(actor);
+    return r ? (uint16_t)(SQUAD_HIRED + rd8(r + 0x79)) : rd16(actor + 0x28c);   // (+0x79: which of the hired)
+}
+
 // 1 for a party member's AI (on foot or a Skell), 0 otherwise.
 static int member_of(uint64_t ai, SquadMember *out) {
     uint64_t actor = ai ? squad_ai_actor(rd32(ai + 8)) : 0;
@@ -65,7 +77,7 @@ static int member_of(uint64_t ai, SquadMember *out) {
     if (kind != SQUAD_ON_FOOT && kind != SQUAD_SKELL) return 0;
     uint16_t pos = rd16(actor + 0x28e);
     if (pos > 7) return 0;
-    out->ai = ai, out->actor = actor, out->row = rd16(actor + 0x28c), out->pos = (uint8_t)pos, out->kind = kind;
+    out->ai = ai, out->actor = actor, out->row = squad_ai_row(actor), out->pos = (uint8_t)pos, out->kind = kind;
     out->fighting = (uint8_t)squad_ai_fighting(actor);
     out->controlled = actor == squad_ai_controlled();
     return 1;

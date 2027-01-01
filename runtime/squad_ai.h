@@ -17,8 +17,8 @@ struct Cpu;
 
 enum { SQUAD_ON_FOOT = 2, SQUAD_SKELL = 4 };   // the actor's kind byte (+0xb4); 5 is a foe
 
-// A party member's AI as the hooks see it: the AI object, its actor, the character (DEF_PcList row, the avatar 0; a
-// Skell's actor holds its frame row there instead, so check kind), the party position (0 the leader), and whether it
+// A party member's AI as the hooks see it: the AI object, its actor, the character (DEF_PcList row, the avatar 0, SQUAD_HIRED and up
+// the hired; a Skell's actor holds its frame row there instead, so check kind), the party position (0 the leader), and whether it
 // is the character the player controls (its AI is held; the player's input wins).
 typedef struct {
     uint64_t ai, actor;
@@ -27,6 +27,11 @@ typedef struct {
 } SquadMember;
 
 enum { SQUAD_ACT_ART = 213, SQUAD_ACT_OVERDRIVE = 184, SQUAD_ACT_REVIVE = 188 /* the ally SQUAD_AI_RESCUE names; 3000 TP */ };
+
+// Who an actor of the party is, as SquadMember.row. A hired avatar's own number is the avatar's, 0: the record of its place in the
+// party says that it is one. squad_ai_hired: that record (laid out as the save's characters), 0 for anyone else and in a Skell.
+uint16_t squad_ai_row(uint64_t actor);
+uint64_t squad_ai_hired(uint64_t actor);
 
 typedef struct {
     // The tick: every frame per fighter while its squad script runs. m is NULL for a fighter that is no party member

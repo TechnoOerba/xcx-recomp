@@ -8,7 +8,9 @@
 #include <math.h>
 #include <string.h>
 
+#ifndef MAIN   // (tests put the game's memory elsewhere)
 #define MAIN 0x7000000000ull
+#endif
 _Static_assert(SLOT_BACK == SQUAD_SIDE_BACK && SLOT_SIDE == SQUAD_SIDE_SIDE, "one number for a side");
 enum {
     REGISTRY_GOT = 0x1d557a8, BUFF_CACHE = 0x1e02cc8, GEAR = 0x1dfc988, SOUL = 0x1e0b150, GAMEDATA = 0x1dc1408, IS_CLASS = 0x2007b0,
@@ -180,7 +182,7 @@ int squad_view(Cpu *c, const SquadMember *m, const uint8_t weapon[2], SquadFight
         mate[pos] = a, target[pos] = rd32(a + 0x138);
         const uint64_t battle = rd64(a + 0x200);
         const Buffs b = buffs_of(battle);
-        q->row = rd16(a + 0x28c), q->target = -1, q->hp = q->tp = q->level = -1;
+        q->row = squad_ai_row(a), q->target = -1, q->hp = q->tp = q->level = -1;
         int down = 0;
         if (is_class(c, battle, 0x26)) {
             q->hp = (int16_t)(uint32_t)rt_call(c, vfn(battle, 0x288), 1, battle);
@@ -252,12 +254,12 @@ int squad_view_part(Cpu *c, uint32_t foe) {
     return part;
 }
 
-// The save's record of the character: the worn weapons' types, a class's own where one can't be read.
+// The save's record of the character, or a hired avatar's own: the worn weapons' types, a class's own where one can't be read.
 void squad_view_weapons(const SquadMember *m, uint8_t out[2]) {
-    const uint64_t game = rd64(MAIN + GAMEDATA), e = game + PC_TABLE + (uint64_t)m->row * PC_SIZE;
+    const uint64_t game = rd64(MAIN + GAMEDATA), e = m->row < PCS ? game + PC_TABLE + (uint64_t)m->row * PC_SIZE : squad_ai_hired(m->actor);
     int worn[2], type[2];
     out[0] = out[1] = 0;
-    if (m->row >= PCS || !game) return;
+    if (!e || !game) return;
     for (int k = 0; k < 2; k++) worn[k] = rd16(e + E_WEAPONS + WEAPON_REC * (uint64_t)k) & 0x1fff;
     squad_ai_weapon_types(worn, (int)rd32(e + E_CLASS), type);
     for (int k = 0; k < 2; k++) out[k] = byte_of(type[k]);

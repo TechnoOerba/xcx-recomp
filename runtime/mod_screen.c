@@ -4,6 +4,7 @@
 #include "input.h"
 #include "mod_events.h"
 #include "mod_feed.h"
+#include "mod_game.h"
 #include "mod_ids.h"
 #include "mod_json.h"
 #include "mod_rules.h"
@@ -162,9 +163,19 @@ void mod_screen_open(int list, int i) {
     if (!__atomic_exchange_n(&up, 1, __ATOMIC_ACQ_REL)) input_block(1);
 }
 
-void mod_screen_close(void) {
-    if (__atomic_exchange_n(&up, 0, __ATOMIC_ACQ_REL)) input_block(0), rt_log(LOG "closed");   // the game reads nothing until every button is up again
+static void close_page(int tell) {
+    char id[sizeof now_row.id];
+    plat_mutex_lock(&lock);   // with the page still up now_row is its own: another opens only after it
+    const int was_up = __atomic_exchange_n(&up, 0, __ATOMIC_ACQ_REL);
+    memcpy(id, now_row.id, sizeof id);
+    plat_mutex_unlock(&lock);
+    if (!was_up) return;
+    input_block(0), rt_log(LOG "closed");   // the game reads nothing until every button is up again
+    if (tell) mod_game_page_closed(id);     // its script may do what the player chose there
 }
+// B held closes on the game's thread, maybe in the middle of a press the page still handles: what that press leaves in the
+// store is then done at the next close.
+void mod_screen_close(void) { close_page(1); }
 
 void mod_screen_no_overlay(void) {
     __atomic_store_n(&no_overlay, 1, __ATOMIC_RELEASE);
@@ -348,7 +359,7 @@ int mod_screen_frame(WasmPageMeasure measure, ModScreenFrame *out) {
     if (fresh) let_go(), mod.row = row, mod.opened = opening;
     if (!still_on(fresh)) {
         rt_log(LOG "%s: its page is closed: the mod was turned off", mod.row.id);
-        let_go(), mod_screen_close();
+        let_go(), close_page(0);   // the scripts' thread may not know yet that the mod is off
         return 0;
     }
     if (fresh && !load(measure)) return 0;

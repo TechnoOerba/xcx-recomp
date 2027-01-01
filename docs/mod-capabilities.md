@@ -46,7 +46,8 @@ without. Those of 0.3.0 stay as they are (`ALONE` in `tools/mod_capabilities.py`
      `runtime/mod_check.c`, which checks files without a running game and so says `1` for what only needs the 2.0.0 game. Add it to the names
      in `mod_capability_state` (`runtime/mod_state.c`) when no setting turns it on: a player then reads that the mod needs a newer XCX Recomp. The
      test programs have `boot.c`'s names too, in `tests/mod_check_judge.c` and `test_the_folders_we_ship` of `tests/mod_state_test.py`.
-   - A feature is there once the runtime asks for it (`mod_state_feature`, or a `ModSwitch`). Register a capability of the same name too.
+   - A feature is there once the runtime asks for it (`mod_state_feature`, or a `ModSwitch`) and has its line in `runtime/mod_features.h`.
+     Register a capability of the same name too.
    - A builder is a row in `runtime/mod_make.c` ([mod-builds.md](mod-builds.md#adding-a-builder)), and it needs its capability as well.
    - An install way is `INSTALL_WAYS` in `runtime/mod_library.c` and `installer/mods.py`.
 2. **Add it to the list**, beside the others of its kind, with `"since": null`. A feature or builder gets two entries, its own and its capability:
@@ -156,10 +157,10 @@ A patch does the same for a name that was copied into it.
 
 | What | Where |
 |---|---|
-| The list has each capability and builder the game has, and no others: compared with what the compiled code registers | `tests/mod_check_test.py` |
+| The list has each capability, feature and builder the game has, and no others: compared with what the compiled code has | `tests/mod_check_test.py` |
 | `boot.c`, `mod_check.c` and `mod_whole.c` register the same, and the example mod needs them all | `tests/mod_rules_table_test.py` |
-| The same for features, from the calls in the runtime, since nothing registers them. The test fails on a call it can't read. | `tests/mod_capabilities_test.py` |
-| The same for install ways | the same |
+| `runtime/mod_features.h` has each feature the code asks for, read from its calls. The test fails on a call it can't read. | `tests/mod_features_test.py` |
+| The list has the install ways of the code | `tests/mod_capabilities_test.py` |
 | A deprecated name has a replacement and a guide, and a removed one had its notice or a reason | `tools/mod_capabilities.py`, run by the same test |
 | Nothing that a release has is lost or comes back, and no promise gets shorter | the same with `--check`, in the `changes` job of the PR checks, which has the tags |
 | No `null` in a release | `tools/gather_changelog.py --release` |

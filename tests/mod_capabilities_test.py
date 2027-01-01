@@ -1,6 +1,6 @@
 """What mods can ask of the game (tools/data/mod-capabilities.json): the list keeps the rules for the life of a name, the table for
-mod authors is made from it and current, and it has the features and install ways of the code. The capabilities and builders are
-held to a compiled program in tests/mod_check_test.py.
+mod authors is made from it and current, and it has the install ways of the code. The capabilities, features and builders are held to a
+compiled program in tests/mod_check_test.py.
 
     python tests/mod_capabilities_test.py -v
 """
@@ -15,7 +15,6 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-RT = ROOT / 'runtime'
 sys.path[:0] = [str(ROOT), str(ROOT / 'tools')]
 import mod_capabilities as mc   # noqa: E402
 from installer import mods   # noqa: E402
@@ -38,58 +37,10 @@ def names_of(kind):
     return {e['name'] for e in LIST['names'] if e['kind'] == kind and 'removed' not in e}
 
 
-def without_comments(text):
-    return re.sub(r'"(?:\\.|[^"\\\n])*"|//[^\n]*|/\*.*?\*/', lambda m: m[0] if m[0][0] == '"' else ' ', text, flags=re.S)
-
-
-def features_asked(files):
-    """The features the runtime's code asks for: nothing registers them, so this reads the calls. files: {name: text}. An argument it
-    can't read is an error, so that a new way to ask doesn't go unseen."""
-    files = {name: without_comments(text) for name, text in files.items()}
-    words = dict(m for text in files.values() for m in re.findall(r'^[ \t]*#[ \t]*define[ \t]+(\w+)[ \t]+"([^"]*)"', text, re.M))
-    found = set()
-
-    def take(name, said):
-        said = said.strip()
-        word = re.fullmatch(r'"([^"]*)"', said)
-        if not word and said not in words:
-            raise AssertionError(f'{name}: which feature is {said}? Name it with a text or a #define of one')
-        found.add(word[1] if word else words[said])
-
-    for name, text in files.items():
-        for said in re.findall(r'(?<!int )\bmod_state_(?:feature(?!s)|option)\w*\(([^,)]*)', text):
-            if not (name == 'mod_switch.c' and said == 's->feature'):   # the features of the ModSwitch below
-                take(name, said)
-        for m in re.finditer(r'\bModSwitch\s+\w+\s*(?:\[[^\]]*\])?\s*([=;][^;]*)', text):   # a variable, not a pointer
-            said = re.findall(r'\.feature\s*=\s*([^,}]+)', m[1])
-            if not said:
-                raise AssertionError(f'{name}: a ModSwitch without .feature = ...')
-            for one in said:
-                take(name, one)
-    return found
-
-
 class TheList(unittest.TestCase):
     def test_it_is_right_and_the_table_current(self):
         r = subprocess.run([sys.executable, str(ROOT / 'tools/mod_capabilities.py'), '--check'], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
-
-    def test_features(self):
-        code = {p.relative_to(RT).as_posix(): p.read_text(encoding='utf-8') for p in sorted(RT.rglob('*')) if p.suffix in ('.c', '.cpp', '.h', '.inc')}
-        asked = features_asked(code)
-        self.assertEqual(asked, names_of('feature'), 'the code on the left, tools/data/mod-capabilities.json on the right (docs/mod-capabilities.md)')
-        ours = {f for p in (ROOT / 'tools/data/builtin-mods').glob('*/mod.json') for f in json.loads(p.read_text(encoding='utf-8')).get('features', [])}
-        self.assertTrue(ours)
-        self.assertLessEqual(ours, asked)
-
-    def test_the_search_for_features(self):
-        self.assertEqual(features_asked({
-            'a.c': '#define A_FEATURE "a"   // one\nint x(void) { return mod_state_feature(A_FEATURE, NULL, 0) /* mod_state_feature(gone) */; }',
-            'b.c': 'static ModSwitch mod = {.feature = "b", .env = "X"};\nint y(ModSwitch *s);', 'mod_switch.c': 'mod_state_feature(s->feature, NULL, 0)',
-            'c.c': 'mod_state_option("c", key, &v, 1); mod_state_features(all); mod_state_feature_folder("d", at, 9);', 'mod_state.h': 'int mod_state_feature(const char *feature, char *owner, size_t cap);'}), {'a', 'b', 'c', 'd'})
-        for text in ('mod_state_feature(which, NULL, 0)', 'static ModSwitch mod = {name};', 'static ModSwitch mod;', 'static ModSwitch m[2] = {{.feature = which}};'):
-            with self.subTest(text), self.assertRaises(AssertionError):
-                features_asked({'a.c': text})
 
     def test_install_ways(self):   # tests/mods_manager_test.py holds the game's number to Setup's
         self.assertEqual(names_of('install'), {f'install-{n}' for n in range(1, mods.INSTALL_WAYS + 1)})

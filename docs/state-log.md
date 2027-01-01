@@ -118,4 +118,6 @@ game's threads; the save commit only sets a flag.
 - The values a look past 48 changes leaves out are only in the full snapshot that follows it.
 - Changes still waiting for their line (up to 10 s) are not in the log a bug report packs when its snapshot did not
   come in time; they are in a crash report's block.
+- In the `state:` line a party member can show as a large number (1246733 for member 13): it is the member's
+  id with the save's own bytes above it. `tools/state_log.py` gives the id alone.
 - Nothing is written before the first save loads.

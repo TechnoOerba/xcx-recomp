@@ -14,6 +14,7 @@ XCX_DEV_STATE file. No game files.
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -336,6 +337,18 @@ class StateLog(unittest.TestCase):
             self.assertIn('"story": %s' % self.expect['story_after'][0], js.read_text(encoding='utf-8'))
         # dev_state.c takes every 2-bit value and a full accepted list: --dev-state never runs out of room
         self.assertGreaterEqual(state_log.dev_state_max(), 0x2000 + 4000 + 1)
+
+
+class PartyTest(unittest.TestCase):
+    """No compiler needed."""
+
+    def test_a_slots_upper_half_is_no_part_of_the_member(self):
+        cross, empty = [0x1 | 0xE06 << 16, 5], [0, 0]
+        one, two, three = [2 | 11 << 8 | 0x1306 << 16, 10], [2 | 12 << 8, 10], [2 | 5 << 8 | 0xFF00 << 16, 10]
+        for slots, party in ((empty * 3, []), (one + two + empty, [11, 12]), (one + two + three, [11, 12, 5])):
+            st = state_log.State(bytearray(state_log.STORE_SIZE), {state_log.PARTY: struct.pack('<8I', *cross, *slots)}, {},
+                                 'load', 1.0, [])
+            self.assertEqual(st.party(), party)
 
 
 if __name__ == '__main__':

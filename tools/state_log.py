@@ -182,12 +182,13 @@ class State:
         return out
 
     def party(self):
-        """pc ids of the party's members after Cross (a slot holds 2 | pc_id << 8)."""
+        """pc ids of the party's members after Cross (a slot's id is 16 bits, 2 | pc_id << 8; what is above
+        it can be anything in a player's save)."""
         out = []
         for i in range(1, 4):
             s = self.field(PARTY + 8 * i, '<I')
             if s and (s[0] & 0xFF) == 2:
-                out.append(s[0] >> 8)
+                out.append(s[0] >> 8 & 0xFF)
         return out
 
     def to_json(self):

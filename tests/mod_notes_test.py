@@ -18,7 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 RT = ROOT / 'runtime'
-SOURCES = ['mod_notes', 'mod_catalog_notes', 'mod_catalog_card', 'mod_catalog_paths', 'mod_catalog_version', 'mod_catalog_category', 'mod_page', 'mod_was', 'folder_json', 'ui_text', 'wasm_check']
+SOURCES = ['mod_notes', 'mod_catalog_notes', 'mod_catalog_card', 'mod_catalog_paths', 'mod_catalog_version', 'mod_catalog_category', 'mod_page', 'mod_was', 'mod_saved_names', 'folder_json', 'ui_text', 'wasm_check']
 Note = namedtuple('Note', 'severity code effect file line col times key a b fix place text')
 
 

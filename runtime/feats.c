@@ -513,8 +513,9 @@ void rt_feats_update(void) {
         save_seen = mod_state_save_loads();
         feats_screen_close();   // another save: its feats are not the ones on the screen. A mod's switch is the same save
     }
-    if (mod_feats_changes() != mods_changes || romfs_mods_generation() != mods_generation ||
-        mod_rules_mods_generation() != rules_generation) mod_publish();
+    // once the mod state has read the mods too: a renamed feat's records are found by its mod's new mod.json
+    if ((mod_feats_changes() != mods_changes || romfs_mods_generation() != mods_generation ||
+         mod_rules_mods_generation() != rules_generation) && mod_state_read(romfs_mods_generation())) mod_publish();
     if (!have_state && mod_state_current()) {
         atomic_store(&forgets_seen, mod_state_forgets());
         load(), have_state = 1;

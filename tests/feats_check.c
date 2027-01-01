@@ -62,6 +62,8 @@ void plat_mutex_unlock(PlatMutex *m) { (void)m; }
 static uint32_t generation;
 static const char *left_out_mod = "";
 uint32_t romfs_mods_generation(void) { return generation; }
+static int state_behind;   // the mod state has the mods as they were before the last change
+int mod_state_read(uint32_t g) { return g == generation && !state_behind; }
 int romfs_mods_unmet(const char *id, char *why, size_t cap) { (void)why, (void)cap; return !strcmp(id, left_out_mod); }
 // texts of a mod's folder: English and German files, and what the menu's language shows
 static const char *menu = "en";
@@ -248,6 +250,14 @@ static void mod_tests(void) {
     declare("late.mod", MOD_FEATS_JSON, "Late", 1, one), rt_feats_update();
     const int late = on_wall("late.mod/hunts");
     WANT(late >= 0 && feats_get(late)->value == 7 && feats_get(late)->tier == 2, "records read late");
+
+    // one more, whose mod.json the mod state has not read yet: its records are not looked up without their old names
+    mod_state_set_value("feats", "soon.mod/hunts", 6);
+    state_behind = 1, declare("soon.mod", MOD_FEATS_JSON, "Soon", 1, one), rt_feats_update();
+    WANT(on_wall("soon.mod/hunts") < 0, "on the wall before the mod state read its mod");
+    state_behind = 0, rt_feats_update();
+    WANT(on_wall("soon.mod/hunts") >= 0 && feats_get(on_wall("soon.mod/hunts"))->value == 6, "its records");
+    declare("soon.mod", MOD_FEATS_JSON, "Soon", 0, NULL), rt_feats_update();
 
     // "Forget this save's data": Feats' own empties the book, and nothing held goes back into the state
     at_ms(500000);

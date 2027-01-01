@@ -18,6 +18,7 @@
 enum { QUEUE = MOD_GAME_QUEUE };
 _Static_assert(MOD_GAME_ACTION_QUEUE == MOD_ACT_QUEUE && MOD_GAME_ACTIONS_PER_FRAME == MOD_ACT_PER_FRAME &&
                MOD_GAME_TOAST_BYTES == MOD_ACT_TEXT - 1, "host.limits says what mod_events.c does");
+_Static_assert((int)MOD_EV_KINDS <= (int)MOD_GAME_PAGE_CLOSED, "the page's kind is none of the game's");
 static PlatMutex qlock = PLAT_MUTEX_INIT;
 static ModGameEvent queue[QUEUE + 1];   // one more for a save.loaded: it is never dropped, since a mod stopped in a
                                         // game event comes back as it is taken (mod_runtime.c revive)
@@ -40,10 +41,7 @@ static void fill(const ModEvent *e, ModGameEvent *g) {
 }
 
 // On the thread that fired the event: a copy into the queue, then a wake that never waits.
-static void heard(const ModEvent *e, void *user) {
-    (void)user;
-    ModGameEvent g;
-    fill(e, &g);
+static void enqueue(ModGameEvent g) {
     g.fired_ns = kern_now_ns();
     plat_mutex_lock(&qlock);
     if (g.kind > 0 && g.kind < MOD_GAME_KINDS) g.seq = ++seqs[g.kind];   // a gap a script can see when one is dropped
@@ -54,9 +52,25 @@ static void heard(const ModEvent *e, void *user) {
     if (w) w();
 }
 
+static void heard(const ModEvent *e, void *user) {
+    (void)user;
+    ModGameEvent g;
+    fill(e, &g);
+    enqueue(g);
+}
+
+void mod_game_page_closed(const char *owner) {
+    if (!owner[0]) return;   // a mod without an id the mod state can use: no script of its own, and "" is every mod
+    if (!(atomic_load(&wanted) >> MOD_GAME_PAGE_CLOSED & 1)) return;   // no script asks for it
+    ModGameEvent g = {.kind = MOD_GAME_PAGE_CLOSED, .name = "page.closed"};
+    snprintf(g.to, sizeof g.to, "%s", owner);
+    enqueue(g);
+}
+
 // Only the kinds a package listens for get a listener, so the events nobody wants (and the game watch behind them)
 // stay idle.
 void mod_game_want(int kind) {
+    if (kind == MOD_GAME_PAGE_CLOSED) atomic_fetch_or(&wanted, 1u << kind);   // mod_screen.c says it, no listener
     if (kind <= 0 || kind >= MOD_GAME_KINDS || kind >= MOD_EV_KINDS) return;
     const unsigned bit = 1u << kind;
     if (atomic_fetch_or(&wanted, bit) & bit) return;

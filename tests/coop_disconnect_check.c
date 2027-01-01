@@ -58,7 +58,7 @@ uint64_t rt_call(Cpu *c, uint64_t fn, int n, ...) {
         ST32(a + 0x28, 0);
         held--;
     } else if (fn == F_BOX_OPEN) {
-        CHECK(a == MANAGER && LD32(b + 0x328) == 0x1010000, "opened with the box as the game makes it");
+        CHECK(a == MANAGER && LD32(b + 0x328) == 0x1010001, "opened with the box as the game makes it, and B closes it");
         opened++, choices = (int)LD64(b + COUNT);
         memcpy(question, (char *)(uintptr_t)b + QUESTION, 16);
         for (int k = 0; k < choices && k < 7; k++) {
@@ -103,7 +103,13 @@ static void asks(int state, UiTextId words) {
 }
 static void answers(int a, int leaves) {
     answer = a;
+    if (leaves) {
+        for (int k = 0; k < 3; k++)
+            CHECK(!row->ended(&cpu) && closed == 1 && asked_leave == 1 && kept(), "the menu waits until it has left");
+        squad = COOP_SQUAD_NONE;
+    }
     CHECK(row->ended(&cpu) && closed == 1 && asked_leave == leaves && kept(), "answer %d: %d left", a, asked_leave);
+    CHECK(row->enabled() == !leaves, "the row after answer %d", a);
     CHECK(row->ended(&cpu) && closed == 1 && asked_leave == leaves, "answer %d taken once", a);
 }
 
@@ -142,6 +148,19 @@ int main(void) {
     answers(2, 0);
     asks(COOP_SQUAD_GOES_ON, UI_NATIVE_DISCONNECT_GOES_ON);
     answers(-1, 0);
+
+    asks(COOP_SQUAD_JOINED, UI_NATIVE_DISCONNECT_JOINED);
+    squad = COOP_SQUAD_ENDS, answer = 1;    // the squad became this game's under the question
+    CHECK(!row->ended(&cpu) && opened == 2 && closed == 1 && !asked_leave && says(question, UI_NATIVE_DISCONNECT_ENDS), "asked again");
+    CHECK(!row->ended(&cpu) && closed == 2 && asked_leave == 1, "and the second yes leaves");
+    int waits = 0;
+    while (!row->ended(&cpu) && waits < 1000) waits++;
+    CHECK(waits > 30 && waits < 1000, "a squad that stays holds the menu for %d asks", waits);
+    asks(COOP_SQUAD_JOINED, UI_NATIVE_DISCONNECT_JOINED);
+    squad = COOP_SQUAD_NONE, answer = 1;
+    CHECK(row->ended(&cpu) && closed == 1 && !asked_leave, "a yes after the squad ended");
+    asks(COOP_SQUAD_JOINED, UI_NATIVE_DISCONNECT_JOINED);
+    CHECK(row->shown() && row->ended(&cpu) && !closed, "a menu built anew waits for no earlier box");
 
     fresh();
     squad = COOP_SQUAD_NONE;    // it ended under the open list

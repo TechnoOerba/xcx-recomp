@@ -17,8 +17,8 @@ void mod_menu_invalidate(void);
 // (coop_game.c), then its Disconnect, the list's last (coop_disconnect.c). The adapter (mod_menu_adapter.c) asks a row's
 // callbacks on the menu's thread: shown (0 leaves the row out of the list), enabled (0 greys it, as the game greys a row it
 // refuses) and choose (the row was pressed while enabled; the list stays open). A row with `ended` opens something of the
-// game's instead: its press is `open`, and the menu waits, as for its own rows' screens, until `ended` answers 1. The text
-// is `label`, or when that is NULL the catalog's `text` in the game's language.
+// game's instead: its press is `open`, and the menu waits, as for its own rows' screens, until `ended` answers 1; then the
+// list asks `enabled` again. The text is `label`, or when that is NULL the catalog's `text` in the game's language.
 typedef struct {
  const char *label;UiTextId text;
  int (*shown)(void);int (*enabled)(void);void (*choose)(void);

@@ -10,7 +10,7 @@
 void f_700083aa70(Cpu *);void f_700066bee8(Cpu *);void f_7000838fc0(Cpu *);
 unsigned guard=1,feedback,transition,raw_calls,message_calls,shown;
 static int en,chosen;static int enabled(void){return en;}static void choose(void){++chosen;}
-static int opened,over;static int last_on(void){return 1;}static void opens(Cpu *c){(void)c;++opened;}static int ends(Cpu *c){(void)c;return over;}
+static int opened,over;static int lit=1;static int last_on(void){return lit;}static void opens(Cpu *c){(void)c;++opened;}static int ends(Cpu *c){(void)c;return over;}
 volatile int g_fnprof;const char rt_game_name[]="2.0.0";
 static uint8_t object[0x1600],other[0x1600];static uint64_t block;
 void fnprof_hit(uint64_t a,uint64_t b,uint64_t c){(void)a;(void)b;(void)c;}
@@ -63,6 +63,7 @@ int main(void){page(0x7002762000,8192);page(0x7001d57000,4096);uint8_t flag=1;ST
   assert(rt_mod_menu_message(v,1,all+5*0x30+0x18,7*0x30,0x77)==all+0x390+16);
   Cpu r={0};r.x[30]=0x700083a34c;r.x[0]=o+1;r.x[1]=1;en=0;assert(rt_mod_menu_row(&r)&&r.x[0]==0);r.x[0]=o+2;assert(rt_mod_menu_row(&r)&&r.x[0]==1);   // each row its own answer
   r.x[30]=0x700083b9e0;r.x[0]=o+1;assert(rt_mod_menu_row(&r)&&r.x[0]==0);r.x[0]=o+2;assert(rt_mod_menu_row(&r)&&r.x[0]==1);
+  lit=0;r.x[0]=o+2;assert(rt_mod_menu_row(&r)&&r.x[0]==0);lit=1;   // and as it is now, not as drawn
   chosen=opened=0;assert(!rt_mod_menu_select(o)&&!chosen&&!opened);r.x[0]=o+2;r.x[1]=6;assert(rt_mod_menu_row(&r)&&r.x[0]==1&&opened==1);
   over=0;r.x[0]=o+2;r.x[1]=4;assert(rt_mod_menu_row(&r)&&r.x[0]==0);over=1;r.x[0]=o+2;assert(rt_mod_menu_row(&r)&&r.x[0]==1);
   r.x[0]=o+1;r.x[1]=6;assert(rt_mod_menu_row(&r)&&r.x[0]==1&&opened==1);r.x[0]=o+3;assert(!rt_mod_menu_row(&r));

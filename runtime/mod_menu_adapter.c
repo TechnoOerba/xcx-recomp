@@ -60,7 +60,8 @@ _Static_assert(RUNTIME_THIS+MOD_MENU_RUNTIME_ROWS<=8,"the tag is below the menu'
 // A runtime row's op 1 as the list builder drew it (main+0x83a180 asks at main+0x83a348, returning to BUILDER_ASKS),
 // -1 before a build. The row's answer can change while the list is open (co-op's range: its update runs under the
 // open main menu, #687), so the press guard main+0x83b998 and rt_mod_menu_select take the drawn answer: a row drawn
-// greyed is refused with the game's sound and a row drawn white is chosen. The next build asks again.
+// greyed is refused with the game's sound and a row drawn white is chosen. The next build asks again. A row with `ended`
+// answers as it is now instead: the game draws the list again after what the row opened.
 #define BUILDER_ASKS (MAIN+0x83a34c)
 static atomic_int row_drawn[MOD_MENU_RUNTIME_ROWS]={-1,-1};
 _Static_assert(MOD_MENU_RUNTIME_ROWS==2,"row_drawn starts at -1");
@@ -201,6 +202,7 @@ int rt_mod_menu_row(Cpu *c){
   if(op==0)yes=!own->shown||own->shown();
   else if(op==1){
    if(c->x[30]==BUILDER_ASKS){yes=!own->enabled||own->enabled();atomic_store_explicit(&row_drawn[k],yes,memory_order_release);}
+   else if(own->ended)yes=!own->enabled||own->enabled();   // the list is drawn again after what it opened
    else{int drawn=atomic_load_explicit(&row_drawn[k],memory_order_acquire);yes=drawn>=0?drawn:(!own->enabled||own->enabled());}
   }else if(op==6&&own->ended){rt_log("mods menu: opened the runtime's row");own->open(c);}
   else if(op==4&&own->ended)yes=own->ended(c);

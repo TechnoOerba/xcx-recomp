@@ -110,16 +110,16 @@ it, a toast is not shown, and a full room gets the game's own message for a squa
 
 ## Disconnect
 
-While this game is in a squad, the main menu's Online list ends with **Disconnect** (`runtime/coop_disconnect.c`). It does
-what the details screen's Leave does, without the way there (Change Squad, then Play in Private Squad). It is not in the
-list outside a squad, and it is grayed in split screen: a room that was left is not made again there, so the two games
-would stay apart.
+While this game is in a squad, the main menu's Online list ends with **Disconnect** (`runtime/coop_disconnect.c`). It
+does what the details screen's Leave does, without the way there (Change Squad, then Play in Private Squad). A list
+opened outside a squad has no such row; one that is open when the squad ends keeps it, grayed. In split screen it is
+grayed too: a room that was left is not made again there, so the two games would stay apart.
 
-It asks first, in the game's own confirm box, in words that fit who leaves (`coop_addon_squad`): a member, the owner of a
-room that ends with it, or one whose room the next in line makes again. The box takes text instead of message ids, so the
-words come from the catalog (`UI_NATIVE_DISCONNECT*`) in the game's language. The menu waits while the box is up
-([menu-rows.md](../menu-rows.md), ops 6 and 4). The answer only asks for the leave (`coop_addon_ask_leave`); the next poll
-makes it, so the menu never waits for the session's lock.
+It asks first, in the game's own confirm box, in words that fit who leaves (`coop_addon_squad`): a member, the owner of
+a room that ends with it, or one whose room the next in line makes again. The box takes text instead of message ids, so
+the words come from the catalog (`UI_NATIVE_DISCONNECT*`) in the game's language. The menu waits while the box is up,
+and after a yes until the squad is left ([menu-rows.md](../menu-rows.md), ops 6 and 4). The answer only asks for the
+leave (`coop_addon_ask_leave`); the next poll makes it, so the menu never waits for the session's lock.
 
 Where the game doesn't open its main menu, such as in a fight or in some story scenes, the row can't be reached.
 

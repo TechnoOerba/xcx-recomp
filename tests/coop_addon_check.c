@@ -1078,7 +1078,7 @@ static void test_again_mine(void) {
     heirs_free();
 }
 
-// The F1 menu's Leave the squad while this game makes the room again.
+// The main menu's Disconnect while this game makes the room again.
 static void test_again_leave(void) {
     unsigned port = their_room(STAYS_OUT);
     addon_joins(port, 2);

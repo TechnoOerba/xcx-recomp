@@ -1,7 +1,7 @@
-// The main menu's Online > Disconnect: leaves the co-op squad, as the details screen's Leave does, after a question in the
-// game's own confirm box (docs/sim-online/addon.md "Disconnect"). The row is the mod menu's (mod_menu.h); the menu waits
-// while the box is up, as it does for its own rows' screens. Everything here runs on the menu's thread. XCX DE 2.0.0 only,
-// like the row's hooks.
+// The main menu's Online > Disconnect: leaves the co-op squad, as the details screen's Leave does, after a question in
+// the game's own confirm box (docs/sim-online/addon.md "Disconnect"). The row is the mod menu's (mod_menu.h); the menu
+// waits while the box is up, as it does for its own rows' screens, and after a yes until the squad is left. Everything
+// here runs on the menu's thread. XCX DE 2.0.0 only, like the row's hooks.
 #include "coop_disconnect.h"
 
 #include <string.h>
@@ -22,15 +22,22 @@
 #define F_BOX_CLOSE (MAIN + 0x92a0a4)   // (manager): lets go of it, and of its answer
 
 // The box as the game's code builds it on its stack: up to seven choices, each with two texts of 0x30 bytes (the second
-// stays empty here) and the two words main+0x5bc9a8 gives one, then their number and the question.
-enum { BOX_SIZE = 0x330, CHOICES = 8, CHOICE_SIZE = 0x68, CHOICE_BYTE = 0x60, CHOICE_WORD = 0x64, COUNT = 0x2e0, QUESTION = 0x2e8 };
+// stays empty here) and the two words main+0x5bc9a8 gives one, then their number, the question and whether B closes it.
+enum { BOX_SIZE = 0x330, CHOICES = 8, CHOICE_SIZE = 0x68, CHOICE_BYTE = 0x60, CHOICE_WORD = 0x64, COUNT = 0x2e0, QUESTION = 0x2e8,
+       B_CLOSES = 0x328 };
 enum { ANSWER_YES = 1 };
 static _Alignas(16) uint8_t box[BOX_SIZE];
-static int up;
+static int up;          // the box is open, with the words for this squad (COOP_SQUAD_)
+static int leaving;     // how often the menu still waits for the squad to be left, so that the row is gray when the list is back
+enum { LEAVE_ASKS = 120 };      // the next controller read leaves, so this is only so that no menu waits for ever
 
-static int shown(void) { return coop_addon_squad() != COOP_SQUAD_NONE; }
+// Asked as the list is built, when nothing of an earlier menu's is up.
+static int shown(void) {
+    up = leaving = 0;
+    return coop_addon_squad() != COOP_SQUAD_NONE;
+}
 // In split screen a room that ends is made again by itself, but not one that was left: the two halves would stay apart.
-static int enabled(void) { return shown() && !coop_couch_half(); }
+static int enabled(void) { return coop_addon_squad() != COOP_SQUAD_NONE && !coop_couch_half(); }
 
 // rt_call runs the game's code, which may change every caller-saved register: the hook's are put back.
 static uint64_t call(Cpu *c, uint64_t fn, uint64_t a, uint64_t b) {
@@ -50,7 +57,7 @@ static void set_text(Cpu *c, uint64_t at, UiTextId text) { call(c, F_TEXT_SET, a
 static void ask(Cpu *c) {
     const int squad = coop_addon_squad();
     const uint64_t manager = LD64(UI_MANAGER), b = (uint64_t)(uintptr_t)box;
-    up = 0;
+    up = leaving = 0;
     if (squad == COOP_SQUAD_NONE || !manager) return;   // it ended since the list was drawn: nothing to ask
     static const UiTextId choices[] = {UI_NATIVE_DISCONNECT, UI_NATIVE_DISCONNECT_NO};   // ANSWER_YES is the first
     enum { N = sizeof choices / sizeof *choices };
@@ -63,26 +70,32 @@ static void ask(Cpu *c) {
         ST32(at + CHOICE_WORD, (uint32_t)-1);
     }
     ST64(b + COUNT, N);
+    ST8(b + B_CLOSES, 1);
     set_text(c, b + QUESTION, squad == COOP_SQUAD_ENDS      ? UI_NATIVE_DISCONNECT_ENDS
                               : squad == COOP_SQUAD_GOES_ON ? UI_NATIVE_DISCONNECT_GOES_ON
                                                             : UI_NATIVE_DISCONNECT_JOINED);
     call(c, F_BOX_OPEN, manager, b);
     for (int k = 0; k < N; k++) call(c, F_TEXT_FREE, b + CHOICES + k * CHOICE_SIZE, 0);
     call(c, F_TEXT_FREE, b + QUESTION, 0);
-    up = 1;
+    up = squad;
     rt_log("coop: Disconnect asks (squad %d)", squad);
 }
 
 static int ended(Cpu *c) {
+    if (leaving) return coop_addon_squad() == COOP_SQUAD_NONE || !--leaving;
     if (!up) return 1;
     const uint64_t manager = LD64(UI_MANAGER);
     const int32_t answer = manager ? (int32_t)call(c, F_BOX_ANSWER, manager, 0) : -1;
     if (!answer) return 0;
     if (manager) call(c, F_BOX_CLOSE, manager, 0);
+    const int asked = up, squad = coop_addon_squad();
     up = 0;
     rt_log("coop: Disconnect answered %d", answer);
-    if (answer == ANSWER_YES) coop_addon_ask_leave();
-    return 1;
+    if (answer != ANSWER_YES || squad == COOP_SQUAD_NONE) return 1;
+    if (squad != asked) return ask(c), !up;     // a yes to other words, such as before the squad became this game's
+    coop_addon_ask_leave();
+    leaving = LEAVE_ASKS;
+    return 0;
 }
 
 void coop_disconnect_register(void) {

@@ -49,9 +49,10 @@ The eight main rows, with the number of children:
 The Online and Intel extras (`runtime/mod_menu_adapter.c`) share one copy of the eight parent rows: each menu build
 starts from the game's table, and the copy points the Online row, the Intel row or both at their longer child lists. A
 synthetic row uses its parent's plain handler and its label id; the label hook swaps in our text. The Online row's choose
-hook catches it before the handler runs, so the menu stays open on the sub-list. The Feats row has a mark in its `this`
-adjustment instead, and an entry hook on the handler answers for it (`rt_feats_row`): the menu waits (op 4) until the Feats
-screen has closed, so no button meant for the screen or its tutorial reaches the list.
+hook catches the mod page's row and Return to Squad Leader before the handler runs, so the menu stays open on the sub-list.
+Feats and Disconnect open something of their own instead: the handler's op 6 opens it, and the menu waits (op 4) until it has
+closed, so no button meant for it reaches the list. The runtime's rows and Feats have a mark in their `this` adjustment, by
+which an entry hook on the handler answers for them (`rt_mod_menu_row`, `rt_feats_row`).
 
 Every sub-list shares one layout and has nine slots. The layout has exactly eight main rows and nine sub rows
 (`mc_MenuTitle01..08`, `mc_SubMenuTitle01..09`; probing 09 or higher on the main list finds nothing). There is no way to
@@ -99,6 +100,7 @@ The game's question box is opened with `0x929fdc(manager, box)`, the manager bei
 | `+0x08` | up to seven choices of 0x68 bytes: two texts of 0x30 bytes, a byte at `+0x60` (0) and a word at `+0x64` (-1) |
 | `+0x2e0` | the number of choices |
 | `+0x2e8` | the question, a text |
+| `+0x328` | a byte: 1 lets B close the box, 0 makes the player choose |
 
 A text is set from a message with `0x9262a0(text, {table, id})` or from UTF-8 with `0x9262cc(text, string)`, which takes a
 copy; `0x926214(text)` frees it. `0x5bc9a8(box, table, id, 0, -1)` adds a choice from a message. Ask for the answer each

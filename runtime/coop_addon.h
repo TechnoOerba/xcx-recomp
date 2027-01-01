@@ -14,6 +14,16 @@ void coop_addon_init(void);
 int coop_addon_registered(void);
 // 1 from the moment a room is asked for until its end was told, also while it is made again. Any thread; takes no lock.
 int coop_addon_in_room(void);
+// The squad as the main menu's Disconnect row sees it (coop_disconnect.c). Any thread; takes no lock.
+enum {
+    COOP_SQUAD_NONE,    // in no squad, or a card still waits for one
+    COOP_SQUAD_JOINED,  // the room is another game's
+    COOP_SQUAD_ENDS,    // it is this game's with fewer than two others, or this game is making it again: leaving ends it
+    COOP_SQUAD_GOES_ON  // it is this game's, and the next in line makes it again
+};
+int coop_addon_squad(void);
+// The row's answer: this game leaves the squad at the next poll, as with the details screen's Leave. Any thread; no-op in none.
+void coop_addon_ask_leave(void);
 // Every controller read (ov_input.c npad_states): the session's poll. Returns at once unless a room is wanted or up.
 void coop_addon_poll(void);
 // After rt_boot returned (main.c): leaves the room, which ends it for everyone when this game created it.

@@ -108,6 +108,21 @@ into the passcode field, whose numeral font has ASCII and Latin-1 only, so it st
 Chinese scripts. A modified table is not touched: the details screen then shows the player count with no label beside
 it, a toast is not shown, and a full room gets the game's own message for a squad that was not found.
 
+## Disconnect
+
+While this game is in a squad, the main menu's Online list ends with **Disconnect** (`runtime/coop_disconnect.c`). It
+does what the details screen's Leave does, without the way there (Change Squad, then Play in Private Squad). A list
+opened outside a squad has no such row; one that is open when the squad ends keeps it, grayed. In split screen it is
+grayed too: a room that was left is not made again there, so the two games would stay apart.
+
+It asks first, in the game's own confirm box, in words that fit who leaves (`coop_addon_squad`): a member, the owner of
+a room that ends with it, or one whose room the next in line makes again. The box takes text instead of message ids, so
+the words come from the catalog (`UI_NATIVE_DISCONNECT*`) in the game's language. The menu waits while the box is up,
+and after a yes until the squad is left ([menu-rows.md](../menu-rows.md), ops 6 and 4). The answer only asks for the
+leave (`coop_addon_ask_leave`); the next poll makes it, so the menu never waits for the session's lock.
+
+Where the game doesn't open its main menu, such as in a fight or in some story scenes, the row can't be reached.
+
 ## A room from the settings
 
 `coop_start = create` makes a room at the first controller read, `coop_start = <passcode>` joins one, as the cards
@@ -219,6 +234,9 @@ a room are sessions the test opens beside the add-on's. No game files.
   `coop_start` and a room that starts again), a value that is no port is ignored; a room open to other computers takes
   24872 without one, a room on this computer any free port; the next in line keeps the value it had at the join;
 - what the F1 menu's **Port** and **Address** rows accept, and what the **Port** row shows;
+- **Disconnect**: what the menu is told in no squad, while a card waits, as a member and as the creator with one and
+  with two others; the poll leaves, with no toast; the room a member left stays up, and it can join again;
+  while a room is made again, by this game or another; what was asked of an earlier squad never reaches the next;
 - the join card: into another game's room; the room's end reaches the screens; a second session in the same process;
 - a mod that isn't for co-op: create, join and both kinds of `coop_start` are refused with the reason, once;
 - passcodes that name no room, a room that does not answer (the game's own message) and a full room (its words);

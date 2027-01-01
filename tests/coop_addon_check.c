@@ -320,6 +320,14 @@ static int other0_knows_two(void) { return other0_active() && coop_roster_count(
 static int two_active(void) { return other0_active() && coop_session_state(other[1]) == COOP_SESSION_ACTIVE; }
 static int count_is(unsigned n) { return want_count = n, until(addon_counts); }
 
+static int squad_is(int want) {
+    for (uint64_t t0 = plat_now_ms(); plat_now_ms() - t0 < 5000 && coop_addon_squad() != want; plat_sleep_ms(2)) {
+        coop_addon_poll();
+        others_poll();
+    }
+    return coop_addon_squad() == want;
+}
+
 static unsigned third_reason;
 static void third_hears(void *context, int started, unsigned reason) {
     (void)context;
@@ -1045,7 +1053,9 @@ static void test_again_mine(void) {
     host_clear();
     game_rooms = 1;
     coop_session_leave(other[0]);
+    CHECK(until(restart_on) && coop_addon_squad() == COOP_SQUAD_ENDS, "the others wait for this game: leaving ends it");
     CHECK(addon_back(generation + 1, 2), "the room is up again with the third game");
+    CHECK(squad_is(COOP_SQUAD_ENDS), "and it is this game's now");
     CHECK(coop_session_self(g.session) == 1 && coop_session_creator(g.session) == 1 &&
               coop_session_port(g.session) == port && coop_session_capacity(g.session) == 4,
           "this game made it: same port, same seats, the next generation");
@@ -1068,6 +1078,23 @@ static void test_again_mine(void) {
     heirs_free();
 }
 
+// The main menu's Disconnect while this game makes the room again.
+static void test_again_leave(void) {
+    unsigned port = their_room(STAYS_OUT);
+    addon_joins(port, 2);
+    CoopTpConfig c = other_config(port);
+    CHECK(join_as(1, STAYS_OUT, &c, 3), "a third game, that never comes back");
+    coop_session_leave(other[0]);
+    CHECK(until(restart_on), "this game makes the room again");
+    host_clear();
+    coop_addon_ask_leave();
+    CHECK(until(addon_idle) && !g.restart.on && coop_addon_squad() == COOP_SQUAD_NONE, "the poll leaves, and the restart is over");
+    CHECK(strstr(told, "E0 ") && !strstr(told, "T:") && !strstr(told, "A:"), "with no toast: %s", told);
+    for (int k = 0; k < 20; k++) coop_addon_poll();
+    CHECK(addon_idle() && !g.restart.on, "and nothing makes it again");
+    heirs_free();
+}
+
 // Two restarts in one process: the next in line makes the second room, this game the third.
 static void test_again_twice(void) {
     unsigned port = their_room(STAYS_OUT);
@@ -1086,6 +1113,7 @@ static void test_again_twice(void) {
     game_rooms = 1;
     heir[2].does = JOINS;
     coop_session_leave(other[0]);
+    CHECK(until(restart_on) && coop_addon_squad() == COOP_SQUAD_JOINED, "another game makes it again: still not this one's");
     CHECK(addon_back(generation + 1, 3), "the second room, made by the game that was peer 2");
     CHECK(coop_session_self(g.session) != 1 && game_rooms == 1, "this game joined it");
     CHECK(strstr(told, "A:The squad is restarting.") && !strstr(told, "now yours") && !strstr(told, "T:") && session_on,
@@ -1682,6 +1710,60 @@ static void test_exit(void) {
     others_free();
 }
 
+// The main menu's Disconnect: what it is told of the squad, and that the poll leaves for it as the details screen's
+// Leave does.
+static void test_menu_leave(void) {
+    new_run("1", NULL, NULL);
+    coop_addon_init();
+    coop_addon_ask_leave();
+    CHECK(coop_addon_squad() == COOP_SQUAD_NONE && !atomic_load(&leave_asked), "in no squad: nothing to leave");
+    char passcode[ONLINE_ADDON_PASSCODE_MAX + 1];
+    wait_now = 61;
+    CHECK(kept.create(passcode, sizeof passcode) == 2, "a room is asked for");
+    CHECK(until(addon_active) && squad_is(COOP_SQUAD_ENDS), "this game's room, alone in it");
+    CoopTpConfig c = other_config((unsigned)atoi(passcode));
+    CHECK(coop_session_join(other_new(0), &c) && count_is(2) && squad_is(COOP_SQUAD_ENDS), "with one member it ends");
+    CHECK(coop_session_join(other_new(1), &c) && count_is(3) && squad_is(COOP_SQUAD_GOES_ON),
+          "with two the next in line makes it again");
+    coop_session_leave(other[1]);
+    CHECK(count_is(2) && squad_is(COOP_SQUAD_ENDS), "one of them left: it ends again");
+    host_clear();
+    coop_addon_ask_leave();
+    CHECK(g.session && coop_session_state(g.session) == COOP_SESSION_ACTIVE, "asking leaves nothing by itself");
+    CHECK(until(addon_idle) && coop_addon_squad() == COOP_SQUAD_NONE, "the next poll does");
+    CHECK(strstr(told, "E0 ") && !strstr(told, "T:") && !strstr(told, "A:"), "with no toast: %s", told);
+    others_free();
+    CHECK(kept.join(passcode) == 2, "a join nobody answers");
+    for (int k = 0; k < 5; k++) coop_addon_poll();
+    coop_addon_ask_leave();
+    CHECK(atomic_load(&g.live) && coop_addon_squad() == COOP_SQUAD_NONE && !atomic_load(&leave_asked),
+          "a card that waits is not a squad yet");
+    kept.leave();
+
+    unsigned port = their_room(STAYS_OUT);
+    snprintf(passcode, sizeof passcode, "%u", port);
+    new_run("1", NULL, NULL);
+    coop_addon_init();
+    CHECK(kept.join(passcode) == 2, "another game's room");
+    for (uint64_t t0 = plat_now_ms(); plat_now_ms() - t0 < 5000 && !g.told_on; plat_sleep_ms(2)) {
+        atomic_store(&leave_asked, 1);  // pressed as an earlier squad ended: the poll that tells of this one took it before
+        coop_addon_poll();
+        others_poll();
+    }
+    CHECK(g.told_on && !atomic_load(&leave_asked) && count_is(2) && squad_is(COOP_SQUAD_JOINED),
+          "in it, whatever was asked of an earlier one");
+    host_clear();
+    coop_addon_ask_leave();
+    CHECK(until(addon_idle) && coop_addon_squad() == COOP_SQUAD_NONE && !strstr(told, "T:") && !g.restart.on,
+          "a member leaves, and makes no room again: %s", told);
+    CHECK(coop_session_state(other[0]) == COOP_SESSION_ACTIVE, "the room it left is still up");
+    addon_joins(port, 2);
+    CHECK(squad_is(COOP_SQUAD_JOINED) && !atomic_load(&leave_asked), "it joins again and stays");
+    kept.leave();
+    CHECK(coop_addon_squad() == COOP_SQUAD_NONE, "the details screen's Leave tells the menu at once");
+    heirs_free();
+}
+
 // `coop_addon_check exit <code>`: the game ends through plat_exit with a room up. The hook is main.c's, without the
 // run marker; what it prints is what the member had heard before the process was gone.
 static void exit_hook(void) {
@@ -1715,6 +1797,7 @@ int main(int argc, char **argv) {
     test_split();
     test_game_side();
     test_again_mine();
+    test_again_leave();
     test_again_twice();
     test_again_lost();
     test_again_earlier_leave();
@@ -1726,6 +1809,7 @@ int main(int argc, char **argv) {
     test_again_creator_silent();
     test_close();
     test_exit();
+    test_menu_leave();
     new_run(NULL, NULL, NULL);
     others_free();
     printf("coop_addon_check: %d checks, %d failures\n", checks, failures);

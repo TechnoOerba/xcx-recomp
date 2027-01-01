@@ -409,6 +409,10 @@ typedef enum {
     UI_NATIVE_JOIN_CODE_PROMPT,
     // The in-squad details screen's timer label when the add-on sends none (it must fit the label's 13 bytes)
     UI_NATIVE_IN_SQUAD_LABEL,
+    // The main menu's Online > Disconnect (runtime/coop_disconnect.c), every game language: the row, also the box's first
+    // choice; its second; and its question, for a member, for the owner of a room that ends, and of one that goes on
+    UI_NATIVE_DISCONNECT, UI_NATIVE_DISCONNECT_NO,
+    UI_NATIVE_DISCONNECT_JOINED, UI_NATIVE_DISCONNECT_ENDS, UI_NATIVE_DISCONNECT_GOES_ON,
     // The co-op add-on's words on the game's squad screens (runtime/coop_addon.c), in the game's language: the failure
     // window's text, the two toasts, the details screen's label and its field's text for a copied passcode. Each must
     // fit the row it borrows in that language (runtime/message_text.h; tests/native_ui/message_text_test.c checks it).

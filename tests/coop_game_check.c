@@ -151,7 +151,11 @@ int coop_addon_send(unsigned station, unsigned kind, const void *bytes, size_t s
 }
 unsigned coop_addon_budget(unsigned station) { return 100 + station; }
 static const ModMenuRow *menu_row;      // the main menu's row co-op registered (mod_menu.c)
-void mod_menu_runtime_row(const ModMenuRow *row) { menu_row = row; }
+void mod_menu_runtime_row(int at, const ModMenuRow *row) {
+    CHECK(at == MOD_MENU_ROW_RETURN, "the row's place %d", at);
+    menu_row = row;
+}
+void coop_disconnect_register(void) {}  // tests/coop_disconnect_check.c has it
 static int toasts;
 static char toast[64];
 int mod_action_toast(const char *owner, const char *text) {

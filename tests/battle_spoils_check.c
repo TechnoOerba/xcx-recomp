@@ -24,6 +24,7 @@ int mod_state_feature(const char *feature, char *owner, size_t cap) {
     if (!strcmp(feature, "stack-size")) return bigger;
     return !strcmp(feature, "battle-spoils") && !strcmp(setting, "streamlined");
 }
+int mod_state_feature_folder(const char *feature, char *folder, size_t cap) { return (void)feature, (void)folder, (void)cap, 0; }
 uint32_t mod_state_features_version(void) { return version; }
 static uint32_t pages;   // the mod's settings page: its version and its three choices, NULL for a page not read
 static const char *chosen[3];

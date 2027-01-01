@@ -2,6 +2,8 @@
 #include "../runtime/ui/screen_page.h"
 #include "../runtime/ui/mod_box.h"
 #include "../runtime/ui/button_tiles.h"
+#include "../runtime/ui/game_font.h"
+#include "../runtime/ui/spoils_panel.h"
 #include <stdlib.h>
 #include <math.h>
 #include <stdio.h>
@@ -12,7 +14,16 @@ static int fails, left;
 #define WANT(ok, ...) do { if (!(ok)) fails++, printf("line %d: ", __LINE__), printf(__VA_ARGS__), puts(""); } while (0)
 static void left_out(const char *) { left++; }
 static const char *name(const char *n, void *) { return !strcmp(n, "label") ? "ab" : !strcmp(n, "with") ? "%s and %s" : NULL; }
-int button_tile_draw(ImDrawList *, int, float, float, float, ImU32) { return 0; }
+// The player's tiles and the game's sheet, each there or not; what was drawn of them
+static bool g_tiles, g_sheet;
+static std::vector<int> g_tile, g_cell;
+static ImVec4 g_at;
+int button_tile_draw(ImDrawList *, int sym, float, float, float, ImU32) { return g_tiles ? g_tile.push_back(sym), 1 : 0; }
+bool spoils_panel_icons(void) { return g_sheet; }
+int game_icon_draw(ImDrawList *, int sheet, int id, ImVec2 a, ImVec2 b, ImU32) {
+    if (!g_sheet || sheet != GAME_SHEET_BUTTONS) return 0;
+    return g_cell.push_back(id), g_at = ImVec4(a.x, a.y, b.x, b.y), 1;
+}
 float button_tile_width(int, float h) { return h; }
 
 
@@ -107,6 +118,29 @@ int main() {
     draw(Page().add(WASM_PAGE_HINT, {}, "More", WASM_BUTTON_MINUS));
     WANT(box.x >= 20 && box.z < 160, "Minus: %g to %g", box.x, box.z);
     WANT(draw(Page().add(WASM_PAGE_NOTE, {}, "Nobody is here")) > 90 && box.x == 0 && box.z == 1280, "the note");
+    // a button is the player's tile, else the game's own icon, else a plain disc
+    static const struct { const char *name; int sym; uint32_t hint; } kButtons[] = {
+        {"a", SYM_A, WASM_BUTTON_A}, {"b", SYM_B, WASM_BUTTON_B}, {"x", SYM_X, WASM_BUTTON_X}, {"y", SYM_Y, WASM_BUTTON_Y},
+        {"l", SYM_L, WASM_BUTTON_L}, {"r", SYM_R, WASM_BUTTON_R}, {"plus", SYM_PLS, WASM_BUTTON_PLUS}, {"minus", SYM_MNS, WASM_BUTTON_MINUS}};
+    for (const auto &b : kButtons) {
+        const std::string t = std::string("{button.") + b.name + "}";
+        const Page piece = Page().add(WASM_PAGE_PIECE, {200, 200, 100, 40}, t.c_str(), WASM_PIECE_BUTTON), bar = Page().add(WASM_PAGE_HINT, {}, "", b.hint);
+        for (const Page *pg : {&piece, &bar}) {
+            g_tile.clear(), g_cell.clear(), g_tiles = g_sheet = true;
+            WANT(draw(*pg) == 0 && g_tile == std::vector<int>{b.sym} && g_cell.empty(), "%s: not its tile alone", b.name);
+            g_tile.clear(), g_tiles = false;
+            WANT(draw(*pg) == 0 && g_cell == std::vector<int>{b.sym}, "%s: not the game's icon alone", b.name);
+            g_cell.clear(), g_sheet = false;
+            WANT(draw(*pg) > 0 && g_cell.empty() && g_tile.empty(), "%s: no disc", b.name);
+        }
+    }
+    g_sheet = true;
+    draw(Page().add(WASM_PAGE_PIECE, {200, 200, 100, 32}, "{button.a}", WASM_PIECE_BUTTON));
+    WANT(fabsf(g_at.x - 227) < 0.1f && fabsf(g_at.z - 273) < 0.1f && fabsf(g_at.y - 191) < 0.1f && fabsf(g_at.w - 241) < 0.1f, "the icon at %g %g %g %g", g_at.x, g_at.y, g_at.z, g_at.w);
+    g_cell.clear();
+    draw(Page().add(WASM_SHAPE_TEXT, {100, 100, 20, 0}, "{button.a} or {button.b}, not {button.x}"));
+    WANT((g_cell == std::vector<int>{SYM_A, SYM_B, SYM_X}), "%d icons in a line of text", (int)g_cell.size());
+    g_sheet = false;
     WANT(!left, "%d good shapes were left out", left);
     // a bad shape goes alone
     WANT(draw(Page().add(WASM_PAGE_RECT, {NAN, 0, 10, 10}).add(WASM_PAGE_RECT, {5, 5, 10, 10}).add(999, {})) > 0 && left == 2, "two bad ones of three: %d", left);

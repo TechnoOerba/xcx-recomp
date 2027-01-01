@@ -2229,6 +2229,7 @@ class RuntimeValues(ModState):
         self.assertEqual(self.answers(out, 'option'),
                          [['1', '0.5'], ['3', '600', '800', '9999'], ['0'], ['0'], ['-1'], ['-1']])
         self.assertIn('option other.pace left out', '\n'.join(out))
+        self.assertIn('mods: extras/mod.json: this version of the game has no feature example.extra-rules', '\n'.join(out))
         self.enable('isle', 'tuned', 'extras')   # the top mod's options alone, even for keys only the lower one has
         out = self.run_script('option example.extra-rules caps', 'option example.extra-rules pace')
         self.assertEqual(self.answers(out, 'option'), [['1', '1'], ['-1']])
@@ -2316,8 +2317,12 @@ class RuntimeValues(ModState):
         out = self.run_script('feature example.extra-rules', 'feature other')
         self.assertEqual(self.answers(out, 'feature'), [['1', 'extras'], ['0', '-']])
         self.enable('isle')
-        out = self.run_script('feature example.extra-rules')
-        self.assertEqual(self.answers(out, 'feature'), [['0', '-']])
+        out = self.run_script('feature example.extra-rules', 'featurefolder example.extra-rules')
+        self.assertEqual((self.answers(out, 'feature'), self.answers(out, 'featurefolder')), ([['0', '-']],) * 2)
+        self.enable('extras')
+        self.mod('extras', {'id': 'renamed', 'version': '1', 'features': ['example.extra-rules']})   # its page goes by its folder
+        out = self.run_script('feature example.extra-rules', 'featurefolder example.extra-rules')
+        self.assertEqual((self.answers(out, 'feature'), self.answers(out, 'featurefolder')), ([['1', 'renamed']], [['1', 'extras']]))
 
     def test_values_are_kept_per_save_under_their_owner(self):
         self.run_script('owner core-feature', 'vset core-feature score/4 9500', 'vset extras tier/4 3',

@@ -1,5 +1,8 @@
 // runtime/squad_view.c without the game: which foes a chooser is shown when there are more than fit, and which part of one is nearest to breaking. Built and run by tests/squad_exec_test.py.
 #include <stdio.h>
+#include <stdint.h>
+static uint8_t img[0x1e00000] __attribute__((aligned(16)));   // the game's program and data
+#define MAIN ((uint64_t)(uintptr_t)img)
 #include "../runtime/squad_view.c"
 
 static int failures, checks;
@@ -12,11 +15,14 @@ static uint8_t foe_[0x400] __attribute__((aligned(16))), parts_[0x100] __attribu
 uint64_t squad_ai_actor(uint32_t h) { return h ? (uint64_t)(uintptr_t)foe_ : 0; }
 int squad_position_side(int art) { (void)art; return 0; }
 uint64_t squad_ai_controlled(void) { return 0; }
+static uint64_t hired;
+uint64_t squad_ai_hired(uint64_t a) { return a == 5 ? hired : 0; }
+uint16_t squad_ai_row(uint64_t a) { (void)a; return 0; }
 int squad_ai_fighting(uint64_t a) { (void)a; return 0; }
 void squad_ai_palette(Cpu *c, uint64_t a, int art[SQUAD_SLOTS], uint32_t no[SQUAD_SLOTS]) { (void)c, (void)a, (void)art, (void)no; }
 int squad_ai_recast(uint64_t a, int art) { (void)a, (void)art; return 0; }
 int squad_ai_art_info(int art, SquadArtInfo *out) { (void)art, (void)out; return 0; }
-void squad_ai_weapon_types(const int row[2], int cls, int out[2]) { (void)row, (void)cls, out[0] = out[1] = 0; }
+void squad_ai_weapon_types(const int row[2], int cls, int out[2]) { out[0] = row[0] + cls, out[1] = row[1]; }
 
 int main(void) {
     for (int n = 1; n <= 40; n++)
@@ -48,6 +54,17 @@ int main(void) {
         CHECK(part == body[k].best, "body %d: part %d, not %d", k, part, body[k].best);
     }
     CHECK(!squad_view_part(NULL, 0), "a foe that is gone");
+    // whose weapons: the save's record of the character, a hired avatar's own
+    static uint8_t rec[2][0x348], save[0xf8 + 2 * 0x7f8];
+    #define WEARS(r, a, b, cls) (PUT(uint16_t, r, 0x80, a), PUT(uint16_t, r, 0xb4, (b) | 0xe000), PUT(uint32_t, r, 0x2f0, cls))
+    WEARS(save + 0xf8, 1, 2, 0), WEARS(save + 0xf8 + 0x7f8, 3, 4, 0), WEARS(rec[0], 6, 7, 1);
+    hired = (uint64_t)(uintptr_t)rec[0], PUT(uint64_t, img, GAMEDATA, (uint64_t)(uintptr_t)save);
+    static const struct { uint64_t actor; uint16_t row; uint8_t type[2]; } worn[] = {{4, 0, {1, 2}}, {4, 1, {3, 4}}, {5, SQUAD_HIRED, {7, 7}}, {4, SQUAD_HIRED, {0}}, {4, 30, {0}}};
+    for (int k = 0; k < (int)(sizeof worn / sizeof *worn); k++) {
+        uint8_t type[2];
+        squad_view_weapons(&(SquadMember){.actor = worn[k].actor, .row = worn[k].row}, type);
+        CHECK(!memcmp(type, worn[k].type, 2), "character %d wears %d and %d", worn[k].row, type[0], type[1]);
+    }
     printf("squad_view_check: %d checks, %d failures\n", checks, failures);
     return failures != 0;
 }

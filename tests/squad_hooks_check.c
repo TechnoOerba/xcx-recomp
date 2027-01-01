@@ -3,7 +3,7 @@
 // tests/squad_exec_test.py.
 #include <stdint.h>
 #include <stdio.h>
-static uint8_t img[0x1e00000] __attribute__((aligned(16)));   // the game's program and data
+static uint8_t img[0x1f91000] __attribute__((aligned(16)));   // the game's program and data
 #define MAIN ((uint64_t)(uintptr_t)img)
 #include "../runtime/squad_ai.c"
 
@@ -96,6 +96,22 @@ int main(void) {
     CHECK(!rt_squad_ai_retarget(&cpu, 0) && seen_pos == -2, "not a member");
     regs(me, 5, 3), rt_squad_ai_part(&cpu);
     CHECK(cpu.x[0] == me && cpu.x[1] == 7 && cpu.x[2] == 3 && kept(3), "the part is the follower's, and nothing else changes");
+
+    // who a member is: a hired avatar has the number of the player's own, and the record of its place tells them apart
+    static uint8_t records[0x510 + 4 * 0x748];
+    PUT(uint16_t, actor, 0x28c, 11);
+    CHECK(squad_ai_row(me) == 11 && !squad_ai_hired(me), "no records yet: the actor's own");
+    PUT(uint64_t, img, RECORDS, (uint64_t)(uintptr_t)records), PUT(uint8_t, records, 0x510 + 2 * 0x748 + 0x78, 2), PUT(uint8_t, records, 0x510 + 2 * 0x748 + 0x79, 1);
+    CHECK(squad_ai_row(me) == 11 && !squad_ai_hired(me), "a character of the story");
+    PUT(uint16_t, actor, 0x28c, 0), PUT(uint8_t, records, 0x510 + 2 * 0x748 + 0x78, 3);
+    CHECK(squad_ai_row(me) == SQUAD_HIRED + 1 && squad_ai_hired(me) == (uint64_t)(uintptr_t)records + 0x510 + 2 * 0x748, "the second of the hired");
+    PUT(uint16_t, actor, 0x28e, 1);
+    CHECK(!squad_ai_row(me) && !squad_ai_hired(me), "another place than the hired one's");
+    PUT(uint16_t, actor, 0x28e, 5);
+    CHECK(!squad_ai_hired(me) && !squad_ai_hired(0), "no place of the party, nobody");
+    PUT(uint16_t, actor, 0x28e, 2), PUT(uint16_t, actor, 0x28c, 40), PUT(uint8_t, actor, 0xb4, SQUAD_SKELL);
+    CHECK(squad_ai_row(me) == 40 && !squad_ai_hired(me), "in a Skell it is the frame, whoever sits in it");
+    PUT(uint8_t, actor, 0xb4, SQUAD_ON_FOOT), PUT(uint16_t, actor, 0x28c, 0);
 
     // what a mod's orders ask of the game
     const uint64_t it = (uint64_t)(uintptr_t)foe;

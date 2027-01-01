@@ -3,6 +3,8 @@
 #include "screen_page.h"
 #include "mod_box.h"
 #include "button_tiles.h"
+#include "game_font.h"
+#include "spoils_panel.h"
 #include <float.h>
 #include <math.h>
 #include <string.h>
@@ -28,6 +30,10 @@ float button_width(float h, int sym) { return std::max(button_tile_width(sym, h)
 
 void button_at(const Look &p, float cx, float cy, float h, int sym) {
     if (button_tile_draw(p.dl, sym, cx, cy, h, p.c(255, 255, 255))) return;
+    // No tile: the game's own icon, as its prompts keep. A plain disc when its sheet can't be read.
+    const float ch = h * 50 / 32, cw = h * 46 / 32;   // a cell of the sheet, 46 x 50: the button is about 30 in its middle, a little under h here
+    if (sym < SYM_PER_SHEET && spoils_panel_icons() &&
+        game_icon_draw(p.dl, GAME_SHEET_BUTTONS, sym, ImVec2(cx - cw * 0.5f, cy - ch * 0.5f), ImVec2(cx + cw * 0.5f, cy + ch * 0.5f), p.c(255, 255, 255))) return;
     static const struct { int sym; uint8_t r, g, b, light; const char *s; } k[] = {
         {SYM_A, 70, 170, 70, 0, "A"}, {SYM_B, 200, 60, 60, 0, "B"}, {SYM_X, 60, 120, 210, 0, "X"}, {SYM_Y, 215, 180, 40, 0, "Y"},
         {SYM_PLS, 230, 236, 244, 1, "+"}, {SYM_MNS, 230, 236, 244, 1, "-"}, {SYM_L, 230, 236, 244, 1, "L"}, {SYM_R, 230, 236, 244, 1, "R"}};

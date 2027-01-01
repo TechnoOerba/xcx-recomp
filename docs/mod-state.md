@@ -264,7 +264,7 @@ that a player turns off like any other:
 - **Features.** A mod's `mod.json` may name features, for example `"features": ["example.extra-rules"]` (ids follow
   the mod id rule, up to 8). A feature is on while an enabled mod names it. If several do, the one highest in the
   priority list owns it (`mod_state_feature` in `runtime/mod_state.h`). The mod needs no game files, and without any it switches while the
-  game runs, whoever made it. A
+  game runs, whoever made it; one whose files the game makes ([mod-builds.md](mod-builds.md)) is used from the next start after they are made. A
   feature's choices come from that mod's settings page. To tune the feature, it can change the game tables the feature reads, which the bdat merge combines like any other change
   ([bdat-merge.md](bdat-merge.md)). The runtime's are in `runtime/mod_features.h`, each with whether it follows the switch at once; among
   them are `enemy-index-stages` ([enemy-index-stages.md](enemy-index-stages.md)), `creator-hairstyles`

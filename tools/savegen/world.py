@@ -22,7 +22,8 @@ What the game's tables say, checked against 54 real saves of 7 players:
   11 need a survey rate (FLD_ConditionList_Segment), and so do some missions. All real saves past such a chapter have
   it.
 
-Which hexes reach such a rate is not in the tables: every player's differ. `Zone.step` is our own rule for it.
+Which hexes reach such a rate is not in the tables: every player's differ. `Zone.step` is our own rule for it, and so
+is the order of the sites (difficulty.py).
 """
 import places
 from didyoumean import fail, is_number, number, unknown
@@ -170,33 +171,42 @@ class Zone:
         """Those of the sites where a further probe may go."""
         return [] if self.w.only else [s for s in sites if s not in self.probes and s not in self.empty]
 
+    def next_sites(self):
+        """The free sites in the order further probes go to them: the easiest first, by number where two are alike."""
+        return sorted(self.free(self.sites), key=lambda s: (self.w.site_difficulty(s), s))
+
     def add(self, site):
         self.added.append(site)
         self.probes[site] = BASIC
 
     def raise_to(self, percent):
-        """Clear segments, then place further basic probes, one site at a time, until the rate is there."""
+        """Clear segments, then place further basic probes, one site at a time and the easiest first, until
+        the rate is there."""
         for hard in (False, True):
-            left = self.free(self.sites)
             while True:
                 for i in self.open_segments(hard):
                     if self.rate() >= percent:
                         return
                     self.cleared.add(i)
-                if self.rate() >= percent or not left:
+                if self.rate() >= percent:
+                    return
+                left = self.next_sites()
+                if not left:
                     break
-                self.add(left.pop(0))
+                self.add(left[0])
 
     def step(self):
         """The next step to a share chapters or missions ask for: a tyrant on a shown hex, up to the party's level, else
-        a probe at the next site. No boxes, since the base save would lose what they hold. False: nothing is left."""
+        a probe at the easiest site left. No boxes, since the base save would lose what they hold. False: nothing is
+        left."""
         tyrants = [i for i in self.open_segments(False) if self.segments[i]['evt_clear_type'] == TYRANT_CLEARS]
-        left = self.free(self.sites)
         if tyrants:
             self.cleared.add(tyrants[0])
-        elif left:
+            return True
+        left = self.next_sites()
+        if left:
             self.add(left[0])
-        return bool(tyrants or left)
+        return bool(left)
 
     def beat(self, enemy=None):
         """Clear the segments of the zone's tyrants (or of one). A segment no probe shows gets one beside it, or stays
@@ -237,8 +247,9 @@ class Zone:
 
 
 class World:
-    def __init__(self, st, tables):
+    def __init__(self, st, tables, difficulty=None):
         self.st, self.t = st, tables
+        self._rate_sites, self._site_difficulty = difficulty, None
         self.places = places.places(tables)
         self._place = {p['_id']: p for p in self.places}
         veins = tables.by_id('FnetVeinList', ['name'])
@@ -271,6 +282,12 @@ class World:
     def points(self, zone, kind):
         r, pre = self.score.get(kind), 'nla_' if zone in NLA else 'fld_'
         return (r[pre + 'Open'], r[pre + 'Clear']) if r else (0, 0)
+
+    def site_difficulty(self, site):
+        """How hard a site is to get to; worked out when the first further probe needs it."""
+        if self._site_difficulty is None:
+            self._site_difficulty = self._rate_sites(self) if self._rate_sites else dict.fromkeys(SITE_ROWS, 0)
+        return self._site_difficulty[site]
 
     def difficulty(self, box):
         return self._boxes[box][DIFFICULTY]
@@ -513,14 +530,15 @@ def words(text, key):
     return out
 
 
-def apply(st, opts, tables, asks=None):
+def apply(st, opts, tables, asks=None, difficulty=None):
     """Write the map the options ask for into the state, and what chapters and missions ask of it (`asks`; None: leave
-    that out); opts = {key: command-line string}. After the missions are written: a segment a mission clears follows
-    them. Returns the report's `map`."""
+    that out); opts = {key: command-line string}; difficulty: a function of the World that gives {site: how
+    hard it is to get to} (difficulty.py; None: further probes go by number). After the missions are written: a segment
+    a mission clears follows them. Returns the report's `map`."""
     opts = {k: str(v) for k, v in opts.items() if v}
     if not opts and not asks and (asks is None or st.story < SEEN_FROM):
         return {}
-    w = World(st, tables)
+    w = World(st, tables, difficulty)
     for key in ('landmarks', 'fn_sites', 'tyrants', 'collectopedia'):
         if key in opts:
             getattr(w, key)(opts[key])

@@ -2,8 +2,8 @@
 // What a mod written in C and compiled to WebAssembly may ask the game for. EXPERIMENTAL: names and meanings can still change.
 //
 // The module exports a function for each thing it wants to hear, all void f(void): init, on_started, on_settings_changed,
-// on_enemy_defeated, on_save_loaded, on_zone_entered, on_fast_traveled, on_party_wiped, on_zone_moved, on_city_entered,
-// on_chest_dropped. The game calls them a moment after the event, as it does a Lua script's (docs/lua-mods.md).
+// on_page_closed, on_enemy_defeated, on_save_loaded, on_zone_entered, on_fast_traveled, on_party_wiped, on_zone_moved,
+// on_city_entered, on_chest_dropped. The game calls them a moment after the event, as it does a Lua script's (docs/lua-mods.md).
 //
 // A module that draws exports uint32_t draw(uint32_t ms), called every frame while its box is up: 1 to stay up, 0 when there is nothing to
 // show; the game then asks again when a value or setting of the mod changes, its script shows or shares something else or a save loads. A call whose

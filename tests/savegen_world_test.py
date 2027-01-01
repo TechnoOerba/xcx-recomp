@@ -22,6 +22,7 @@ from fnlayouts import LAYOUTS  # noqa: E402
 import places as P  # noqa: E402
 from rules import OBJECTIVES  # noqa: E402
 import savegen  # noqa: E402
+from difficulty import RATING  # noqa: E402
 import world as W  # noqa: E402
 
 PLACE = 500                     # the place of FnetVeinList row n is PLACE + n
@@ -92,7 +93,7 @@ def map_spec():
         P.LOCATIONS: (['flg', P.KIND, P.MENU_ROW], {
             i: {'flg': 6000 + i, P.KIND: KIND_OF.get(i, 5 if i > PLACE else 1), P.MENU_ROW: 1000 + i} for i in zones}),
         P.LOCATION_MENU: ([P.MENU_ZONE], {1000 + i: {P.MENU_ZONE: z} for i, z in zones.items()}),
-        'FnetVeinList': (['name'], {r: {'name': PLACE + r} for r in W.SITE_ROWS.values()}),
+        'FnetVeinList': (['name', RATING], {r: {'name': PLACE + r, RATING: 1} for r in W.SITE_ROWS.values()}),
         'ITM_BeaconList': (['A'], {i: {} for i in range(1, 35)}),
         'FLD_ConditionList_Segment': ([W.SHARE_ZONE, W.SHARE_MIN], {
             i: {W.SHARE_ZONE: z, W.SHARE_MIN: least} for i, (z, least) in SHARES.items()}),

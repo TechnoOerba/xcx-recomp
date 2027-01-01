@@ -37,7 +37,13 @@ void mod_game_want(int kind) { (void)kind; }
 uint64_t mod_game_now_ns(void) { return (uint64_t)(clock_ms += 40) * 1000000u; }
 void mod_game_set_wake(void (*w)(void)) { (void)w; }
 void mod_game_delivered(const ModGameEvent *e) { (void)e; }
+static const char *closes;   // whose page closed
 int mod_game_take(ModGameEvent *e) {
+    if (closes) {
+        *e = (ModGameEvent){.kind = MOD_GAME_PAGE_CLOSED, .name = "page.closed", .seq = ++seqs[0], .fired_ns = (uint64_t)clock_ms * 1000000u};
+        snprintf(e->to, sizeof e->to, "%s", closes), closes = NULL;
+        return 1;
+    }
     if (!left) return 0;
     left--;
     rng ^= rng << 13, rng ^= rng >> 17, rng ^= rng << 5;
@@ -239,6 +245,21 @@ static void crash(const ModPlan *p, const char *id) {
     exit(8);
 }
 
+// ---- Pages that close: each of the two mods chose something, and only the one whose page closed hears it
+static void close_page(ModRuntime *rt, const char *id) {
+    closes = id;
+    while (mod_runtime_actions(rt, never)) {}
+    uint32_t a = 0, b = 0;
+    mod_state_value("page-a", "store/pick", &a), mod_state_value("page-b", "store/pick", &b);
+    printf("page: %s closed: %u %u, %u calls\n", id, a, b, calls_now());
+}
+static void page_picks(ModRuntime *rt) {
+    mod_state_set_value("page-a", "store/pick", 11), mod_state_set_value("page-b", "store/pick", 22);
+    close_page(rt, "page-b"), close_page(rt, "calls-c"), close_page(rt, "page-a"), close_page(rt, "page-a");
+    mod_state_set_value("page-a", "store/pick", 999), close_page(rt, "page-a");
+    printf("page: %d run\n", how_many(rt));
+}
+
 int main(int argc, char **argv) {
     if (argc < 4) return 2;
     if (!strcmp(argv[2], "again")) return mod_wasm_init(), mod_page_hooks(declared, page_value), again(argv[1], atoi(argv[3]));
@@ -274,6 +295,7 @@ int main(int argc, char **argv) {
     printf("time: %.0f ns an event, slowest batch %.0f us\n", (now() - t0) / (double)(events ? events : 1), worst / 1000);
     for (int i = 0; i < MOD_LIMIT && done[i].id[0]; i++)
         printf("did: %s %u calls %016llx\n", done[i].id, done[i].calls, (unsigned long long)done[i].hash);
+    if (getenv("PAGES")) page_picks(rt);
     if (getenv("SWITCHES")) switches(rt, argv[1], atoi(getenv("SWITCHES")));
     for (int i = 0; i < nheld; i++) printf("held: %s %s %u\n", held[i].owner, held[i].name, held[i].v);
     for (int off = 0; off < 2; off++) {   // what a script showed last, as mod_draw.c asks for it; then with the scripts gone

@@ -203,7 +203,7 @@ class StateTest(LearnCase):
             return mock.patch.object(getattr(savegen, name), 'apply',
                                      lambda *a, **k: (order.append(name), real(*a, **k)))
 
-        def the_map(st, opts, tables, asks):
+        def the_map(st, opts, tables, asks, _):
             order.append('world')
             seen.append((st.flags.get((1, 501)), st.party_level))       # 501: a scene of this chapter writes it
             st.flags[(1, 501)] = 0
@@ -227,7 +227,7 @@ class StateTest(LearnCase):
                 got = []
                 with self.subTest(args + gates), mock.patch.object(
                         savegen.world, 'finished_asks', lambda *_: ['one']), mock.patch.object(
-                        savegen.world, 'apply', lambda st, opts, tables, asks: got.append(asks) or {}):
+                        savegen.world, 'apply', lambda st, opts, tables, asks, _: got.append(asks) or {}):
                     self.made(*args, *gates)
                     self.assertEqual(got, want)
 

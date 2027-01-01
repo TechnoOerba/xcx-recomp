@@ -65,6 +65,28 @@ void MOD_EXPORT(screen_draw)(uint32_t ms) {
 The page is up until `screen_close()`. While it is up the game hears no button. **Holding B for a second and a half always closes it**, whatever the page does. It also closes when
 its mod is turned off.
 
+## When the page closes
+
+A page can't change the game itself: an action stops it. It leaves what the player chose in the store, and the mod's script does it once the page has closed:
+
+```c
+// the page
+if (down & PAD_A) store_set("pick", item[at]), screen_close();
+
+// the script
+void MOD_EXPORT(on_page_closed)(void) {
+    const uint32_t id = store_get("pick", 0);
+    if (id && action_give(type_of(id), id, 1)) store_set("pick", 0);
+}
+```
+
+- `"requires"` lists `"page-closed"`, beside the names above: a build without it refuses the whole module for a function it does not know.
+- Only the script of the page's own mod is called, a moment after the page closed, **however it closed**: by `screen_close`, by B held down, with the menu, or because the page was
+  stopped or could not open. So write the choice when the player makes it, and take it out of the store once it is done. A mod that was turned off is not called.
+- It is the script's function, in WebAssembly. Lua scripts and [rules](mod-logic.md) don't hear it.
+- It is handled as a game event is: it has the same steps, and a script stopped in it is back at the next save load. Like one it can be
+  missed when very many come at once: the choice waits in the store for the next close. `EVENT_SEQ` counts the pages of all mods, so a gap in it means nothing.
+
 ## Drawing
 
 All numbers are pixels of a 1280 x 720 page, which the game puts in the middle of any picture as large as fits. Colors are `0xRRGGBBAA`. What is drawn later is on top.
@@ -157,10 +179,10 @@ A mod without a page costs nothing, and one with a page nothing while it is clos
 
 - `runtime/mod_screen_row.h`: `"menu"` in mod.json, for the game and for `--check-mod`.
 - `runtime/mod_screen.c`: the rows, the page that is up. The game's thread reads the controller and queues presses, the overlay's thread runs the module. The
-  menu's update never waits for a mod.
+  menu's update never waits for a mod. `mod_game_page_closed` (`runtime/mod_game.c`) hands a closed page to its mod's script.
 - `runtime/mod_menu_adapter.c` puts the rows into the game's lists; `runtime/party_layout.c` and `runtime/party_row10.c` make the Party list's tenth ([menu-rows.md](menu-rows.md)).
 - `runtime/game_facts.c`: the facts and names. `runtime/game_party.c` reads the save in play, `runtime/game_tables.c` the game's tables, once, when a mod first asks.
   `runtime/ui/game_pics.cpp`: the pictures; a sheet of the game is loaded when a page first asks for one of its pictures.
 - `runtime/wasm_page.c`: what a page may hold, and the names in its texts. `runtime/mod_texts.c`: a folder's texts by name.
 - `runtime/ui/screen_page.cpp` draws it.
-- Tests: `tests/wasm_page_test.py`, `tests/mod_screen_test.py`, `tests/screen_page_test.py`, `tests/game_facts_test.py`, `tests/game_party_test.py`, `tests/game_tables_test.py`, `tests/mod_check_test.py` (the notes on `"menu"`), `tests/folder_text_test.py` (with `mod_texts.c`), `tests/menu` and `tests/wasm_mod_build_test.py`.
+- Tests: `tests/wasm_page_test.py`, `tests/mod_screen_test.py`, `tests/screen_page_test.py`, `tests/game_facts_test.py`, `tests/game_party_test.py`, `tests/game_tables_test.py`, `tests/mod_check_test.py` (the notes on `"menu"`), `tests/folder_text_test.py` (with `mod_texts.c`), `tests/menu`, `tests/wasm_mod_build_test.py`, and for a page that closed `tests/mod_events_test.py` and `tests/mod_wasm_test.py`.

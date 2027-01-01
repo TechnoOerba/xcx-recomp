@@ -189,6 +189,7 @@ Mods that add new content to the game: regions, enemies, collectibles and more. 
 | [The Mod Catalog's code](mod-catalog-code.md) | how the catalog is built, and how to add to it |
 | [From an idea to a feature](ideas-and-designs.md) | where ideas and the designs of big features live, and how to move one forward |
 | [Releases and patches](releasing.md) | version numbers, release branches and how a fix reaches the last release |
+| [Credits](credits.md) | who builds XCX Recomp, and what each of them did |
 
 ## For contributors: button icons and trials
 

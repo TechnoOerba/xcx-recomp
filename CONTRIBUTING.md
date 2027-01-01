@@ -111,6 +111,9 @@ links it needs a stand-in for the new function too, or it fails with "undefined 
 ## Code and docs
 
 - Code, comments, commit messages and documentation are in English.
+- The docs on `master` describe the next version; players and mod authors are sent to the released ones. Link from one
+  page in `docs/` to another with a relative link, and leave a new feature out of `README.md`
+  ([docs/releasing.md](docs/releasing.md#released-docs), "Released docs").
 - Generated code is never edited by hand: change the generator.
 - Build and try a change with `tools/dev_build.py`: one command, and only what changed is rebuilt
   ([docs/building.md](docs/building.md#dev-builds-in-one-command), "Dev builds in one command").

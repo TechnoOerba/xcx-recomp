@@ -326,14 +326,25 @@ Sites have the numbers the FrontierNav screen shows (101 to 516), and a site wit
   Definitive Edition except combat probes, and on every unexplored territory found (`--landmarks all`). A player has
   nowhere near all that early in the story. `fnlayouts.py` has the exact options.
 - **`--survey`** raises the rate until it is reached. It opens the treasure boxes on shown hexes, beats the tyrants up
-  to the party's level (`--level`; the recommended one with `keep`), places further basic probes, then beats the harder
-  tyrants. The report's `map` lists the rate and the counts.
+  to the party's level (`--level`; the recommended one with `keep`), places further basic probes at the [easiest
+  sites](#the-easiest-sites) first, then beats the harder tyrants. The report's `map` lists the rate and the counts.
 - **A zone has a highest rate**, and a note says where it stopped. Segments of missions and events are cleared only by
   finishing them (`--missions`). Boxes that need a field skill at level 5 and segments with a further condition stay as
   they are. With `--after 12`, without further missions, that leaves about 72% to 82% on the continents and up to 12% in
   New LA's districts. After the last chapter it is up to 24% there.
 - **Rewards** of the survey and the Collectopedia are marked claimed but not granted, and neither are the contents of
   the boxes. The report lists them under `bypassed`.
+
+### The easiest sites
+
+Where the generator picks a site itself, for `--survey` and for what the story asks for, the easiest one comes first.
+That is our own rule, worked out from the player's game files: the median level of the enemies within 150 m, and ten
+levels more for each step above 1 of the field skill level the site needed in the original release (1 to 4; nothing in
+this edition asks for it). Two alike go by number. So an early state has its probes closer to where a new player puts
+them. Tyrants the survey map has don't count as enemies there, and a site with none nearby gets the median of its
+continent's other sites.
+`--tyrants` puts its probe beside the tyrant, and `--fn-sites <zone>=<count>` still takes the first sites by number.
+With `--bdat` there are no spawn points to read, so the skill level alone counts.
 
 ### What the story asks of the map
 
@@ -345,11 +356,11 @@ mission or chapter in progress counts with what it takes to start it.
   need 15% of Primordia, 20% of Noctilum, 25% of Oblivia, 15% of Sylvalum and 10% of Cauldros, and chapter 8 needs 10%
   of all of Mira, the average of its eleven zones. Mission 1326, which chapter 10 needs, asks for 15% of all of Mira.
 - **Our choice**: the game doesn't say which hexes make up a rate. The generator beats the tyrants on shown hexes up to
-  the party's level (the recommended one with `--level keep`), then puts a basic probe at the next free site by number,
-  and repeats that until the rate is there. For all of Mira it works on the continent with the lowest rate. It opens no
-  treasure boxes, so what is in them can still be found. A rate out of reach that way changes nothing (`--survey` opens
-  boxes too, and can get further). The averages for chapters 8 and 10 raise continents that later chapters ask about,
-  often past what those need.
+  the party's level (the recommended one with `--level keep`), then puts a basic probe at the [easiest free
+  site](#the-easiest-sites), and repeats that until the rate is there. For all of Mira it works on the continent with
+  the lowest rate. It opens no treasure boxes, so what is in them can still be found. A rate out of reach that way
+  changes nothing (`--survey` opens boxes too, and can get further). The averages for chapters 8 and 10 raise continents
+  that later chapters ask about, often past what those need.
 - **Seen in saves**: every save we compared has a probe at site 116 from the end of chapter 2 on, though nothing we
   know of asks for it. A state has one too.
 - **The base save loses nothing**: probes go only to sites without one, and what the save has beyond that stays. Its
@@ -486,6 +497,7 @@ All are in `tools/savegen/`.
 - `shopgear.py`: the shop gear of `--gear shop`.
 - `fnlayouts.py`: the FrontierNav layouts of `--fn-sites`.
 - `boxitems.py`: the gear recruits join with, in the item box.
+- `difficulty.py`: how hard a FrontierNav site is to get to.
 - `visited.py`: the places, treasure boxes and segments the finished missions led to.
 - `world.py`: places found, probes, tyrants, the survey rate and the Collectopedia.
 - `enemies.py`: enemies by name, with their levels, hours and spawn points.

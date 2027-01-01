@@ -56,9 +56,10 @@
 #define LIBRARY "https://raw.githubusercontent.com/jmars125/xcx-recomp-mods/main/"
 #define INDEX_FORMAT 2
 #define INDEX_PAGES 4                  // index-4.json: every entry, with its page and what it needs from the game
-#define INSTALL_WAYS 3                 // the entries of index-4.json this build can install: "install" up to this. 2: a hosted mod
+#define INSTALL_WAYS 4                 // the entries of index-4.json this build can install: "install" up to this. 2: a hosted mod
                                        // may also bring .wasm files, texts and a tutorial's pictures (package_name). 3: and has its
-                                       // game files in a zip on its own page ("zip"; mod_zip_unpack_game_files)
+                                       // game files in a zip on its own page ("zip"; mod_zip_unpack_game_files). 4: or its own patches and data
+                                       // tables in romfs/, and artwork in art/, file by file and without a zip
 #define INDEX_MAX (64u << 20)          // bytes of a list: MODLIB_ROWS entries with the largest page and files fit.
 #define ZIP_MAX ((uint64_t)1 << 30)   // a download the game unpacks in memory
 #define PACKAGE_FILES 64               // files of a mod hosted in the library
@@ -355,10 +356,34 @@ static int is_text_or_tutorial(const char *name) {
     return n <= 8 && mod_root_lang(lang, n, spelled) && !strncmp(lang, spelled, n);
 }
 
+// Whether each part of a path is a-z A-Z 0-9 _ . -, with no dot at its ends and no device's name.
+static int plain_parts(const char *p) {
+    for (;; p++) {
+        const size_t n = strspn(p, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-");
+        if (!n || p[0] == '.' || p[n - 1] == '.' || mod_id_device(p, n)) return 0;
+        p += n;
+        if (*p != '/') return !*p;
+    }
+}
+
+// A patch or a data table of the game's files, romfs/<path>.json or .xpatch, in the case the author wrote: the game's own
+// names have capitals. Not below romfs/mod: a romfs folder with that alone is a mod loader's, which normalise moves up.
+static int is_game_patch(const char *name) {
+    if (strncmp(name, "romfs/", 6) || !strncasecmp(name + 6, "mod/", 4)) return 0;
+    if (!ends_with(name, ".json") && !ends_with(name, ".xpatch")) return 0;
+    return plain_parts(name + 6);
+}
+
+// A picture of a mod's own artwork, art/<path>.png or .jpg. No folder in it is named romfs: normalise would take that for the mod's game files.
+static int is_artwork(const char *name) {
+    return !strncmp(name, "art/", 4) && is_picture(name) && plain_parts(name + 4) && !strstr(name, "/romfs/");
+}
+
 // Whether a mod hosted in the library may bring a file of this name: its manifest, its script and what its page uses, in
 // the one spelling the game opens. way: its entry's "install".
 static int package_name(const char *name, int way) {
     if (way >= 2 && (is_wasm(name) || is_text_or_tutorial(name))) return 1;
+    if (way >= 4 && (is_game_patch(name) || is_artwork(name))) return 1;
     static const char *const whole[] = {"mod.ini", "mod.json", "main.lua", "info.ini", "LICENSE", "LICENSE.txt"};
     static const char *const docs[] = {"README.md", "README.*.md", "CHANGELOG.md", "CHANGELOG.*.md"};
     for (size_t i = 0; i < sizeof whole / sizeof *whole; i++)
@@ -688,29 +713,35 @@ static void entry(Json *j, Entry *e) {
     if (!j->bad && size_ok) own_files(e, parts_text, &whole, page_ok && size_ok > 0);
 }
 
+// Whether two names can't both be files of one folder on Windows: they differ in case at most, or one is a folder of the other.
+static int names_clash(const char *a, const char *b) {
+    const size_t na = strlen(a), nb = strlen(b), n = na < nb ? na : nb;
+    return !strncasecmp(a, b, n) && (na == nb || (na < nb ? b : a)[n] == '/');
+}
+
 // Whether the files of a mod hosted in the library are ones it may bring, and make a mod: a mod.ini or a mod.json, and a
 // script for a script mod only (kind "lua"): main.lua, or a .wasm, which goes with a mod.json alone. One in a mod of kind
-// "romfs" draws or has a page.
+// "romfs" draws or has a page. Game files go with a mod.json alone, and the entry may not say that there are none.
 static int package_ok(const Entry *e) {
     char want[80];
     snprintf(want, sizeof want, "mods/%s", e->row.id);
     if (!e->nfiles || e->nfiles > PACKAGE_FILES || strcmp(e->path, want)) return 0;
-    int ini = 0, json = 0, lua = 0, wasm = 0;
+    int ini = 0, json = 0, lua = 0, wasm = 0, patch = 0;
     uint64_t total = 0;
     for (int i = 0; i < e->nfiles; i++) {
         const PackageFile *f = &e->files[i];
         if (!package_name(f->name, e->way) || !valid_sha(f->sha256) || f->size > (is_wasm(f->name) ? WASM_MAX : PACKAGE_MAX)) return 0;
         for (int k = 0; k < i; k++)
-            if (!strcmp(e->files[k].name, f->name)) return 0;
+            if (names_clash(e->files[k].name, f->name)) return 0;
         ini |= !strcmp(f->name, "mod.ini"), json |= !strcmp(f->name, "mod.json"), lua |= !strcmp(f->name, "main.lua");
-        wasm |= is_wasm(f->name);
+        wasm |= is_wasm(f->name), patch |= is_game_patch(f->name);
         total += f->size;
     }
-    if (total > PACKAGE_MAX || (wasm && (ini || !json))) return 0;
+    if (total > PACKAGE_MAX || ((wasm || patch) && (ini || !json)) || (patch && e->row.no_files)) return 0;
     return !strcmp(e->row.kind, "lua") ? (lua || wasm) && (ini || json) : json && !ini && !lua;
 }
 
-// A hosted mod: its files, and from way 3 on, and only then, the zip with its game files. A row then says that it changes some.
+// A hosted mod: its files, and in way 3, and only there, the zip with its game files. A row then says that it changes some.
 static int hosted_ok(const Entry *e) {
     if (e->url[0] || (e->way == 3 ? e->has_zip != 1 || e->row.no_files : e->has_zip)) return 0;
     for (int i = 0; e->has_zip && i < e->nfiles; i++)
@@ -1984,8 +2015,10 @@ static const char *install_job(const Entry *e, const char *staged) {
         }
         return err;
     }
+    int game = e->has_zip;   // it has files of the game's
     for (int i = 0; i < e->nfiles; i++) {
         const PackageFile *f = &e->files[i];
+        game |= is_game_patch(f->name);
         char url[4600];
         snprintf(url, sizeof url, "%s%s/%s", library_base(), e->path, f->name);
         snprintf(path, sizeof path, "%s/%s", staged, f->name);
@@ -2005,7 +2038,7 @@ static const char *install_job(const Entry *e, const char *staged) {
     // the manifest is what makes it the kind the list says: the switch writes other lists for each
     snprintf(path, sizeof path, "%s/mod.ini", staged);
     const int lua = !strcmp(r->kind, "lua"), ini = plat_fs_kind(path) == PLAT_FS_FILE;
-    if (e->has_zip ? ini || plat_fs_kind(romfs) != PLAT_FS_DIR || lua != script_mod(staged) : lua ? !ini && !script_mod(staged) : !data_only(staged))
+    if (game ? ini || plat_fs_kind(romfs) != PLAT_FS_DIR || lua != script_mod(staged) : lua ? !ini && !script_mod(staged) : !data_only(staged))
         return fail(MODLIB_WHY_BAD_FILE, "its mod.json is not what the library says");
     return NULL;
 }

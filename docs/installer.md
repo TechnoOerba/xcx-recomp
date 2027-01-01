@@ -142,6 +142,12 @@ what is in `mods/`:
   `mapscreen/`, `collectopedia/`, `variants/` and `art/`; the rest, a script too, is left out (`mod_zip_unpack_game_files` in
   `runtime/mod_zip.c`, `game_files_plan` in `installer/mod_layout.py`). Nothing is placed until both parts are there and checked. Picking that
   zip as a file is refused, with the name of the mod to install from the library.
+  With `"install": 4` a mod with a `mod.json` and no `mod.ini` may bring patches of the game's files too, file by file like the rest:
+  `romfs/<path>.json` or `.xpatch` ([data tables](game-data-tables.md), [placement records](placement-files.md), [region paint](region-paint.md),
+  [file patches](file-patches.md)), never a whole file of the game's (it has no `.json` of its own), and artwork (`art/`, PNG or JPEG). Names under `romfs/` may have capitals. Refused are two names that differ only in
+  case, a file named like a folder of another, a part of either path that starts or ends with a dot or is a Windows device name, anything
+  below `romfs/mod/`, and a folder named `romfs` under `art/`. Such an entry has no `zip` and doesn't say
+  `"gamefiles": "no"`. As for every hosted mod, at most 64 files and 16 MB together.
   Only those file names are accepted (`package_name` in `installer/mods.py`). Lua mods are on when listed in
   `mods/enabled.txt` and apply when the game starts; the others switch like game-file mods.
 - A mod that needs a capability the game doesn't have ([mod-state.md](mod-state.md)) shows what it needs, and Install is

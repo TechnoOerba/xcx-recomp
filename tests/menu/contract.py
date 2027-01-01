@@ -15,6 +15,7 @@ for x in sorted(refs):
  stubs.append(f'void f_{x:x}(Cpu *c){{(void)c;{code}}}')
 stubs+=['#include "folder_text.h"','int feats,pages,answered[3];int mod_screen_rows(int list){(void)list;return pages;}','void mod_screen_rows_update(void){}',   # runtime/mod_screen.c
  'const char *mod_screen_label(int list,int i){(void)list;return i?"Page 1 "\n"1234567890123456789012345678901234567890123456789012345"\n"\\xc3\\xaex":"Page 0";}',
+ '#include "ui_text.h"','const char *ui_text(UiTextId id){return id==UI_NATIVE_DISCONNECT?"Disconnect":"";}',   # runtime/ui_text.c
  'int feats_on(void){return feats;}','FolderTexts feats_row_text;','const char *folder_text(const FolderTexts *t,int i){(void)t;(void)i;return "Feats";}',   # runtime/feats.c, folder_text.c
  'int rt_feats_row(Cpu *c){if((c->x[0]&7)!=2)return 0;c->x[0]=43;return 1;}',   # runtime/feats_tutorial.c
  'int rt_load_menu_label(Cpu *c){(void)c;return 0;}',   # docs/menu-load-game.md: another hook in the label function

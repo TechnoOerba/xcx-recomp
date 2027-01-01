@@ -116,6 +116,8 @@ The picks are on the PC of the player who made them, and the game's own data of 
 
 Limits: as for the player ("The field"), nothing ties a holder to its model. A model built at the address of a member's freed model, asked about before its own holder is there, can draw that member's styles until the check 1.5 s later; one that never gets a holder (a cutscene's copy) can keep them. A model with two holders that disagree keeps what it draws; when that lasts about 16 seconds, until the game builds it again. Once a member has left, or the game takes its character out to build it with other looks or gear, no model from before is written to. When the game frees a model for another reason while the character stays, it can be asked to redraw until the new model is known to be the member's, if its holder was left behind; the write then still needs a male avatar's flags there. When the game runs a model's loop on its own, the styles are off for the few updates until it is asked about again.
 
+The styles are for the character in the partner's own party entry. When a story member leads the partner's party, the partner's avatar follows as a companion and is shown without its styles.
+
 The partner's own size and place of a style ("The player's own values") are not told: the partner's styles sit where the mod puts them.
 
 ## The player's own values

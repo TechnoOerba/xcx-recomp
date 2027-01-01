@@ -278,6 +278,7 @@ TESTS = [
     (['tests/mod_catalog_docs_test.py', '-v'], BOTH, [], "a mod's README and CHANGELOG as safe Markdown"),
     (['tests/mod_catalog_news_test.py', '-v'], BOTH, [], "what's new in a mod's update, read from the library before it is installed"),
     (['tests/mod_auto_update_test.py', '-v'], BOTH, [r'Windows downloads without curl'], "mods that update by themselves: what is left to the player, failures, a kill, the player in between"),
+    (['tests/mod_withdrawn_test.py', '-v'], BOTH, [], "mods the library withdrew: the records, what is remembered of them and which installed mods they are about"),
     (['tests/mod_catalog_queue_test.py', '-v'], BOTH, [], 'a mod installed with everything it needs, one install after the other'),
     (['tests/mod_catalog_collections_test.py', '-v'], BOTH, [], "the mod catalog's collections: reading them, and what turning one on does"),
     (['tests/mod_catalog_collection_off_test.py', '-v'], BOTH, [], 'which mods a collection turned on, which go off with it, and what the catalog says after'),

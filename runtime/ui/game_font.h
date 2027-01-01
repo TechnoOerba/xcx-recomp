@@ -1,4 +1,4 @@
-// The game's own numeral font and icon sheets for our overlays (the Battle spoils panel, Feats, the mod catalog's tutorials, and the numerals in
+// The game's own numeral font and icon sheets for our overlays (the Battle spoils panel, Feats, the mod catalog's tutorials, the buttons of mods' pages, and the numerals in
 // mods' boxes), read from the player's game files at start (ui/font/numeric.wifnt, ui/image/font_icon.wilay,
 // ui/image/icon_item.wilay); nothing of them ships with the port. The file
 // formats are described at the top of game_font.cpp.

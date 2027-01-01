@@ -231,7 +231,7 @@ what is in `mods/`:
   same for the liblzma files in `deps/xz/`, and `tools/libarchive_units.py` lists what the game's own archive reader is
   built from (both libraries).
 - An archive with one `mod.json` and no game files (a mod of settings, rules or collections) goes to `mods/<id>/` as it is. Texts and
-  pictures beside it are left out. A `mod.json` that names a script, a module that draws or a page stops the install. With anything else beside it the
+  pictures beside it are left out. A `mod.json` that names a script, a module that draws or decides, or a page stops the install. With anything else beside it the
   game refuses the zip, and Setup reads it as below, which ends in a guess the player confirms.
 - Any other archive without a `romfs/` folder is read by `installer/mod_layout.py`: with the install's game files at hand
   (`installer/game_paths.py`: the loose files of `romfs/index.json` and the path hashes of `sts.arh`, XXH64 of
@@ -293,7 +293,7 @@ ship as a patch of the game's copy instead of the whole file: [file-patches.md](
 The game has the same manager in its [Mod Catalog](mod-catalog.md) (`runtime/mod_library.c`: WinHTTP downloads on Windows,
 curl on Linux, `runtime/mod_zip.c` unpacks), with the same checks and folder layout, `MOD_ROOT` included, except
 that it reads every name as UTF-8 and refuses one that is not (Setup reads a name without the zip's UTF-8 flag as
-CP437), refuses a path of 1024 bytes or more than 128 parts, refuses game files whose `mod.json` names a script, a drawing or a
+CP437), refuses a path of 1024 bytes or more than 128 parts, refuses game files whose `mod.json` names a script, a drawing, a choice or a
 page that the zip doesn't have, and compares case in ASCII only. Both write
 `mods/<id>/library.ini` (name, author, version, kind; a part also group and group_name), so each sees the other's
 installs and updates. Both also read a mod's own descriptions there (`description`,
@@ -503,7 +503,7 @@ python -m installer --rollback --dest GAME [--wait-pid PID] [--relaunch]
 - Each run writes `GAME/update/result.json`: `ok`, `action`, `from` and `to` (releases), `error` (a message id of
   `installer/text/en.json`, empty on success), `params` (the message's parameters, when it has any), `intact` (the
   build that was there is still in place), `exit`, `finished`. Builds also write the launcher's progress lines
-  (`--progress-lines`' format) to `GAME/update/progress.txt`; stdout carries the usual events. `--relaunch` starts the
+  (`--progress-lines`' format, without `wrong-input`) to `GAME/update/progress.txt`; stdout carries the usual events. `--relaunch` starts the
   game, detached, after a success and after a failure that left the old build intact, never after a refusal or a
   cancel that came while it waited for the game.
 - One helper runs per install at a time: `update/helper.lock` is locked by the operating system for the helper's life
@@ -534,7 +534,11 @@ python -m installer --game PATH --lang CODE --dest DIR [--root DIR] [--temp DIR]
 - For a launcher or a script (RecompLauncher passes them, `recomplauncher.json`): `--lang auto` keeps the language already in `xcx.ini`;
   `--dlss-file PATH` copies a DLSS library, only NVIDIA's release the download takes (`DLSS_SHA256`), instead of
   downloading one; `--fsr4` runs the FidelityFX step (step 8) as the window's row does, on by default there;
-  `--progress-lines` prints `progress 0.4 Text` lines instead of JSON events. Empty values
+  `--progress-lines` prints `progress 0.4 Text` lines instead of JSON events. When the folder or `.nup` given is the
+  wrong one (another game, another version, damaged), it also prints `wrong-input base <reason>` before it fails:
+  RecompLauncher then shows the reason beside the file and asks for another
+  (`WRONG_GAME` in `installer/events.py` lists the errors). A file or folder that Setup may not read, or that is gone,
+  gets no such line, since the player may have picked the right one. The output is UTF-8. Empty values
   (`--base=`, a launcher's input left empty) count as not given.
 - `recomplauncher.json` lists `xcx-install.done` as `prepare.done`, so RecompLauncher takes a folder without it as not
   built. `xcx-install.json` cannot say that by its presence: it is saved after every step. `prepare.keeps_copy` and
@@ -590,7 +594,7 @@ The unpacked release; `tools/make_release.py` assembles it and `--zip` packs it:
 
 ```
 XCX-Setup.exe        starts python/pythonw.exe -m installer.gui (installer/launcher/launcher.c, no console)
-installer/            the installer: steps, CLI, window, text catalog
+installer/            the installer: steps, CLI, window, text catalog; release-files.txt lists the package's files
 python/               Python 3.14.9 embeddable + numpy, lz4 (+ tkinter for the window)
 recomp/, tools/       the lifter and the build, check and shader scripts the steps run (copied from the repo)
 llvm/                 llvm-mingw, x86_64-only subset (Apache-2.0 with LLVM exception; mingw-w64 parts permissive)
@@ -605,6 +609,9 @@ xcx.ini.example, VERSION  the default ini; the release string (the repository's 
 release-notes.json   the "What's new" data, only in a package built from the version's own tag: v<VERSION>, or a candidate's test-<VERSION> ("Making a release")
 ```
 
+- `installer/release-files.txt` holds the size of every file in the folders the steps use (`installer/whole.py`). Check stops when one is
+  missing or has another size: an unpack that ended early or went over an older release's folder. To try a changed file
+  in an unpacked release, delete the list.
 - SDL3 comes from the upstream release, not MSYS2: MSYS2's DLL imports the LGPL libiconv.
 - Every bundled third-party piece gets a row in `THIRD_PARTY_NOTICES.md`.
 - The release contains nothing game-derived but the execution profile `tools/data/pgo/pgo-upd.profdata.xz` (run counts
@@ -739,7 +746,8 @@ script copies its output).
   the setup runs or builds reads its arguments and paths as UTF-8 through an `activeCodePage` manifest: xcx.exe (`runtime/xcx.rc`), ninja (upstream). The Python steps write
   their files and logs as UTF-8, and `build_game.py` quotes paths with spaces on its Ninja command lines.
 - A `.nup` whose data fails its hash checks or ends early stops the setup with `check.input_damaged`, which names the file
-  and asks to copy it again. A game that is gone midway (an unplugged drive) stops it with `check.input_missing`, and the
+  and asks to copy it again. A sound `.nup` of another game or of the Switch 2 Edition stops it with
+  `check.nup_other_game`, one with only add-on content with `check.nup_no_program`. A game that is gone midway (an unplugged drive) stops it with `check.input_missing`, and the
   installed ExeFS is replaced only by one that is whole. The installed RomFS goes only after the new one matched its
   hash, so a wrong game costs nothing; a write that fails after that needs the game again. When the install's `aoc` is a
   link, Setup replaces only the add-on content its record says it put there.

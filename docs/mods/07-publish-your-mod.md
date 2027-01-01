@@ -105,7 +105,7 @@ becomes `"coop"`, and the author goes in `info.ini`. Two things change:
    A folder with a name the game doesn't know is left behind when a player installs the zip, so keep your pictures in `card`
    and `pictures`. In a zip without `romfs`, such a folder makes the game refuse the whole zip.
    [Which files and folders are taken along](https://github.com/jmars125/xcx-recomp/blob/master/docs/mod-json.md#other-files-and-folders).
-   A linked mod can't bring a script, a drawing or a page in the game's menu. Leave them out of the zip: the library's check
+   A linked mod can't bring a script, a drawing, a choice or a page in the game's menu. Leave them out of the zip: the library's check
    doesn't notice them.
 2. Upload the zip to your page. Then download it from there, install that file with
    [Install from a file](https://github.com/jmars125/xcx-recomp/blob/master/docs/mod-catalog/installing.md#install-from-a-file) in
@@ -145,9 +145,9 @@ becomes `"coop"`, and the author goes in `info.ini`. Two things change:
      stat -c %s 'moonlit-streets.zip'
      ```
 
-4. If your `mod.json` has rules, settings, answered flags or `variants`, its `requires` list has to name what they need, such as
-   `mod-rules`, `settings-pages`, `flag-answers` or `setting-variants`. Otherwise players before 0.3.0 get the mod without those
-   parts. Repeat the list here, as in `needs=mod-rules,row-keys`. The catalog then says so before a player downloads a mod their
+4. If your `mod.json` has rules, settings, answered flags, `variants` or old names of saved values, its
+   `requires` list has to name what they need, such as `mod-rules`, `settings-pages`, `flag-answers`, `setting-variants` or
+   `saved-names`. Otherwise players of an older version get the mod without those parts. Repeat the list here, as in `needs=mod-rules,row-keys`. The catalog then says so before a player downloads a mod their
    game can't run. If the check refuses a name that `--check-mod` accepts, the library doesn't know it yet:
    [open an issue there](https://github.com/jmars125/xcx-recomp-mods/issues) before you publish.
 

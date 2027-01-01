@@ -841,7 +841,7 @@ class ModsTest(unittest.TestCase):
         """Not installed without it (mod_zip_test.py has the scripts found by their names). Here the lines mod_library_scan.c reads instead of a zip."""
         game = {'romfs/bdat/a.bdat': b'x'}
         for i, (card, said) in enumerate(((b'{}', (self.INSTALLED, self.NONE)), (b'{"script": "gone.lua"}', (self.FAILED, self.SCRIPT)),
-                                          (b'{"draw": "a.wasm"}', (self.FAILED, self.SCRIPT)), (b'{"menu": {"screen": "a.wasm"}}', (self.FAILED, self.SCRIPT)))):
+                                          (b'{"draw": "a.wasm"}', (self.FAILED, self.SCRIPT)), (b'{"decide": "a.wasm"}', (self.FAILED, self.SCRIPT)), (b'{"menu": {"screen": "a.wasm"}}', (self.FAILED, self.SCRIPT)))):
             data = b''.join(b'%d %s\n' % (len(d), n.encode()) + d for n, d in {**game, 'mod.json': card}.items())
             path = Path(self.tmp.name) / f'z{i}.zip'
             path.write_bytes(data)
@@ -1088,7 +1088,7 @@ class ModsTest(unittest.TestCase):
         self.assertEqual(len([l for l in out if l.startswith('message 1')]), 2, out)
         self.assertFalse([l for l in out if l.startswith('after') and ' 1 ' in l])
 
-    WASM, NEEDS = b'\0asm\1\0\0\0', b'"requires": ["wasm-mods", "wasm-draw", "mod-screens"]'
+    WASM, NEEDS = b'\0asm\1\0\0\0', b'"requires": ["wasm-mods", "wasm-draw", "mod-screens", "mod-choices"]'
 
     def way2(self, id_, files, kind='lua', **more):
         entry, at = self.hosted(id_, files, kind=kind, **more)
@@ -1106,7 +1106,8 @@ class ModsTest(unittest.TestCase):
                                      'p.wasm': self.WASM, 'text/en.json': b'{}'}, 'romfs')
         both, d = self.way2('both', {'mod.json': b'{"script": "main.lua", "draw": "box.wasm", %s}' % self.NEEDS, 'main.lua': b'x=1', 'box.wasm': self.WASM})
         plain, e = self.way2('plain', {'mod.ini': self.INI % b'plain', 'main.lua': b'x=1'})
-        entries, files = [script, draws, page, both, plain], {**a, **b, **c, **d, **e}
+        decides, f = self.way2('decides', {'mod.json': b'{"decide": "a.wasm", %s}' % self.NEEDS, 'a.wasm': self.WASM}, 'romfs')
+        entries, files = [script, draws, page, both, plain, decides], {**a, **b, **c, **d, **e, **f}
         ids = [m['id'] for m in entries]
         out = self.library(entries, ';'.join(f'install {i};on {i}' for i in ids), files=files)
         self.assertFalse([l for l in out if l.startswith('message 1')], out)
@@ -1115,10 +1116,10 @@ class ModsTest(unittest.TestCase):
         for name, data in files.items():
             self.assertEqual((game / name[5:]).read_bytes(), data)
         lists = lambda at: tuple(sorted((at / f).read_text().split()) for f in ('enabled.txt', 'romfs-enabled.txt'))
-        self.assertEqual(lists(game), (['both', 'plain', 'script'], ['both', 'draws', 'page', 'script']))
+        self.assertEqual(lists(game), (['both', 'plain', 'script'], ['both', 'decides', 'draws', 'page', 'script']))
         # the same with XCX Setup
         index = self.write_library(entries, files)
-        self.assertEqual([m['wants'] for m in index.values()], [[]] * 5)
+        self.assertEqual([m['wants'] for m in index.values()], [[]] * 6)
         for mid in index:
             self.setup_installs(index[mid])
         for name, data in files.items():
@@ -1129,14 +1130,14 @@ class ModsTest(unittest.TestCase):
         out = self.library([script2, draws2], 'install script;install draws', files={**a, **b})
         self.assertFalse([l for l in out if l.startswith('message 1')], out)
         self.assertEqual(sorted(p.name for p in (game / 'script').iterdir()), ['library.ini', 'main.lua', 'mod.json'])
-        self.assertEqual(lists(game), (['both', 'draws', 'plain', 'script'], ['both', 'draws', 'page', 'script']))
+        self.assertEqual(lists(game), (['both', 'draws', 'plain', 'script'], ['both', 'decides', 'draws', 'page', 'script']))
         out = self.library([script2, draws2], 'back script')   # to the version with the module, texts and tutorial, and all of it
         self.assertFalse([l for l in out if l.startswith('message 1')], out)
         old = {name[len('mods/script/'):]: data for name, data in files.items() if name.startswith('mods/script/')}
         self.assertEqual({p.relative_to(game / 'script').as_posix(): p.read_bytes() for p in (game / 'script').rglob('*') if p.is_file() and p.name != 'library.ini'}, old)
         out = self.library([script2, draws2], 'off draws;remove draws;remove script')
         self.assertFalse([l for l in out if l.startswith(('message 1', 'after draws lua 1', 'after script lua 1'))], out)
-        self.assertEqual(lists(game), (['both', 'plain'], ['both', 'page']))
+        self.assertEqual(lists(game), (['both', 'plain'], ['both', 'decides', 'page']))
 
     def test_what_an_entry_of_way_2_may_hold(self):
         js, base = {'mod.json': b'x'}, {'mod.ini': b'x', 'main.lua': b'x'}
@@ -1711,8 +1712,8 @@ class ModsTest(unittest.TestCase):
         self.assertTrue(any('Bad Script' in n and 'script mod' in n for n in game_notes), game_notes)
         self.assertTrue(any('Bad Data' in n and 'script mod' not in n for n in game_notes), game_notes)
 
-    def test_a_mod_that_only_draws_or_only_has_a_page_has_a_row(self):
-        for card in ('{"id": "draws", "draw": "main.wasm"}', '{"id": "draws", "menu": {"screen": "main.wasm"}}'):
+    def test_a_mod_that_only_draws_or_decides_or_has_a_page_has_a_row(self):
+        for card in ('{"id": "draws", "draw": "main.wasm"}', '{"id": "draws", "decide": "main.wasm"}', '{"id": "draws", "menu": {"screen": "main.wasm"}}'):
             with self.subTest(card=card):
                 self.module_row(card)
 

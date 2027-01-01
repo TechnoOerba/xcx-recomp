@@ -3,19 +3,20 @@
 #pragma once
 #include <stdint.h>
 
-enum { WASM_MOD_ABI = 7, WASM_MOD_TEXT = 64, WASM_MOD_STATE = 256, WASM_MOD_SHAPES = 64,
+enum { WASM_MOD_ABI = 8, WASM_MOD_TEXT = 64, WASM_MOD_STATE = 256, WASM_MOD_SHAPES = 64,
        WASM_PAGE_SHAPES = 1024, WASM_PAGE_TEXT = 32 << 10 /* of a frame */, WASM_PAGE_ONE = 512 /* of one text */ };
 
 // Why a call did not return on its own. Below 100: wasm2c's own traps (out of bounds, deep recursion, division...).
 enum { WASM_MOD_OK = 0, WASM_MOD_OUT_OF_STEPS = 100, WASM_MOD_BAD_POINTER, WASM_MOD_NO_STACK, WASM_MOD_NOT_LIVE,
        WASM_MOD_REFUSED /* the game said no, with a reason */, WASM_MOD_NO_MEMORY, WASM_MOD_WRONG_PLACE /* a drawing call in the script, or the
-       other way round */, WASM_MOD_TOO_MANY_SHAPES, WASM_MOD_SHOWS_TOO_MUCH };
+       other way round */, WASM_MOD_TOO_MANY_SHAPES, WASM_MOD_SHOWS_TOO_MUCH, WASM_MOD_TOO_LARGE /* one that decides, with more memory than WASM_DECIDE_MEMORY */};
 
-// A mod has up to three instances, each with its own memory and limits, so that the game's frames never wait for the mod thread: the script,
+// A mod has up to four instances, each with its own memory and limits, so that the game's frames never wait for the mod thread: the script,
 // which hears the game's events on the mod thread, and the drawing, on the overlay's. All the drawing knows of the script is the state it
 // gave with show(). The third is a page the mod opens from the game's menu (mod_screen.h), also on the overlay's thread and there only while
-// it is open. Each side is for one thread at a time; they may run at once.
-enum { WASM_MOD_SCRIPT, WASM_MOD_DRAWS, WASM_MOD_SCREEN, WASM_MOD_SIDES };
+// it is open. The fourth decides (mod_choice.h): it is asked on the game's own thread, in the middle of a frame, and keeps nothing: every
+// question finds its memory as its start left it. Each side is for one thread at a time; they may run at once.
+enum { WASM_MOD_SCRIPT, WASM_MOD_DRAWS, WASM_MOD_SCREEN, WASM_MOD_DECIDES, WASM_MOD_SIDES };
 
 // One draw. Sizes and places are pixels of a 1280 x 720 picture, from the box's top left corner. Everything is as the mod gave it:
 // wasm_draw.h checks it.
@@ -94,6 +95,15 @@ typedef void (*WasmKeepAnswer)(void *mod, const WasmKeepAsk *ask, uint32_t *out)
 // An event's fields by number, as mod_calls.json names them for authors (EVENT_ROW); one the event does not have reads 0.
 enum { WASM_FIELD_SEQ, WASM_FIELD_TIME, WASM_FIELD_ROW, WASM_FIELD_FAMILY, WASM_FIELD_KIND, WASM_FIELD_ZONE, WASM_FIELD_FROM, WASM_FIELD_RANK, WASM_FIELD_OWN, WASM_FIELDS };
 
+// A question the game asks a mod that decides: what it is about in up to WASM_BLOCKS blocks of bytes, and room for the answer.
+enum { WASM_BLOCKS = 4, WASM_DECIDE_MEMORY = 256 << 10 /* of a module that decides: all of it is put back after each question */ };
+typedef struct WasmQuestion {
+    uint32_t key, nblocks;   // key: which of its kind (a party position)
+    struct { const void *p; uint32_t n; } block[WASM_BLOCKS];
+    void *answer;            // room for cap bytes
+    uint32_t cap, n;         // n: how many the mod gave; 0 when it passed or answered nothing
+} WasmQuestion;
+
 // steps: how many the call may take (docs/wasm-mods.md says what one is).
 typedef struct {
     uint32_t abi, size;
@@ -113,5 +123,9 @@ typedef struct {
     int (*screen)(int what, uint32_t a, uint32_t b, const WasmModFeed *feed, uint32_t steps, WasmPage *page);
     void (*screen_host)(WasmPageMeasure measure, void *user);   // before its start
     void (*keep_host)(int side, WasmKeepAnswer answer, void *mod);   // who keeps what this side asks for: before its start
+    // NULL for a mod that decides nothing: the names of the questions it answers ("choose_squad"), NULL after the last, and one asked by its
+    // place there. Whatever comes of it, the side is as after its start again.
+    const char *const *questions;
+    int (*decide)(int question, WasmQuestion *q, uint32_t steps);
 } WasmModApi;
 // The library exports: const WasmModApi *wasm_mod_api(void);

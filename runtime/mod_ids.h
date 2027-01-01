@@ -4,6 +4,7 @@
 // state (runtime/mod_state.c) use the numbers given.
 #pragma once
 #include "bdat_merge.h"
+#include "mod_saved_names.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -128,6 +129,8 @@ typedef struct {
     ModVariant variants[MOD_MANIFEST_VARIANTS];
     int nvariants;
     char variants_bad[160];
+    ModOldName *olds;          // malloc'd: the old names "was" gives what a save keeps (runtime/mod_saved_names.h)
+    int nolds;
     int quiet;   // mod_manifest_look: no log lines
 } ModManifest;
 

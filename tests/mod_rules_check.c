@@ -66,6 +66,8 @@ static uint32_t generation;
 static struct { const char *folder, *json; } folder_json[ROMFS_MODS_MAX + 8];
 static int nfolders;
 uint32_t romfs_mods_generation(void) { return generation; }
+static int state_behind;   // the mod state has the mods as they were before the last change
+int mod_state_read(uint32_t g) { return g == generation && !state_behind; }
 int romfs_mods_enabled(char (*ids)[65], int cap) {
     int n = 0;
     for (int i = 0; i < nfolders && n < cap; i++) snprintf(ids[n++], 65, "%s", folder_json[i].folder);
@@ -596,6 +598,15 @@ static void answers_and_loads(void) {
     uint32_t left;
     WANT(!mod_state_value("kept", "logic/n", &left), "nothing written back");
     mod_state_set_value("kept", "logic/n", 6);
+    // an update in play: until the mod state has read the new mod.json too, a value would be looked up without its old names
+    state_behind = 1, loads++;
+    mod_rules_update();
+    WANT(mod_answer(BONUS) == 0, "read by the mod.json before: %u", mod_answer(BONUS));
+    fire(MOD_EV_PARTY_WIPED, 0, 0, 0);
+    WANT(mod_state_value("kept", "logic/n", &left) && left == 6, "a rule wrote before the values were read: %u", left);
+    state_behind = 0;
+    mod_rules_update();
+    WANT(mod_answer(BONUS) == 6, "read: %u", mod_answer(BONUS));
     // the mod state reads a mod turned on in play a moment later
     owner_off = "kept", loads++;
     mod_rules_update();
@@ -929,6 +940,18 @@ static void updated_values(void) {
     WANT(load("ledger", V1, err), "%s", err);   // back to the first version
     loads++, mod_events_update();
     WANT(val("ledger", "kills") == 51 && val("ledger", "old") == 7, "back: %u, %u", val("ledger", "kills"), val("ledger", "old"));
+    // an update in play that changes no rule and only gives a value its old name: it is read again, now that it can be found
+    static ModManifest man;
+    static ModOldName old = {MOD_OLD_VALUE, "logic/kills", "logic/defeats"};
+    int rule;
+    WANT(load_logic("ledger", &man, V1, strlen(V1), err, sizeof err, &rule), "%s", err);
+    mod_state_set_value("ledger", "logic/kills", 90);
+    WANT(load_logic("ledger", &man, V1, strlen(V1), err, sizeof err, &rule) && val("ledger", "kills") == 51, "the same mod.json: kept as it is");
+    man.olds = &old, man.nolds = 1;
+    WANT(load_logic("ledger", &man, V1, strlen(V1), err, sizeof err, &rule), "%s", err);
+    mod_events_update();
+    WANT(val("ledger", "kills") == 90, "not read again with its old names: %u", val("ledger", "kills"));
+    man.olds = NULL, man.nolds = 0;
     drop_logic("ledger");
 #undef COUNTS
 }

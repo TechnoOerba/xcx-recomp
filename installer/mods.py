@@ -258,10 +258,11 @@ def card_has_script(data):
 
 
 def card_has_program(data):
-    """card_has_script, or its "draw" names a .wasm file (runtime/mod_draw.c), or it has a "menu", a page
+    """card_has_script, or its "draw" or "decide" names a .wasm file (runtime/mod_draw.c, mod_choice.c), or it has a "menu", a page
     (runtime/mod_screen.c): all are run from the mod's own folder."""
     # the script's limit is not this one's
-    return card_has_script(data) or names_script(data, b'draw', (b'.wasm',)) or top_member(data, b'menu') is not None
+    return (card_has_script(data) or any(names_script(data, k, (b'.wasm',)) for k in (b'draw', b'decide'))
+            or top_member(data, b'menu') is not None)
 
 
 SAVES_WHICH = ('every', 'new', 'marked')

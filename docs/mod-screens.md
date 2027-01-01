@@ -17,7 +17,7 @@ closing a page that goes wrong.
 |---|---|
 | `list` | the list the row goes at the end of: `"intel"`, which has room for two rows of mods |
 | `label` | what the row says, `{name}` for a text of the mod's folder. At most 95 bytes, without a backslash (write `é` as it is, not as `\u00e9`); the menu shows the first 63, without the button icons |
-| `screen` | the `.wasm` with the page; it may be the one of `"script"` or `"draw"` |
+| `screen` | the `.wasm` with the page; it may be the one of `"script"`, `"draw"` or `"decide"` |
 
 Pages need game version 2.0.0. `"mod-screens"` in `"requires"` is needed: a game without pages would show the mod as on, and no row. The rows go to the first mods on the **Load order** tab that
 want one; the others say so on their page in the Mod Catalog.

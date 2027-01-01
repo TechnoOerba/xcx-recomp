@@ -1220,7 +1220,7 @@ static int data_only(const char *top) {
     return !f.count;
 }
 
-// Whether a folder's mod.json names a module that draws, or a page.
+// Whether a folder's mod.json names a module that draws or decides, or a page.
 static int draws(const char *top) {
     char path[4400];
     snprintf(path, sizeof path, "%s/mod.json", top);
@@ -2009,7 +2009,7 @@ static const char *install_job(const Entry *e, const char *staged) {
         if (!err) {
             // programs come from the library itself: a mod.json that names one would be a mod without it
             if (plat_fs_kind(romfs) != PLAT_FS_DIR && (!data_only(staged) || draws(staged)))
-                err = fail(draws(staged) || script_mod(staged) ? MODLIB_WHY_SCRIPT : MODLIB_WHY_BAD_FILE, "the zip has a script, a drawing or a page and no game files");
+                err = fail(draws(staged) || script_mod(staged) ? MODLIB_WHY_SCRIPT : MODLIB_WHY_BAD_FILE, "the zip has a program and no game files");
             else if (script_mod(staged) || draws(staged))
                 err = fail(MODLIB_WHY_SCRIPT, MODLIB_NAMES_PROGRAM);
         }

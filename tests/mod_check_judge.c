@@ -22,6 +22,7 @@
 #include "mod_json.h"
 #include "mod_page.h"
 #include "mod_strict.h"
+#include "mod_saved_names.h"
 #include "mod_was.h"
 #include "romfs_mods.h"
 #include "wasm_make.h"
@@ -153,7 +154,7 @@ int main(int argc, char **argv) {
     mods_dir = argv[1];
     mod_capabilities_builtin();
     wasm_make_init(0, NULL);
-    mod_capability_set("game-events", 1), mod_capability_set("chest-events", 1), mod_capability_set("mod-tutorials", 1), mod_capability_set("mod-rules", 1), mod_capability_set("mod-screens", 1), mod_rules_capabilities(1), mod_capability_set("creator-hairstyles", 1), mod_capability_set("creator-facial-hair", 1);   // boot.c's
+    mod_capability_set("game-events", 1), mod_capability_set("chest-events", 1), mod_capability_set("mod-tutorials", 1), mod_capability_set("mod-rules", 1), mod_capability_set("mod-screens", 1), mod_rules_capabilities(1), mod_capability_set("mod-choices", 1), mod_capability_set("creator-hairstyles", 1), mod_capability_set("creator-facial-hair", 1);   // boot.c's
     for (int a = 2; a < argc; a++) {
         const char *folder = argv[a];
         char why[600];
@@ -182,7 +183,10 @@ int main(int argc, char **argv) {
         int old = 0;
         ModWas *was = page > 0 ? mod_was_parse(json, n, v, count_one, &old) : NULL;
         printf("page %d %s\n", page, why);
-        printf("was %d %d\n", old ? -1 : was != NULL, old);
+        ModOldName *saved;
+        const int kept = json ? mod_saved_names(json, n, &saved, count_one, &old) : 0;
+        if (json) free(saved);
+        printf("was %d %d\n", old ? -1 : was != NULL || kept > 0, old);
         mod_was_free(was);
         mod_page_text_free(t), free(v);
         static CatRow row;

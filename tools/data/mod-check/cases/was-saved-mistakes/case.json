@@ -1,0 +1,13 @@
+{
+  "about": "Old names of saved values: one for a flag the mod does not have, one for a value the rules do not keep with the save, one still in use; \"requires\" lacks \"saved-names\"",
+  "game": {
+    "rules": "used",
+    "was": "lost"
+  },
+  "notes": [
+    "warning old-name-skipped none mod.json:5 requires",
+    "warning old-name-skipped entry mod.json:0 was.flags.camp-bilt",
+    "warning old-name-skipped entry mod.json:0 was.values.streak",
+    "warning old-name-skipped entry mod.json:0 was.values.defeats"
+  ]
+}

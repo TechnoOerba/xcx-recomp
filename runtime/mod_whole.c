@@ -699,6 +699,8 @@ int mod_whole_check_all(void) {
     mod_capability_set("mod-rules", dev_warp_available());
     // the questions the game asks mods ("tables" and "answers" in "logic", host.answer.set)
     mod_rules_capabilities(dev_warp_available());
+    // "decide": what a mod decides for the game (docs/mod-choices.md), asked from hooks in the 2.0.0 game
+    mod_capability_set("mod-choices", dev_warp_available());
     // "menu": a mod's page in the game's menu, in a build with the menu's hooks (docs/mod-screens.md)
     mod_capability_set("mod-screens", rt_mod_menu_capable());
     // the runtime's feature for every hairstyle in the character creator, in a build with its hooks (docs/character-creator.md)

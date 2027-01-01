@@ -24,7 +24,7 @@ import gen_mod_rules   # noqa: E402
 from installer import mods   # noqa: E402
 
 SOURCES = ['mod_notes', 'mod_catalog_notes', 'mod_catalog_card', 'mod_catalog_paths', 'mod_catalog_version', 'mod_catalog_category', 'mod_page', 'ui_text', 'mod_state',
-           'mod_ids', 'mod_strict', 'bdat_merge', 'gimk_merge', 'mod_settings', 'mod_package', 'mod_events', 'mod_feats', 'mod_feats_text', 'mod_was', 'folder_json', 'mod_check', 'sha256', 'platform/tool_run',
+           'mod_ids', 'mod_strict', 'bdat_merge', 'gimk_merge', 'mod_settings', 'mod_package', 'mod_events', 'mod_feats', 'mod_feats_text', 'mod_was', 'mod_saved_names', 'folder_json', 'mod_check', 'sha256', 'platform/tool_run',
            'wasm_check', 'wasm_build', 'wasm_key', 'wasm_kit', 'wasm_lib', 'wasm_make', 'mod_in_play', 'wasm_setup', 'mod_make']
 WASM = (b'\0asm\1\0\0\0' b'\1\4\1\x60\0\0' b'\3\2\1\0' b'\5\4\1\1\1\1'   # the least the game takes: a memory and an empty init
         b'\7\x11\2\6memory\2\0\4init\0\0' b'\x0a\4\1\2\0\x0b')
@@ -232,6 +232,21 @@ class GameTest(Laid, unittest.TestCase):
                 ({'script': 'box.wasm', 'draw': 'box.wasm', 'requires': ['wasm-mods', 'wasm-draw']}, b'hello', [['error', 'wasm-file', 'mod']]))):
             with self.subTest(data, n=n):
                 folder = self.made(f'draw-{n}', data, 'box.wasm' if body is not None else None, body)
+                game, notes = self.ask(self.exe, self.env, folder)
+                self.assertEqual([x.split(' ')[:3] for x in notes], want)
+                self.assertEqual(game['whole'], 'lost' if any(w[2] == 'mod' for w in want) else 'used')
+
+    def test_a_mod_that_decides(self):
+        """"decide" (mod_choice.c): a file the game can't use costs the whole mod (wasm_make.c), said once when it is the script's too."""
+        need = {'requires': ['mod-choices', 'wasm-mods']}
+        for n, (data, body, want) in enumerate((
+                ({'decide': 'pick.wasm', **need}, WASM, []), ({'decide': 'pick.wasm'}, WASM, [['error', 'decide-requires', 'value']]),
+                *(({'decide': bad, **need}, WASM, [['error', 'bad-decide-name', 'value']]) for bad in ('Pick.wasm', 'pick.lua', '.wasm', '../pick.wasm', 'b' * 70 + '.wasm', 5)),
+                ({'decide': 'pick.wasm', **need}, None, [['error', 'script-missing', 'mod']]),
+                ({'decide': 'pick.wasm', **need}, b'hello', [['error', 'wasm-file', 'mod']]),
+                ({'script': 'pick.wasm', 'decide': 'pick.wasm', **need}, b'hello', [['error', 'wasm-file', 'mod']]))):
+            with self.subTest(data, n=n):
+                folder = self.made(f'decide-{n}', data, 'pick.wasm' if body is not None else None, body)
                 game, notes = self.ask(self.exe, self.env, folder)
                 self.assertEqual([x.split(' ')[:3] for x in notes], want)
                 self.assertEqual(game['whole'], 'lost' if any(w[2] == 'mod' for w in want) else 'used')

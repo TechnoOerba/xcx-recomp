@@ -584,6 +584,8 @@ void rt_boot(void) {
     }
     voice_lang_init();
     folder_texts_start();   // the language the game's own words are in for this run (runtime/folder_text.c)
+    void squad_question_init(void);
+    squad_question_init();   // squad members' choices for mods (runtime/squad_question.c)
     feats_tutorial_init();   // the Feats' tutorial, before the game lists its tips (runtime/feats_tutorial.c)
     tutorials_init();   // tutorials of our features in the game's tip window (runtime/tutorials.c)
     minimap_tiles_init();   // the minimap's and map screen's grids and tiles for mods' tiles (runtime/minimap_tiles.c)
@@ -600,6 +602,8 @@ void rt_boot(void) {
     mod_capability_set("mod-rules", dev_warp_available());
     // the questions the game asks mods ("tables" and "answers" in "logic", host.answer.set)
     mod_rules_capabilities(dev_warp_available());
+    // "decide": what a mod decides for the game (docs/mod-choices.md), asked from hooks in the 2.0.0 game
+    mod_capability_set("mod-choices", dev_warp_available());
     // "menu": a mod's page in the game's menu, in a build with the menu's hooks (docs/mod-screens.md)
     mod_capability_set("mod-screens", rt_mod_menu_capable());
     // the runtime's feature for every hairstyle in the character creator, in a build with its hooks (docs/character-creator.md)

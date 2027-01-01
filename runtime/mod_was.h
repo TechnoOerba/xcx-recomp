@@ -1,4 +1,4 @@
-// Old names of a mod's settings: "was" at the top level of mod.json.
+// Old names of a mod's settings: "was" at the top level of mod.json. Its other parts are runtime/mod_saved_names.h's.
 //
 //     "was": { "settings": { "speed": ["pace", "rate"],          the setting "speed" was "pace", and "rate" before that
 //                            "mode.fast": ["quick"],             the option "fast" of "mode" was "quick"

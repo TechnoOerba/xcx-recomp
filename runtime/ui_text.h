@@ -291,6 +291,7 @@ typedef enum {
     UI_MODS_STATUS_PAGE_STOPPED,          // its page was stopped (mod_screen.c)
     UI_MODS_PAGE_STOPPED,                 // the same as a notice, with the mod's id
     UI_MODS_STATUS_RULES_LEFT_OUT_RULE,   // the same, in its rule %d
+    UI_MODS_STATUS_NOT_DECIDING,          // it was to decide something and doesn't, or was stopped (mod_choice.c)
     UI_MODS_LOADING, UI_MODS_INSTALL,
     UI_MODS_UPDATE, UI_MODS_REMOVE, UI_MODS_STATE_LUA_LIMIT,
     UI_MODS_NEEDS, UI_MODS_NEEDS_BAD, UI_MODS_NUMBERED,
@@ -431,7 +432,7 @@ typedef enum {
     UI_UPD_NO_NOTES,
     UI_UPD_IMPORTANT_NOTE,    // "%s fixes an important problem": %s the newest release since yours marked critical
     UI_UPD_HINT_SELECT, UI_UPD_HINT_CLOSE, UI_UPD_HINT_SCROLL,
-    UI_UPD_GROUP, UI_UPD_CHECK, UI_UPD_CHECK_DESC, UI_UPD_DAILY, UI_UPD_LAUNCHER_NOTE, UI_UPD_TESTS, UI_UPD_TESTS_DESC,
+    UI_UPD_GROUP, UI_UPD_CHECK, UI_UPD_CHECK_DESC, UI_UPD_LAUNCHER_NOTE, UI_UPD_TESTS, UI_UPD_TESTS_DESC,
     // the update window's download and switch (runtime/update_get.c)
     UI_UPD_GET, UI_UPD_GET_AGAIN,   // the Update button; after a failure
     UI_UPD_DOWNLOADING,       // "Downloading: %.0f of %.0f MB"
@@ -472,6 +473,8 @@ typedef enum {
     UI_UPD_CARD_PRESS,        // "Press %s to see what's new": %s is where the F1 cap (a pad: Minus and Plus) is drawn
     UI_UPD_CARD_IMPORTANT,    // the second line for a release marked critical
     UI_UPD_CARD_READY, UI_UPD_CARD_READY_LINE, UI_UPD_CARD_READY_PRESS,   // the card when the background build is done
+    UI_UPD_CARD_GONE, UI_UPD_CARD_GONE_LINE, UI_UPD_CARD_GONE_PRESS,      // and when a downloaded release was withdrawn
+    UI_UPD_WITHDRAWN,                                                     // the windows' line for it: its version
     // The character creator's Modify row and the rows of its window (runtime/creator_modify.c): drawn by the game, so in
     // the game's language (ui_text), every game language. Short: a row of the list holds about 20 Latin letters.
     UI_CREATOR_MODIFY, UI_CREATOR_SIZE, UI_CREATOR_SIDE, UI_CREATOR_UP, UI_CREATOR_FORWARD, UI_CREATOR_TILT, UI_CREATOR_RESET,
@@ -838,6 +841,8 @@ typedef enum {
     UI_CAT_CHECK_DRAW_REQUIRES,
     UI_CAT_CHECK_DRAW_NONE,
     UI_CAT_CHECK_MENU,                  // %s: why, English
+    UI_CAT_CHECK_DECIDE_NAME,           // %s: as written
+    UI_CAT_CHECK_DECIDE_REQUIRES,
     UI_CAT_CHECK_DOES_ALL_BUT_SCRIPT,   // as UI_CAT_NOTE_DOES_FILE, of a mod whose script runs all the same
     // two mods that set the same values (mod_catalog_attention.c); TABLE: a data table in a player's words
     UI_CAT_LEFT_OUT, UI_CAT_CLASH_FYI_SAME, UI_CAT_CLASH_FYI_SAME_MORE, UI_CAT_CLASH_FYI_ALL,

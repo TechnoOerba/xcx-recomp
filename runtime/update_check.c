@@ -13,7 +13,8 @@
 #include "platform/platform.h"
 
 #define UPD_FEED_URL "https://api.github.com/repos/" UPD_REPO "/releases?per_page=30"
-#define UPD_DAY 86400
+#define UPD_START_GAP 300         // a start asks unless the last good check is newer than this (a restart or two asks once)
+#define UPD_TITLE_GAP 3600        // back at the title screen in a session that has checked: this long after the last one
 #define UPD_RETRY 3600            // after a failed check, the title screen waits this long before it tries again
 #define UPD_FEED_MAX (4u << 20)
 #define UPD_KEEP 30               // releases kept
@@ -354,6 +355,7 @@ static bool rel_from_json(const JNode *j, UpdRelease *r) {
     for (char *c = r->name; *c; c++)   // one line on the card and in the notes: a line break would spill below it
         if ((unsigned char)*c < 0x20) *c = ' ';
     copy_str(r->published, sizeof r->published, j_str(j, "published_at"));
+    copy_str(r->created, sizeof r->created, j_str(j, "created_at"));
     const char *body = j_str(j, "body");
     if (body && *body) { r->notes = strdup(body); r->critical = has_critical_marker(body); }
     const JNode *as = j_get(j, "assets");
@@ -413,6 +415,55 @@ static bool list_from_json(const JNode *arr, RelList *out) {
     return true;
 }
 
+// ---- withdrawn releases
+// What one answer lists, before any filter: a version the game does not offer is no withdrawn one.
+#define UPD_PAGE_MAX 100          // the most GitHub puts on a page; a longer (test) list is not judged
+typedef struct {
+    int n;                        // 0: nothing to judge by
+    struct { char version[32]; bool off; } v[UPD_PAGE_MAX];   // off: a draft, or a release marked as a pre-release
+    char oldest[11];              // the earliest day (created_at, "2026-12-31") on the page, "" none
+} RelPage;
+
+// The day of an ISO 8601 time into out; false when it is not one.
+static bool day_of(const char *t, char out[11]) {
+    if (!t) return false;
+    for (int i = 0; i < 10; i++)
+        if (i == 4 || i == 7 ? t[i] != '-' : !isdigit((unsigned char)t[i])) return false;
+    snprintf(out, 11, "%.10s", t);
+    return true;
+}
+
+static void page_from_json(const JNode *arr, RelPage *p) {
+    memset(p, 0, sizeof *p);
+    if (!arr || arr->type != J_ARR || arr->n > UPD_PAGE_MAX) return;
+    for (int i = 0; i < arr->n; i++) {
+        const JNode *j = &arr->kids[i];
+        const char *tag = j_str(j, "tag_name");
+        if (!tag) { memset(p, 0, sizeof *p); return; }   // an entry that can't be read may be the one looked for
+        const char *version = ver_bare(tag);
+        if (strlen(version) < sizeof p->v[i].version) copy_str(p->v[i].version, sizeof p->v[i].version, version);
+        p->v[i].off = j_bool(j, "draft") || (j_bool(j, "prerelease") && !ver_candidate(tag));
+        char day[11];
+        if (day_of(j_str(j, "created_at"), day) && (!p->oldest[0] || strcmp(day, p->oldest) < 0))
+            memcpy(p->oldest, day, sizeof day);
+    }
+    p->n = arr->n;
+}
+
+// GitHub orders the list by the day of created_at (newest first), so a release made after the oldest day on the page has
+// its place on the page: missing there, it is gone. An older one may only have moved to the next page.
+static bool page_withdrew(const RelPage *p, const char *version, const char *created) {
+    bool off = false;
+    for (int i = 0; i < p->n; i++) {
+        if (strcmp(p->v[i].version, version)) continue;
+        if (!p->v[i].off) return false;
+        off = true;
+    }
+    if (off) return true;
+    char day[11];
+    return p->n && p->oldest[0] && day_of(created, day) && strcmp(p->oldest, day) < 0;
+}
+
 // ---- state
 static PlatMutex g_mu;                // the state below
 static PlatMutex g_io;                // state file writes, in order; only the check and writer threads take it
@@ -421,6 +472,7 @@ static bool g_inited, g_checking;     // g_inited: g_dir is set
 static bool g_loaded, g_loading;      // the state file was read (or found missing); a read runs
 static char g_dir[UPD_PATH_CAP + 16]; // <game folder>/update
 static RelList g_rel;                 // last good list
+static RelPage g_page;                // what the last good answer of this session lists (never from the state file)
 static int64_t g_checked_at;          // last good check, unix seconds
 static int64_t g_fail_at;             // last failed check
 static bool g_failed;
@@ -436,6 +488,12 @@ static uint32_t g_list_gen = 1;       // bumped only when g_rel is replaced: the
 static int64_t (*upd_clock)(void);    // tests replace the clock
 static const char *upd_installed_override;   // and the installed version
 
+// Whether the title screen's check is due: on every start unless the last good check is a few minutes old, and, once this
+// session has checked, again on a later visit after an hour. Called with g_mu held.
+static bool due_locked(int64_t now) {
+    if (g_checked_at <= 0 || g_checked_at > now) return true;   // never, or the clock was set back
+    return now - g_checked_at >= (g_attempt_at ? UPD_TITLE_GAP : UPD_START_GAP);
+}
 static int64_t now_s(void) { return upd_clock ? upd_clock() : (int64_t)(plat_unix_time_ns() / 1000000000ull); }
 static void gen_bump(void) { __atomic_fetch_add(&g_gen, 1, __ATOMIC_RELEASE); }
 
@@ -451,8 +509,12 @@ static bool launcher(void) {
     }
     return v;
 }
-// Only "off" turns the check off; any other word is Daily, as docs/in-game-updates.md says.
-static bool setting_off(void) { return !strcasecmp(cfg_value("XCX_UPDATE_CHECK"), "off"); }
+// "off" (or 0, as the settings beside it are written) turns the check off; any other word is On ("daily" was its name
+// before), as docs/in-game-updates.md says.
+static bool setting_off(void) {
+    const char *v = cfg_value("XCX_UPDATE_CHECK");
+    return !strcasecmp(v, "off") || !strcmp(v, "0");
+}
 // XCX_UPDATE_FEED, a test path read from the environment only (no settings row, no xcx.ini line): an https URL or a
 // local file read instead of GitHub's list. While it is set every title screen checks, and the state lives in
 // state-test.json, so a test's list, skip and card never touch the player's state.json.
@@ -596,6 +658,7 @@ static char *state_serialize(size_t *len) {
         b_str(&b, "{\"tag_name\":"); b_json(&b, r->tag);
         b_str(&b, ",\"name\":"); b_json(&b, r->name);
         b_str(&b, ",\"published_at\":"); b_json(&b, r->published);
+        b_str(&b, ",\"created_at\":"); b_json(&b, r->created);
         b_str(&b, ",\"draft\":false,\"prerelease\":false,\"body\":"); b_json(&b, r->notes ? r->notes : "");
         b_str(&b, ",\"assets\":[");
         for (int k = 0; k < r->asset_count; k++) {
@@ -664,7 +727,7 @@ static int64_t check_time_of(const JNode *lc) {
 
 // Reads the state file into the state. The read and the parse happen outside g_mu, so upd_status on the render thread
 // never waits for a parse; only the hand-over takes the lock. last_check counts only with a list that parsed: a time
-// without its list would say "checked today" with nothing to show until tomorrow.
+// without its list would say "checked just now" with nothing to show.
 static void state_load(void) {
     char path[UPD_PATH_CAP + 64];
     path_of(path, sizeof path, state_name());
@@ -809,10 +872,11 @@ static void fail(UpdFail kind, const char *why) {
 }
 
 // A good answer: the new list. The check thread writes the file.
-static void succeed(RelList *l) {
+static void succeed(RelList *l, const RelPage *page) {
     plat_mutex_lock(&g_mu);
     list_free(&g_rel);
     g_rel = *l;
+    g_page = *page;
     g_list_gen++;
     g_checked_at = now_s();
     g_failed = false;
@@ -833,10 +897,9 @@ static void check_thread(void *arg) {
     ensure_loaded(true);
     char feed[UPD_PATH_CAP];
     bool test_feed = feed_override(feed, sizeof feed);
-    if (!force && !test_feed) {   // the state file may have been read just now: a check it records today stands
+    if (!force && !test_feed) {   // the state file may have been read just now: a check it records from a moment ago stands
         plat_mutex_lock(&g_mu);
-        int64_t now = now_s();
-        bool due = g_checked_at <= 0 || g_checked_at > now || now - g_checked_at >= UPD_DAY;
+        bool due = due_locked(now_s());
         if (!due) { g_checking = false; gen_bump(); }
         plat_mutex_unlock(&g_mu);
         if (!due) return;
@@ -874,8 +937,18 @@ static void check_thread(void *arg) {
     free(data);
     RelList l;
     if (!root || !list_from_json(root, &l)) { j_free(root); fail(UPD_FAIL_BAD_LIST, "the release list could not be read"); return; }
+    RelPage page;
+    page_from_json(root, &page);
     j_free(root);
-    succeed(&l);
+    succeed(&l, &page);
+}
+
+bool upd_withdrawn(const char *version, const char *created) {
+    if (!*version) return false;
+    plat_mutex_lock(&g_mu);
+    bool w = page_withdrew(&g_page, version, created);
+    plat_mutex_unlock(&g_mu);
+    return w;
 }
 
 // From when Check now may check again (0: at once): a minute after the last check started, and an hour after GitHub's
@@ -895,7 +968,7 @@ static bool start_check(bool force) {
     bool test_feed = feed_override(feed, sizeof feed);
     plat_mutex_lock(&g_mu);
     int64_t now = now_s();
-    bool due = force || test_feed || g_checked_at <= 0 || g_checked_at > now || now - g_checked_at >= UPD_DAY;
+    bool due = force || test_feed || due_locked(now);
     if (!force && !test_feed && g_failed && g_fail_at <= now && now - g_fail_at < UPD_RETRY) due = false;
     if (force && check_now_at_locked(now)) due = false;
     bool go = due && !g_checking;

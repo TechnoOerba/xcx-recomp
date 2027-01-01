@@ -33,6 +33,7 @@ For `requires`: what the game has to have for your mod to work.
 | [`mod-choices`](mod-choices.md) | `decide`: your mod makes a choice for the game, such as a squad member's next move. | Not released yet |
 | [`mod-tutorials`](tutorials.md#from-any-mod) | A tutorial of your own in the game's tip window, and what opens it. | 0.3.0 |
 | [`mod-screens`](mod-screens.md) | `menu`: a page of your mod in the game's own menu. | 0.3.0 |
+| [`page-closed`](mod-screens.md#when-the-page-closes) | `on_page_closed`: your script hears that your page in the game's menu has closed. | Not released yet |
 | [`wasm-mods`](wasm-mods.md) | A script in WebAssembly (`"script": "main.wasm"`). | 0.3.0 |
 | [`wasm-draw`](wasm-mods.md#drawing) | Drawing over the game from WebAssembly (`draw`). | 0.3.0 |
 | [`mod-builds`](mod-builds.md) | `build`: files the game makes on the player's PC from their own game. | 0.3.0 |

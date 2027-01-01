@@ -16,6 +16,7 @@
   {"name": "mod-choices", "kind": "capability", "since": null, "what": "`decide`: your mod makes a choice for the game, such as a squad member's next move.", "docs": "docs/mod-choices.md"},
   {"name": "mod-tutorials", "kind": "capability", "since": "0.3.0", "what": "A tutorial of your own in the game's tip window, and what opens it.", "docs": "docs/tutorials.md#from-any-mod"},
   {"name": "mod-screens", "kind": "capability", "since": "0.3.0", "what": "`menu`: a page of your mod in the game's own menu.", "docs": "docs/mod-screens.md"},
+  {"name": "page-closed", "kind": "capability", "since": null, "what": "`on_page_closed`: your script hears that your page in the game's menu has closed.", "docs": "docs/mod-screens.md#when-the-page-closes"},
   {"name": "wasm-mods", "kind": "capability", "since": "0.3.0", "what": "A script in WebAssembly (`\"script\": \"main.wasm\"`).", "docs": "docs/wasm-mods.md"},
   {"name": "wasm-draw", "kind": "capability", "since": "0.3.0", "what": "Drawing over the game from WebAssembly (`draw`).", "docs": "docs/wasm-mods.md#drawing"},
   {"name": "mod-builds", "kind": "capability", "since": "0.3.0", "what": "`build`: files the game makes on the player's PC from their own game.", "docs": "docs/mod-builds.md"},

@@ -504,7 +504,7 @@ static int game_delivery(ModRuntime *rt) {
     ModGameEvent e;if(!(rt->author?author_take(rt,&e):mod_game_take(&e)))return 0;
     if(e.kind==mod_game_kind("save.loaded")){revive(rt);if(rt->author)for(int n=0;n<rt->count;++n)restart_state(rt,&rt->states[rt->order[n]]);}
     ModState *heard[MOD_LIMIT];int listeners=0,sharing=0;   // in start-up order; sharing: those of Lua, which share its steps
-    for(int n=0;n<rt->count;++n){ModState *m=&rt->states[rt->order[n]];if(hears(m,e.kind))heard[listeners++]=m,sharing+=!m->script;}
+    for(int n=0;n<rt->count;++n){ModState *m=&rt->states[rt->order[n]];if((!e.to[0]||!strcmp(e.to,m->package->id))&&hears(m,e.kind))heard[listeners++]=m,sharing+=!m->script;}
     if(rt->author&&listeners>1){++rt->shuffled;for(int n=listeners-1;n>0;--n){int k=(int)author_roll(rt,(uint32_t)n+1);ModState *t=heard[n];heard[n]=heard[k];heard[k]=t;}}
     budget_start(rt,sharing);
     if(rt->author){rt->pool=rt->aggregate=DISPATCH_FLOOR*(sharing>1?sharing:1);rt->share=DISPATCH_FLOOR-200;}   // the floor alone, and the pool is no more than the floors: a handler that

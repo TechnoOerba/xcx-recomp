@@ -9,10 +9,12 @@ nothing; coop_start makes a room with no card; the game's end tells the members,
                                             one, unless XCX_REQUIRE_CLANG=1, as on CI, makes that a failure)
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -35,7 +37,6 @@ class CoopAddon(unittest.TestCase):
             self.skipTest('no clang')
         work = ROOT / 'build' / 'test' / 'coop_addon'
         work.mkdir(parents=True, exist_ok=True)
-        exe = work / ('coop_addon_check.exe' if os.name == 'nt' else 'coop_addon_check')
         env = dict(os.environ)
         if os.name == 'nt':
             env['PATH'] = str(Path(cc).parent) + os.pathsep + env.get('PATH', '')
@@ -53,20 +54,36 @@ class CoopAddon(unittest.TestCase):
         sources.append(rt / 'coop_link.c')
         library = mbedtls_units.build(cc, work, env)
         include = [f'-I{d}' for d in mbedtls_units.INCLUDES]
-        for opt in ('-O0', '-O2'):
+        exes = {opt: work / f'coop_addon_check{opt}{".exe" if os.name == "nt" else ""}' for opt in ('-O0', '-O2')}
+        for opt, exe in exes.items():
             subprocess.run([cc, opt, '-std=gnu11', '-Wall', '-Wno-unused-function', '-I', str(rt),
                             *include, *map(str, sources), *library, '-o', str(exe), *libs],
                            check=True, env=env, cwd=ROOT)
-            r = subprocess.run([str(exe)], capture_output=True, text=True, env=env, timeout=600)
-            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-            print(opt, r.stdout.splitlines()[-1])
-            for code in (0, 71):    # the window closed, and a crash report's end
-                r = subprocess.run([str(exe), 'exit', str(code)], capture_output=True, text=True, env=env, timeout=60)
-                self.assertEqual((r.returncode, r.stdout.strip()), (code, 'exit hook: the member was told'), r.stderr)
+        # The two runs go side by side once both are built: each mostly waits for its own timers, on ports of its own.
+        with ThreadPoolExecutor(len(exes)) as pool:
+            done = [pool.submit(subprocess.run, [str(exe)], capture_output=True, text=True, env=env, timeout=600)
+                    for exe in exes.values()]
+        for (opt, exe), run in zip(exes.items(), done):
+            with self.subTest(opt=opt):
+                r = run.result()    # raises here when this run timed out; the other still reports
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                print(opt, r.stdout.splitlines()[-1])
+                for code in (0, 71):    # the window closed, and a crash report's end
+                    r = subprocess.run([str(exe), 'exit', str(code)], capture_output=True, text=True, env=env,
+                                       timeout=60)
+                    self.assertEqual((r.returncode, r.stdout.strip()), (code, 'exit hook: the member was told'),
+                                     r.stderr)
         # the game's own hook leaves the room, and before the run marker goes
         main = (rt / 'main.c').read_text(encoding='utf-8')
         self.assertIn('plat_exit_hook(exit_hook);', main)
         self.assertRegex(main, r'static void exit_hook\(void\) \{\s*coop_addon_exit\(\);\s*run_marker_clear\(\);')
+
+    def test_port_default(self):
+        # The F1 menu shows the settings table's default: it is the port an open room takes.
+        add_on = (ROOT / 'runtime' / 'coop_addon.c').read_text(encoding='utf-8')
+        port = re.search(r'enum \{ DEFAULT_PORT = (\d+) \};', add_on).group(1)
+        rows = (ROOT / 'runtime' / 'cfg_rows' / 'coop.inc').read_text(encoding='utf-8')
+        self.assertIn(f'CFG_ROW("COOP_PORT", "game", "{port}", ', rows)
 
 
 if __name__ == '__main__':

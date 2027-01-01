@@ -482,8 +482,7 @@ def build_sources(out):
 
 
 def build_mods(out):
-    """mods/<id>/ for each of our mods that has a folder of its own (docs/mod-folders.md), laid out as installed. The
-    others are still in xcx.exe (tools/gen_builtin_mods.py)."""
+    """mods/<id>/ for each of our mods that has a folder of its own (docs/mod-folders.md), laid out as installed."""
     sys.path.insert(0, str(ROOT))
     from installer import mod_folders
     (out / 'mods').mkdir(exist_ok=True)
@@ -491,12 +490,14 @@ def build_mods(out):
 
 
 def ships_notes():
-    """True for a build of the exact tag v<VERSION>: only that package carries release-notes.json (the What's new data
-    of tools/gather_changelog.py --release). A test build or release candidate made later from a branch that still holds
-    the last release's notes would otherwise show them as its own."""
+    """True for a build of the version's own tag: v<VERSION>, or test-<VERSION> when VERSION is a release candidate
+    (X.Y.Z-rcN). Only that package carries release-notes.json (the What's new data of tools/gather_changelog.py
+    --release). A test build made later from a branch that still holds the last release's notes would otherwise show
+    them as its own."""
     if not (ROOT / 'release-notes.json').is_file():
         return False
-    want = 'v' + (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
+    number = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
+    want = ('test-' if '-rc' in number else 'v') + number
     tag = os.environ.get('GITHUB_REF_NAME', '')
     if os.environ.get('GITHUB_REF_TYPE', 'tag') != 'tag':
         tag = ''
@@ -582,6 +583,25 @@ def build_wasm2c_tool(out, llvm):
 
 # ---- checks ----------------------------------------------------------------------------------------------------------
 
+def write_list(out):
+    """The package's list of its own files, once they are all in place (installer/whole.py)."""
+    sys.path.insert(0, str(ROOT))
+    from installer import whole
+    print(f'{whole.LIST}: {whole.write(out)} files')
+
+
+def check_list(out):
+    """An unpacked package agrees with its list: Setup refuses one that does not."""
+    sys.path.insert(0, str(ROOT))
+    from installer import whole
+    if not (out / whole.LIST).is_file():
+        sys.exit(f'{whole.LIST} is not in the package')
+    bad = whole.problems(out)
+    if bad:
+        sys.exit(f'{whole.LIST} does not fit the package: {whole.named(bad)}')
+    print(f'{whole.LIST}: the package agrees with it')
+
+
 def check_folder(out):
     """check_content over every file of the release folder; a hit stops the build."""
     bad = []
@@ -600,7 +620,7 @@ def check_bundle(out):
     env = clean_env(out / 'python')
     py = out / 'python' / 'python.exe'
     r = subprocess.run([py, '-m', 'installer', '--lang', 'en-US', '--dest', chk / 'install', '--temp', chk / 'temp'],
-                       cwd=out, env=env, capture_output=True, text=True, timeout=600)
+                       cwd=out, env=env, capture_output=True, encoding='utf-8', errors='replace', timeout=600)
     events = [json.loads(line) for line in r.stdout.splitlines() if line.startswith('{')]
     errors = [e['id'] for e in events if e['type'] == 'error']
     started = any(e['type'] == 'start' and e.get('release') == (out / 'VERSION').read_text().strip() for e in events)
@@ -726,6 +746,7 @@ def main():
     build_wasm2c_tool(out, llvm)
     if not args.src:
         collect_licenses(out)
+    write_list(out)
     check_folder(out)
     check_bundle(out)
     sizes(out)

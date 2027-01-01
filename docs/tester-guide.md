@@ -33,13 +33,14 @@ For a build of your own from source:
 3. To run the build on another of your machines, package a portable folder ([building.md](building.md), "Portable
    folder"). The folder holds game code: for your own machines only.
 4. The installer ([installer.md](installer.md)) is the other route to a machine without the toolchain: it builds the
-   game there from your own files. No installer release is published yet.
+   game there from your own files.
 
 ## Run and collect the log
 
 Every run writes its log to `logs\xcx.log` next to `xcx.exe`; the four runs before it are kept as `xcx.1.log` to
 `xcx.4.log`, and Open log folder in the settings menu's Advanced tab (F1) shows them. Copy the log before you start the
-game again. A file stops at 64 MiB. Started with `2> file`, the game writes its log to that file instead.
+game again. A file stops at 64 MiB. Started with `2> file`, the game writes its log to that file instead,
+except under RecompLauncher, which keeps a copy of its own: the log is in `logs` there as well.
 
 From `cmd.exe` in the repository root, with the validation layer on:
 
@@ -82,7 +83,7 @@ The line `vk: using gpu N: <name>` says which one ran.
 
 [steam-deck.md](steam-deck.md) has the recommended setup (the Linux build, and the *Advanced* setting that lets the Deck
 hold its 40 fps limit), the measurements behind it and the reports that still help: busy places with the performance
-overlay (L3 + R3), a long session on battery, and an LCD Deck's numbers.
+overlay (L3 + R3), and a long session on battery.
 
 ## Switches for the developer's questions
 

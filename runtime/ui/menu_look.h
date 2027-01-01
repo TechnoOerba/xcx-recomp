@@ -53,10 +53,37 @@ void title_tab(ImDrawList *dl, ImVec2 a, ImVec2 b, float s, ImU32 col);
 float group_head(ImDrawList *dl, ImVec2 p, float w, const char *name, float scale);
 // A button cap with text t, its left edge at x, centred on cy; returns its width. round: a pad's face button (a disc);
 // else a key or a shoulder button (a rounded box).
+// With a pad in use the player's own icon of the button is drawn instead where there is one, two for a pair ("LB/RB").
 float cap(ImDrawList *dl, float x, float cy, const char *t, float scale, bool round);
 float cap_width(const char *t, float scale, bool round);
+// Who draws those icons (button_caps.h): the button named t into [a, b], or with dl NULL only whether it has one.
+typedef bool (*ButtonArt)(ImDrawList *dl, const char *t, ImVec2 a, ImVec2 b);
+void button_art(ButtonArt draw);
+// The right stick moved up and down: the player's icon as in cap, else a disc with R, an arrowhead over and under it.
+float right_stick_cap(ImDrawList *dl, float x, float cy, float scale);
+float right_stick_cap_width(float scale);
+
+// A small slanted button with label t in text size fs and an arrowhead after it, for a card or strip that is itself the
+// item (Try it, Credits); on: its card has the cursor or the mouse. The label and its arrowhead sit in the middle, with
+// the same space to each slanted edge at half height. Every size is a whole pixel.
+ImVec2 chip_size(const char *t, float fs);
+void chip(ImDrawList *dl, ImVec2 a, const char *t, float fs, bool on);
 
 // A button in the menu's look (Continue, Quit, a prompt's answers): a nav item like ImGui::Button.
 bool button(const char *label, ImVec2 size, float scale);
+
+// Text wrapped to the space left on the line's right (as ImGui's PushTextWrapPos(0) + TextUnformatted), in the current
+// text color, but a line may also break between two Chinese, Japanese or Korean characters, not only at a space:
+// ImGui's own wrap breaks only at spaces, so a Chinese line with one space (a mod name, then Chinese) broke there and
+// left the rest of the Chinese run whole. No break before closing punctuation (U+3001, U+3002, U+FF0C, U+FF1A ...) or
+// after an opening bracket. '\n' breaks a line. Text with no CJK in it wraps as ImGui's own does: at spaces, a word
+// longer than the line cut where it overflows.
+void text_wrapped(const char *text);
+// The same into a draw list at o, wrapped to width at a font size; returns the height. dl NULL: only measures.
+float draw_wrapped(ImDrawList *dl, ImVec2 o, float width, float size, ImU32 col, const char *text);
+// Whether a line may break between the characters prev and c (code points) because one of them is Chinese, Japanese or Korean
+// (ImGui's own wrap breaks at spaces only): not before closing punctuation or after an opening bracket. A space is a break of
+// its own (not counted here).
+bool cjk_break(unsigned prev, unsigned c);
 
 }   // namespace look

@@ -39,14 +39,14 @@ void MOD_EXPORT(choose_squad)(void) {
 - **Nothing is kept.** The module's memory is as in its file in every question: a global set in one is not set in the next, and `init` is the script's,
   so a table has to be there from the start (`static const`). What a choice needs to know from before is in the question. All of that memory is put back after each question, so keep it small.
 - **No other call.** Those four are all it may use. Any other, the log's and the settings' too, stops it.
-- **Several mods.** They are asked in the order of the Mods tab, and the first that does not pass has decided. `SquadSelf.recent` shows a mod its own orders only.
+- **Several mods.** They are asked in the order of the **Load order** tab, and the first that does not pass has decided. `SquadSelf.recent` shows a mod its own orders only.
 - **Co-op.** Nobody is asked for another player's character, or for the companions of the room's owner in a game that joined it: those are chosen for in their own game. Say `"coop": "shared"`
   in `mod.json` when your mod changes how the squad fights, so the mod catalog compares it between the players.
 - **Limits.** 10,000 steps a question, 40,000 for all questions of a kind in one frame (past them the question is left out, and what was decided before stays), 256 KB of memory
   that can't grow, 16 mods that decide. Putting the memory back counts for the frame too: a step for every 64 bytes, so many large
   modules in line can use a frame up before the last of them is asked.
-- **A module that breaks** a limit, traps or makes a call it may not is stopped until a save loads, and the game's own choice is back. The mod's row on
-  the Mods tab says so, and the log has the reason. Its script and box go on.
+- **A module that breaks** a limit, traps or makes a call it may not is stopped until a save loads, and the game's own choice is back. The mod's page in
+  the Mod Catalog says so, and the log has the reason. Its script and box go on.
 
 It runs in the middle of the game's frame, on the game's thread, so an answer is there at once.
 

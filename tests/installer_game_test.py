@@ -165,7 +165,7 @@ class GameTest(Folders):
     def test_a_path_that_cannot_be_read_matters_only_when_the_game_is_needed(self):
         with mock.patch.object(game_files.extracted, 'find', side_effect=PermissionError('denied')):
             ctx = self.context(self.dir / 'install', self.game('locked'))
-        self.refused('check.input_damaged', steps.Check().inputs, ctx)
+        self.refused('check.input_unreadable', steps.Check().inputs, ctx)
         full = OSError(errno.ENOSPC, 'No space left on device')   # the temp disk's fault, not the game's
         self.assertIs(game_files.unreadable(full, self.dir), full)
 
@@ -252,7 +252,9 @@ class GameTest(Folders):
                 return real(path)
 
             with self.subTest(name), mock.patch.object(steps.game_check, 'sha256', denied):
-                self.refused('check.input_damaged', steps.Check().versions, ctx)
+                self.refused('check.input_unreadable', steps.Check().versions, ctx)
+        broken = OSError(errno.EIO, 'I/O error', str(source / 'exefs' / 'main'))
+        self.assertEqual(game_files.unreadable(broken, source).id, 'check.input_damaged')
         temp = PermissionError(errno.EACCES, 'Permission denied', str(self.dir / 'temp' / 'nup'))
         self.assertIs(game_files.unreadable(temp, source), temp)
 
@@ -499,6 +501,21 @@ class EarlierInstallTest(Folders):
     def test_the_recorded_keys_are_the_ones_every_release_wrote(self):
         ctx = SimpleNamespace(layout=layout.find(ROOT), state={}, options=SimpleNamespace(), dest=self.dest)
         self.assertEqual((steps.Extract().key(ctx), steps.Dlc().key(ctx)), (KEYS['extract'], KEYS['dlc']))
+
+    def test_a_release_that_changes_only_its_version_compiles_the_game_again(self):
+        """The game carries the version: kept from 0.3.0-rc2, it would go on offering 0.3.0 after the update to it."""
+        root = self.dir / 'release'
+        root.mkdir()
+        ctx = SimpleNamespace(layout=layout.release_layout(root), state={}, keys={'lift': 'same'},
+                              options=SimpleNamespace(), dest=self.dest)
+        keys = []
+        with mock.patch.object(steps.subprocess, 'run', return_value=SimpleNamespace(stdout='clang')), \
+                mock.patch.object(steps, 'game_version', return_value='2.0.0'):
+            for version in ('0.3.0-rc2+973c626', '0.3.0-rc2+973c626', '0.3.0+def5678'):
+                (root / 'VERSION').write_text(version + '\n', encoding='utf-8')
+                keys.append(steps.Compile().key(ctx))
+        self.assertEqual(keys[0], keys[1])
+        self.assertNotEqual(keys[1], keys[2])
 
     def test_command_lines_of_earlier_releases_are_read(self):
         """What RecompLauncher and shortcuts of an earlier release pass, empty inputs included."""

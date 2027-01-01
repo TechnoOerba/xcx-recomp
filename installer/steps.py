@@ -26,7 +26,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from . import extracted, game_files, ini, mod_folders, nup, whats_new
+from . import extracted, game_files, ini, mod_folders, nup, whats_new, whole
 from .layout import APP_ID, EXE, FFX_LICENSE_FILE, GAME_EXE, SUPPORTED, ffx_windows, version_tag
 from .shaders import (CHOICES, CLEAR_MARK, PREPARED, SEED_FILES, clear_cache, prepared_intact,  # noqa: F401
                       prepared_missing, shader_cache)
@@ -413,9 +413,9 @@ class Check(Step):
     def run(self, ctx):
         layout, rep, dest = ctx.layout, ctx.reporter, ctx.dest
         self.game_closed(ctx)
-        missing = layout.missing()
+        missing = layout.missing() or whole.problems(layout.root)
         if missing:
-            raise InstallError('check.release_incomplete', paths=missing[:5])
+            raise InstallError('check.release_incomplete', paths=whole.named(missing))
         if dest.exists() and not dest.is_dir():
             raise InstallError('check.dest_not_folder', path=str(dest))
         self.dest_ready(ctx)
@@ -974,7 +974,9 @@ class Compile(Step):
         clang = subprocess.run([str(layout.clang), '--version'], capture_output=True, text=True).stdout
         tools = [layout.tools / n for n in ('build_game.py', 'build_shaders.py', 'romfs_index.py', 'check_content.py')]
         pgo = layout.pgo(game_version(ctx))
-        return fingerprint('compile-2', ctx.keys['lift'], layout.runtime, self.runtime_lib(ctx), layout.deps or 'system',
+        # VERSION: the game carries it (build_game.py port_version), and two releases may differ in nothing else
+        return fingerprint('compile-2', ctx.keys['lift'], layout.root / 'VERSION', layout.runtime,
+                           self.runtime_lib(ctx), layout.deps or 'system',
                            layout.sysroot or 'host', *tools, clang, *[d.name for d in layout.dlls], pgo or 'no profile')
 
     @staticmethod

@@ -4,7 +4,11 @@
 //   check <mods folder> again <times>          the runtime started and stopped so often: how much memory stays behind
 // What each mod does to the game is counted: a line a mod with its calls and a hash of them in order.
 #include "mod_runtime.c"
+#include "mod_store.h"
+#include "platform/platform.h"
 #include "romfs_mods.h"
+#include "wasm_kit.h"
+#include "wasm_lib.h"
 #include <stdarg.h>
 #include <time.h>
 
@@ -20,8 +24,8 @@ static void did(const char *owner, const char *what, uint32_t a, uint32_t b) {
 }
 
 // ---- The game side (mod_game.h)
-static const char *const kinds[] = {"", "enemy.defeated", "save.loaded", "zone.entered", "fast.traveled", "party.wiped", "zone.moved", "city.entered"};
-enum { DEFEAT = 1, LOAD, ZONE, TRAVEL, WIPE, KINDS = 8 };
+static const char *const kinds[] = {"", "enemy.defeated", "save.loaded", "zone.entered", "fast.traveled", "party.wiped", "zone.moved", "city.entered", "chest.dropped"};
+enum { DEFEAT = 1, LOAD, ZONE, TRAVEL, WIPE, CHEST = 8, KINDS };
 static uint32_t rng, seqs[KINDS], clock_ms;
 static long left;
 int mod_game_kind(const char *name) {
@@ -38,16 +42,18 @@ int mod_game_take(ModGameEvent *e) {
     rng ^= rng << 13, rng ^= rng >> 17, rng ^= rng << 5;
     const uint32_t r = rng % 1000;
     memset(e, 0, sizeof *e);
-    e->kind = r < 800 ? DEFEAT : r < 960 ? TRAVEL : r < 975 ? ZONE : r < 990 ? WIPE : LOAD;
+    e->kind = r < 800 ? DEFEAT : r < 900 ? CHEST : r < 960 ? TRAVEL : r < 975 ? ZONE : r < 990 ? WIPE : LOAD;
     snprintf(e->name, sizeof e->name, "%s", kinds[e->kind]);
     e->seq = ++seqs[e->kind], e->fired_ns = (uint64_t)(clock_ms += 10) * 1000000u;
-    if (e->kind == DEFEAT) e->n = 3, strcpy(e->field[0], "row"), strcpy(e->field[1], "family"), strcpy(e->field[2], "kind"), e->value[0] = 2000 + r, e->value[1] = 600 + r % 40, e->value[2] = 700 + r % 37;
+    if (e->kind == DEFEAT) e->n = 4, strcpy(e->field[3], "own"), e->value[3] = r % 9 != 0, strcpy(e->field[0], "row"), strcpy(e->field[1], "family"), strcpy(e->field[2], "kind"), e->value[0] = 2000 + r, e->value[1] = 600 + r % 40, e->value[2] = 700 + r % 37;
+    if (e->kind == CHEST) e->n = 2, strcpy(e->field[0], "row"), strcpy(e->field[1], "rank"), e->value[0] = 2000 + r, e->value[1] = 1 + r % 3;
     if (e->kind == ZONE) e->n = 2, strcpy(e->field[0], "zone"), strcpy(e->field[1], "from"), e->value[0] = 1500 + r % 7, e->value[1] = 1500;
     return 1;
 }
 int mod_game_flag(const char *o, const char *name, uint32_t v) { return did(o, name, v, 1), 1; }
 int mod_game_give(const char *o, uint32_t t, uint32_t id, uint32_t n) { return did(o, "give", t * 10000 + id, n), 1; }
 int mod_game_toast(const char *o, const char *text) { return did(o, text, 0, 2), 1; }
+int mod_game_tutorial(const char *o) { return did(o, "tutorial", 0, 3), 1; }
 int mod_game_flag_get(const char *o, const char *name, uint32_t *v) { return (void)o, *v = 7, !strcmp(name, "badge"); }
 int mod_game_value_get(const char *o, const char *name, uint32_t *v) { return (void)o, *v = 3, !strcmp(name, "kills"); }
 int mod_game_saved_version(const char *o, char *out, int cap) { return (void)o, (void)out, (void)cap, 0; }
@@ -61,10 +67,41 @@ uint32_t mod_game_let_in_generation(void) { return 1; }
 int mod_game_question(const char *name) { return !strcmp(name, "chest-bonus"); }
 int mod_game_answer(const char *o, const char *name, uint32_t v) { return (void)o, (void)v, mod_game_question(name) ? 1 : -1; }
 void mod_game_answers_drop(const char *o) { (void)o; }
+// Feats: a Lua script's alone (tests/mods has them)
+int mod_game_feats_declare(const char *o, const ModFeatSet *s, char *err, size_t cap) { return (void)o, (void)s, (void)err, (void)cap, 0; }
+void mod_game_feats_drop(const char *o) { (void)o; }
+int mod_game_feat(const char *o, const char *id, int raise, uint32_t v) { return (void)o, (void)id, (void)raise, (void)v, 0; }
 
 // ---- The game has started: 0 until the mods have (main)
 
 int mod_capabilities_ready(void) { return ready; }
+
+// ---- What the mods keep, in one save that lives as long as this runs (mod_state.h)
+#include "mod_state.h"
+static struct { char owner[65], name[96]; uint32_t v; } held[5000];
+static int nheld;
+int mod_state_same_play(void) { return 1; }
+int rt_world_loaded(void) { return 1; }
+int mod_state_on(void) { return 1; }
+int mod_state_owner_on(const char *o) { return (void)o, 1; }
+uint32_t mod_state_loads(void) { return seqs[LOAD]; }
+uint32_t mod_state_save_loads(void) { return seqs[LOAD]; }
+static int held_at(const char *o, const char *name) {
+    int i = 0;
+    while (i < nheld && (strcmp(held[i].owner, o) || strcmp(held[i].name, name))) i++;
+    return i;
+}
+int mod_state_value(const char *o, const char *name, uint32_t *v) { const int i = held_at(o, name); return i < nheld ? *v = held[i].v, 1 : 0; }
+void mod_state_set_value(const char *o, const char *name, uint32_t v) {
+    const int i = held_at(o, name);
+    if (i == nheld) snprintf(held[i].owner, sizeof held[i].owner, "%s", o), snprintf(held[i].name, sizeof held[i].name, "%s", name), nheld++;
+    held[i].v = v;
+}
+int mod_state_count_values(const char *o, const char *prefix) {
+    int n = 0;
+    for (int i = 0; i < nheld; i++) n += !strcmp(held[i].owner, o) && !strncmp(held[i].name, prefix, strlen(prefix));
+    return n;
+}
 
 // ---- The mod's page: "power" is a slider that goes from 1 to 2 halfway, "way" a list on its second choice, "loud" is on, and "later" is 5 now and 6
 // from the next start on
@@ -174,6 +211,33 @@ static void late(const char *root, const char *note) {
     mod_runtime_stop(rt), mod_packages_free(plan);
 }
 
+// ---- A fault of the system inside the library of the running mod CRASH: a handler reads the event's fields from address 8
+static uintptr_t library_base;
+static void crashed(const PlatCrash *x) {
+    const char *mod = wasm_lib_mod(x->rip - x->offset);
+    printf("crash: %s in %s, the mod is %s\n", x->what, x->module ? x->module : "the game", mod ? mod : "not known");
+    fflush(stdout), plat_exit(0);
+}
+static void crash(const ModPlan *p, const char *id) {
+    for (int i = 0; i < p->count; i++) {
+        if (strcmp(p->mods[i].id, id)) continue;
+        char sha[65], name[128];
+        const WasmModApi *api;
+        const char *why;
+        wasm_hash(p->mods[i].source, p->mods[i].source_size, sha);
+        void *lib = wasm_lib_open(sha, id, &api, &why);
+        if (!lib || !plat_module_of((uintptr_t)api, name, sizeof name, &library_base)) exit(7);
+        if (getenv("CRASH_CLOSED")) {   // nothing crashes: the second open is over, the mod's own goes on
+            wasm_lib_close(wasm_lib_open(sha, "another-mod", &api, &why), "another-mod");   // the same file in another mod: it takes only its own entry
+            wasm_lib_close(lib, id);
+            return;
+        }
+        plat_crash_hook(crashed);
+        for (int h = 0; api->handlers[h]; h++) api->call(h, (const uint32_t *)8, 200000);
+    }
+    exit(8);
+}
+
 int main(int argc, char **argv) {
     if (argc < 4) return 2;
     if (!strcmp(argv[2], "again")) return mod_wasm_init(), mod_page_hooks(declared, page_value), again(argv[1], atoi(argv[3]));
@@ -190,6 +254,9 @@ int main(int argc, char **argv) {
     ModRuntime *rt = mod_runtime_start(plan, report, never);
     while (mod_runtime_event(rt, never)) {}
     ready = 1;
+    if (getenv("CRASH")) crash(plan, getenv("CRASH"));
+    const char *owner = wasm_lib_mod(library_base);
+    if (library_base) printf("library: %s\n", owner ? owner : "nobody's");
     double worst = 0;
     const double t0 = now();
     for (int half = 0; half < 2; half++) {
@@ -207,6 +274,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < MOD_LIMIT && done[i].id[0]; i++)
         printf("did: %s %u calls %016llx\n", done[i].id, done[i].calls, (unsigned long long)done[i].hash);
     if (getenv("SWITCHES")) switches(rt, argv[1], atoi(getenv("SWITCHES")));
+    for (int i = 0; i < nheld; i++) printf("held: %s %s %u\n", held[i].owner, held[i].name, held[i].v);
     for (int off = 0; off < 2; off++) {   // what a script showed last, as mod_draw.c asks for it; then with the scripts gone
         static const char *const ids[] = {"show", "show-stops"};
         for (int i = 0; i < 2; i++) {
@@ -214,9 +282,17 @@ int main(int argc, char **argv) {
             uint8_t bytes[WASM_MOD_STATE];
             const int some = mod_wasm_shown(ids[i], &version, bytes, &n), again = mod_wasm_shown(ids[i], &version, bytes, &n);
             if (n == sizeof heard) memcpy(&heard, bytes, sizeof heard);
+            if (!i) {   // what its parts share, as its drawing reads it
+                ModStore *s = mod_store_open("zone-tally");
+                uint32_t got[2] = {0}, size = 0;
+                mod_store_answer(s, &(WasmKeepAsk){.what = WASM_ASK_SHARED, .side = WASM_MOD_DRAWS, .len = 5, .name = "tally", .to = (uint8_t *)got, .n = sizeof got}, &size);
+                printf("tally: %d %u %u %u\n", off, size, got[0], got[1]);
+                mod_store_close(s);
+            }
             if (some) printf("shown: %s %d %u %u %d\n", ids[i], off, n, heard, again);
         }
         if (!off) mod_runtime_stop(rt), mod_packages_free(plan);
+        if (!off && library_base) printf("library: %s\n", wasm_lib_mod(library_base) ? "still somebody's" : "nobody's");
     }
     return 0;
 }

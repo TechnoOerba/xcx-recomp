@@ -2,6 +2,7 @@
 
     python tests/mods_manager_test.py
 """
+import contextlib
 import hashlib
 import json
 import io
@@ -38,6 +39,11 @@ HAND_PLACED = ('Unburger Patch/romfs/bdat/a.bdat',
                'Loader Mod/Loader Mod/Mod.JSON', 'Loader Mod/Loader Mod/Cheats/EC4ED46BBC4A9EBB.txt',   # any case
                'Loader Mod/Loader Mod/Minimap/1_2.dds', 'Loader Mod/Loader Mod/MapScreen/1_2.dds',
                'Loader Mod/Loader Mod/Collectopedia/items/a.dds', 'Loader Mod/Loader Mod/Card/cover.webp',
+               'Loader Mod/Loader Mod/Collections/shelf.json',
+               # its page, two languages of one file, and a name that is no language's
+               'Loader Mod/Loader Mod/README.md', 'Loader Mod/Loader Mod/README.fr.md',
+               'Loader Mod/Loader Mod/README.zh-Hans.md', 'Loader Mod/Loader Mod/CHANGELOG.md',
+               'Loader Mod/Loader Mod/Pictures/1.png', 'Loader Mod/Loader Mod/README.example.md',
                'atmosphere/contents/0100453019AA8000/mod.json', 'good/mod.json',
                # a name already at the top stays; the one beside the romfs folder is left where it was
                'Keep Top/mod.json', 'Keep Top/Keep Top/romfs/k.bin', 'Keep Top/Keep Top/mod.json')
@@ -300,12 +306,15 @@ class ModsTest(unittest.TestCase):
         mods_dir = self.dest / 'mods'
         for rel in ('uncensor/mod.json', 'loader-mod/mod.json', 'loader-mod/cheats/EC4ED46BBC4A9EBB.txt',
                     'loader-mod/minimap/1_2.dds', 'loader-mod/mapscreen/1_2.dds',
-                    'loader-mod/collectopedia/items/a.dds', 'loader-mod/card/cover.webp', 'romfs-mod-2/mod.json', 'good/mod.json'):
+                    'loader-mod/collectopedia/items/a.dds', 'loader-mod/card/cover.webp', 'loader-mod/collections/shelf.json',
+                    'loader-mod/README.md', 'loader-mod/README.fr.md', 'loader-mod/README.zh-Hans.md',
+                    'loader-mod/CHANGELOG.md', 'loader-mod/pictures/1.png',
+                    'loader-mod/Loader Mod/README.example.md', 'romfs-mod-2/mod.json', 'good/mod.json'):
             self.assertTrue((mods_dir / rel).is_file(), rel)
         self.assertFalse((mods_dir / 'loader-mod' / 'Loader Mod' / 'mod.json').exists())
         self.assertEqual((mods_dir / 'keep-top' / 'mod.json').read_bytes(), b'top')
         self.assertTrue((mods_dir / 'keep-top' / 'Keep Top' / 'mod.json').is_file())
-        self.assertLessEqual({'card', 'cheats', 'collectopedia', 'mapscreen', 'minimap', 'mod.json'},
+        self.assertLessEqual({'card', 'cheats', 'collections', 'collectopedia', 'mapscreen', 'minimap', 'mod.json'},
                              {q.name for q in (mods_dir / 'loader-mod').iterdir()})
         self.assertEqual(have['unburger-patch']['name'], 'Unburger Patch')
         self.assertFalse(have['unburger-patch']['enabled'])
@@ -450,6 +459,10 @@ class ModsTest(unittest.TestCase):
         text = (ROOT / 'runtime' / 'mod_zip.h').read_text(encoding='utf-8')
         body = re.search(r'MOD_ROOT\[\] = \{(.*?)\};', text, re.S).group(1)
         self.assertEqual(tuple(re.findall(r'"([^"]*)"', body)), mods.mod_layout.MOD_ROOT)
+        body = re.search(r'MOD_ZIP_BESIDE\[\] = \{(.*?)\};', text, re.S).group(1)
+        self.assertEqual(tuple(re.findall(r'"([^"]*)"', body)), mods.mod_layout.ZIP_BESIDE)
+        for name in mods.mod_layout.ZIP_BESIDE + ('romfs/',):   # nothing comes from both the library and the zip
+            self.assertFalse(mods.package_name(name + 'a.png', 3) or mods.package_name(name + 'en.json', 3))
 
     def test_failed_lift_is_retried(self):
         # mod.json can't be moved (held open): the folder stays as it was, the note says so, and the next listing
@@ -541,7 +554,7 @@ class ModsTest(unittest.TestCase):
         self.assertFalse(long.endswith(',...'))
 
     def test_index_texts_are_what_they_look_like(self):
-        # runtime/text_clean.h: a name or an author of the list is one line, without the characters that show nothing
+        # runtime/text_clean.h: a name, an author or a file of the list is one line, without the characters that show nothing
         # and turn the writing direction around; a description keeps its line breaks. Other scripts, accents, joiners and
         # emoji stay as they are
         exe = self.scan_exe()
@@ -562,7 +575,8 @@ class ModsTest(unittest.TestCase):
         out = subprocess.run([str(exe)], env=env, capture_output=True, text=True, encoding='utf-8',
                              check=True).stdout.split('\n')
         texts = [line[6:] for line in out if line.startswith('texts ')]
-        self.assertEqual(texts[0], '|'.join(['bad', 'Two Lines txt.exe', 'carol x y z', '1.2', 'One//Two ']))
+        self.assertEqual(texts[0], '|'.join(['bad', 'Two Lines txt.exe', 'carol x y z', '1.2', 'One//Two ', 'Parts ', 'modgpj.zip', 'x/y',
+                                             *good[:2], '']))
         self.assertEqual([t.split('|')[1:3] for t in texts[1:]], [[n, n] for n in good])
 
     def served(self, folder, script=' '):
@@ -594,13 +608,14 @@ class ModsTest(unittest.TestCase):
         """Entries whose "install" is a later way's, which may spell the kind and the files differently, and three others."""
         base = dict(name='N', version='2', author='a', description='d', homepage='https://example.invalid', needs=[])
         return [
-            dict(base, id='kind', kind='shader-pack', install=3),
-            dict(base, id='files', kind='lua', install=3, path='mods/files',
+            dict(base, id='kind', kind='shader-pack', install=99),
+            dict(base, id='files', kind='lua', install=99, path='mods/files',
                  files=[{'name': 'native/a.dll', 'size': 1, 'sha256': '0' * 64}]),
-            dict(base, id='shapes', kind=5, install=3, files=['a', 5, {'name': 1, 'sha256': []}], parts=7, needs={'a': 1},
+            dict(base, id='shapes', kind=5, install=99, files=['a', 5, {'name': 1, 'sha256': []}], parts=7, needs={'a': 1},
                  pictures={'path': 'links/a', 'cover': 5, 'gallery': ['x']}, gamefiles=False, about='x', size='big'),
-            dict(base, id='word', kind='romfs', install='3'), dict(base, id='half', kind='romfs', install=1.5),
-            dict(base, id='Bad Id', kind='shader-pack', install=3), dict(base, id='now', kind='shader-pack', install=1),
+            dict(base, id='word', kind='romfs', install='4'), dict(base, id='half', kind='romfs', install=1.5),
+            dict(base, id='Bad Id', kind='shader-pack', install=99), dict(base, id='now', kind='shader-pack', install=1),
+            dict(base, id='also-now', kind='shader-pack', install=3),
             self.hosted('good', {'mod.ini': b'x', 'main.lua': b'x'})[0]]
 
     def test_what_a_mod_says_of_itself_comes_from_regular_files(self):
@@ -703,7 +718,7 @@ class ModsTest(unittest.TestCase):
     def test_setup_leaves_what_the_game_lacks(self):
         ok, a = self.hosted('ok', {'mod.json': b'{"logic": {}}'}, kind='romfs')
         ok['needs'] = ['mod-rules']
-        needy, later = dict(ok, id='needy', path='mods/needy', needs=['mod-rules', 'globe']), dict(ok, id='later', path='mods/later', install=3)
+        needy, later = dict(ok, id='needy', path='mods/needy', needs=['mod-rules', 'globe']), dict(ok, id='later', path='mods/later', install=99)
         index = self.write_library([ok, needy, later], a)
         cat = lambda i, **k: mods.english_catalog()[i].format(**k)
         states = lambda: {r['id']: mods.state_text(cat, r) for r in mods.status(self.dest, index.values())}
@@ -720,7 +735,7 @@ class ModsTest(unittest.TestCase):
         self.assertEqual(states()['ok'], 'Off')
         self.assertEqual([p.name for p in (self.dest / 'mods').iterdir() if p.is_dir()], ['ok'])
         # an update that can't be installed says why, on or off
-        for more, why in (({'needs': ['mod-rules', 'globe']}, 'Needs: globe'), ({'install': 3}, 'Needs a newer XCX Recomp')):
+        for more, why in (({'needs': ['mod-rules', 'globe']}, 'Needs: globe'), ({'install': 99}, 'Needs a newer XCX Recomp')):
             index = self.write_library([dict(ok, version='2.0.0', **more)], a)
             for on in (True, False):
                 mods.set_enabled(self.dest, 'ok', on)
@@ -789,7 +804,7 @@ class ModsTest(unittest.TestCase):
     def test_an_installed_mod_keeps_its_kind_when_an_update_changes_it(self):
         old, a = self.hosted('form', {'mod.ini': self.INI % b'form', 'main.lua': b'x=1'})
         self.library([old], 'install form;on form', files=a)
-        out = self.library([dict(old, version='2', kind='shader-pack', install=3)], 'off form;on form;install form')
+        out = self.library([dict(old, version='2', kind='shader-pack', install=99)], 'off form;on form;install form')
         self.assertIn('after form lua 1 1', out)
         game = Path(self.tmp.name) / 'game'
         self.assertEqual((game / 'enabled.txt').read_text().split(), ['form'])
@@ -814,7 +829,7 @@ class ModsTest(unittest.TestCase):
 
     INSTALLED, UPDATED, REMOVED, FAILED = 1, 2, 3, 4
     (NONE, OFFLINE, CHECKSUM, SPACE, IN_USE, NEEDS_GAME, NOT_LISTED, OTHER_SITE, LIST_TOO_NEW, KEPT_YOURS, SAME_ID, BAD_FILE,
-     CANT_WRITE, LUA_LIMIT, OTHER, STOPPED, FILES_LIMIT) = range(17)
+     CANT_WRITE, LUA_LIMIT, OTHER, STOPPED, FILES_LIMIT, COOP_ROOM, SCRIPT) = range(19)
 
     def last(self, entries, script, **env):
         """[(id, outcome, reason)] after each step of script, the steps run on their own library."""
@@ -822,10 +837,24 @@ class ModsTest(unittest.TestCase):
             out = self.library(entries, script)
         return [(i, int(o), int(r)) for i, o, r in (line.split()[1:] for line in out if line.startswith('last '))]
 
+    def test_a_linked_zip_whose_mod_json_names_a_program(self):
+        """Not installed without it (mod_zip_test.py has the scripts found by their names). Here the lines mod_library_scan.c reads instead of a zip."""
+        game = {'romfs/bdat/a.bdat': b'x'}
+        for i, (card, said) in enumerate(((b'{}', (self.INSTALLED, self.NONE)), (b'{"script": "gone.lua"}', (self.FAILED, self.SCRIPT)),
+                                          (b'{"draw": "a.wasm"}', (self.FAILED, self.SCRIPT)), (b'{"decide": "a.wasm"}', (self.FAILED, self.SCRIPT)), (b'{"menu": {"screen": "a.wasm"}}', (self.FAILED, self.SCRIPT)))):
+            data = b''.join(b'%d %s\n' % (len(d), n.encode()) + d for n, d in {**game, 'mod.json': card}.items())
+            path = Path(self.tmp.name) / f'z{i}.zip'
+            path.write_bytes(data)
+            e = dict(id=f'z{i}', kind='romfs', name='Z', author='a', version='1', homepage='https://example.invalid', url='file:' + path.as_posix(),
+                     size=len(data), sha256=hashlib.sha256(data).hexdigest(), install=1, needs=[])
+            with self.subTest(card):
+                self.assertEqual(self.last([e], f'install z{i}'), [(f'z{i}', *said)])
+                self.assertEqual((Path(self.tmp.name) / 'game' / f'z{i}').exists(), said[0] == self.INSTALLED)
+
     def test_the_header_numbers_the_reasons_as_these_tests_do(self):
         text = (ROOT / 'runtime' / 'mod_library.h').read_text(encoding='utf-8')
         names = re.findall(r'MODLIB_WHY_(\w+)(?: = 0)?,? *(?://.*)?\n', text[text.index('MODLIB_WHY_NONE = 0'):text.index('};', text.index('MODLIB_WHY_NONE = 0'))])
-        self.assertEqual([getattr(self, n) for n in names], list(range(17)))
+        self.assertEqual([getattr(self, n) for n in names], list(range(19)))
 
     def test_why_an_install_failed(self):
         good, files = self.hosted('good', {'mod.ini': self.INI % b'good', 'main.lua': b'x=1'})
@@ -1033,7 +1062,7 @@ class ModsTest(unittest.TestCase):
         out = self.library([full2, script2], 'remove full;off script;remove script;remove rules')
         self.assertFalse([l for l in out if l.startswith(('message 1', 'after full lua 1', 'after rules'))], out)
         self.assertEqual(lists(), ([], []))
-        self.assertEqual([p.name for p in mod.iterdir() if p.is_dir()], [])
+        self.assertEqual([p.name for p in mod.iterdir() if p.is_dir() and p.name not in ('.queue', '.versions')], [])
 
     def test_the_library_cannot_bring_other_files(self):
         base = {'mod.ini': b'x', 'main.lua': b'x'}
@@ -1059,6 +1088,327 @@ class ModsTest(unittest.TestCase):
         self.assertEqual(len([l for l in out if l.startswith('message 1')]), 2, out)
         self.assertFalse([l for l in out if l.startswith('after') and ' 1 ' in l])
 
+    WASM, NEEDS = b'\0asm\1\0\0\0', b'"requires": ["wasm-mods", "wasm-draw", "mod-screens", "mod-choices"]'
+
+    def way2(self, id_, files, kind='lua', **more):
+        entry, at = self.hosted(id_, files, kind=kind, **more)
+        return dict(entry, install=2), at
+
+    def test_modules_from_the_library(self):
+        # way 2: a .wasm beside a mod.json, as a script, as what draws or as a page, alone or beside a script in Lua; with its
+        # texts and tutorial; on, updated, off, removed
+        long = b'd' * 58 + b'.wasm'
+        script, a = self.way2('script', {'mod.json': b'{"script": "a.wasm", %s}' % self.NEEDS, 'a.wasm': self.WASM, 'info.ini': b'license=MIT\n',
+                                         'text/en.json': b'{"format": 1}', 'text/zh-Hans.json': b'{}', 'text/words.json': b'{}',
+                                         'tutorial/page_1.jpg': b'jpg'})
+        draws, b = self.way2('draws', {'mod.json': b'{"draw": "%s", %s}' % (long, self.NEEDS), long.decode(): self.WASM}, 'romfs')
+        page, c = self.way2('page', {'mod.json': b'{"menu": {"list": "intel", "label": "{t}", "screen": "p.wasm"}, %s}' % self.NEEDS,
+                                     'p.wasm': self.WASM, 'text/en.json': b'{}'}, 'romfs')
+        both, d = self.way2('both', {'mod.json': b'{"script": "main.lua", "draw": "box.wasm", %s}' % self.NEEDS, 'main.lua': b'x=1', 'box.wasm': self.WASM})
+        plain, e = self.way2('plain', {'mod.ini': self.INI % b'plain', 'main.lua': b'x=1'})
+        decides, f = self.way2('decides', {'mod.json': b'{"decide": "a.wasm", %s}' % self.NEEDS, 'a.wasm': self.WASM}, 'romfs')
+        entries, files = [script, draws, page, both, plain, decides], {**a, **b, **c, **d, **e, **f}
+        ids = [m['id'] for m in entries]
+        out = self.library(entries, ';'.join(f'install {i};on {i}' for i in ids), files=files)
+        self.assertFalse([l for l in out if l.startswith('message 1')], out)
+        self.assertEqual({l for l in out if l.startswith('after ')}, {f'after {m["id"]} {m["kind"]} 1 1' for m in entries})
+        game = Path(self.tmp.name) / 'game'
+        for name, data in files.items():
+            self.assertEqual((game / name[5:]).read_bytes(), data)
+        lists = lambda at: tuple(sorted((at / f).read_text().split()) for f in ('enabled.txt', 'romfs-enabled.txt'))
+        self.assertEqual(lists(game), (['both', 'plain', 'script'], ['both', 'decides', 'draws', 'page', 'script']))
+        # the same with XCX Setup
+        index = self.write_library(entries, files)
+        self.assertEqual([m['wants'] for m in index.values()], [[]] * 6)
+        for mid in index:
+            self.setup_installs(index[mid])
+        for name, data in files.items():
+            self.assertEqual((mods.mods_dir(self.dest) / name[5:]).read_bytes(), data)
+        # an update to Lua leaves nothing of the module, and a mod that only draws may get a script
+        script2, a = self.hosted('script', {'mod.json': b'{"script": "main.lua"}', 'main.lua': b'x=1'})
+        draws2, b = self.way2('draws', {'mod.json': b'{"script": "a.wasm", "draw": "a.wasm", %s}' % self.NEEDS, 'a.wasm': self.WASM})
+        out = self.library([script2, draws2], 'install script;install draws', files={**a, **b})
+        self.assertFalse([l for l in out if l.startswith('message 1')], out)
+        self.assertEqual(sorted(p.name for p in (game / 'script').iterdir()), ['library.ini', 'main.lua', 'mod.json'])
+        self.assertEqual(lists(game), (['both', 'draws', 'plain', 'script'], ['both', 'decides', 'draws', 'page', 'script']))
+        out = self.library([script2, draws2], 'back script')   # to the version with the module, texts and tutorial, and all of it
+        self.assertFalse([l for l in out if l.startswith('message 1')], out)
+        old = {name[len('mods/script/'):]: data for name, data in files.items() if name.startswith('mods/script/')}
+        self.assertEqual({p.relative_to(game / 'script').as_posix(): p.read_bytes() for p in (game / 'script').rglob('*') if p.is_file() and p.name != 'library.ini'}, old)
+        out = self.library([script2, draws2], 'off draws;remove draws;remove script')
+        self.assertFalse([l for l in out if l.startswith(('message 1', 'after draws lua 1', 'after script lua 1'))], out)
+        self.assertEqual(lists(game), (['both', 'plain'], ['both', 'decides', 'page']))
+
+    def test_what_an_entry_of_way_2_may_hold(self):
+        js, base = {'mod.json': b'x'}, {'mod.ini': b'x', 'main.lua': b'x'}
+        way = lambda i, files, kind='lua', install=2: dict(self.hosted(i, files, kind=kind)[0], install=install)
+        sized = lambda e, n: dict(e, files=[dict(f, size=n) if f['name'].endswith('.wasm') else f for f in e['files']])
+        bad = [way('one', {**js, 'a.wasm': b'x'}, install=1), way('one-draws', {**js, 'a.wasm': b'x'}, 'romfs', 1),
+               self.hosted('no-way', {**js, 'a.wasm': b'x'})[0], way('one-text', {**base, 'text/en.json': b'x'}, install=1),
+               way('one-tip', {**base, 'tutorial/1.jpg': b'x'}, install=1),
+               way('ini', {'mod.ini': b'x', 'a.wasm': b'x'}), way('ini-too', {**js, **base, 'a.wasm': b'x'}),
+               way('alone', {'a.wasm': b'x'}), way('no-script', js), way('draws-lua', {**js, 'main.lua': b'x', 'a.wasm': b'x'}, 'romfs'),
+               sized(way('large', {**js, 'a.wasm': b'x'}), (1 << 20) + 1)]
+        bad += [way('name%d' % i, {**js, 'a.wasm': b'x', n: b'x'}) for i, n in enumerate((
+            'A.wasm', 'a.WASM', 'a.b.wasm', '.wasm', 'a' * 59 + '.wasm', 'a/b.wasm', 'romfs/a.wasm', 'card/a.wasm', 'a.wasm\n', 'a.dll', 'a.so',
+            'mods-built/a.dll', 'mods-built/a.json', 'main.c', 'src/main.c', 'a.wat', 'romfs/a.bdat', 'variants/a/b', 'cheats/a.txt', 'art/a.png',
+            'text/en.txt', 'text/EN.json', 'text/zh-hans.json', 'text/.json', 'text/a/en.json', 'text/english.json', 'text/en-.json', 'text/en.json\n',
+            'text/../en.json', 'Text/en.json', 'tutorial/1.png', 'tutorial/a.b.jpg', 'tutorial/.jpg', 'tutorial/A.jpg', 'tutorial/a/1.jpg', 'tutorial/1.jpg\n'))]
+        good = [way('most', {**js, 'a_-9.wasm': b'x', 'b.wasm': b'x'}), sized(way('full', {**js, 'a.wasm': b'x'}), 1 << 20),
+                way('draws', {**js, 'a.wasm': b'x'}, 'romfs'), way('data', js, 'romfs'),
+                way('words', {**base, **js, 'text/pt-BR.json': b'x', 'text/ja.json': b'x', 'text/words.json': b'x', 'tutorial/a_-1.jpg': b'x'})]
+        out = self.library(bad + good)
+        self.assertEqual([l.split()[1] for l in out if l.startswith('entry ')], [e['id'] for e in good])
+        self.assertEqual([e['id'] for e in bad + good if mods.package_ok(e)], [e['id'] for e in good])   # Setup's rule is the same
+        self.assertFalse(mods.package_ok(dict(good[0], install='2')))   # in a list of an older format nobody asked what that is
+        huge = way('huge', {**js, 'a.wasm': b'x'}, install=(1 << 64) + 2)   # a later way, not 2 with the top cut off
+        self.assertTrue(any(l.startswith('message 1') for l in self.library([huge], 'install huge')))
+        text = (ROOT / 'runtime/mod_library.c').read_text(encoding='utf-8')
+        self.assertIn(f'#define INSTALL_WAYS {mods.INSTALL_WAYS} ', text)
+
+    GAME = {'romfs/bdat/a.bdat': b'game', 'minimap/m.json': b'{}', 'art/a.png': b'png'}
+    LEFT = {'mod.json': b'{"script": "other.lua"}', 'main.lua': b'not this one', 'cheats/a.txt': b'c', 'text/en.json': b'z'}
+
+    def way3(self, id_, files, kind='lua', game=None, **more):
+        """A mod with game files in a zip: (entry, its library's files). The zip is a whole mod's: a real one for Setup, and the lines
+        mod_library_scan.c reads for the game, each at an address of its own."""
+        entry, at = self.hosted(id_, files, kind=kind, **more)
+        game = {**self.GAME, **self.LEFT} if game is None else game
+        real = io.BytesIO()
+        with zipfile.ZipFile(real, 'w', zipfile.ZIP_DEFLATED) as z:
+            for n, d in game.items():
+                z.writestr(n, d)
+        real, lines = real.getvalue(), b''.join(b'%d %s\n' % (len(d), n.encode()) + d for n, d in game.items())
+        pin = lambda data, name: {'url': f'file:{(Path(self.tmp.name) / name).as_posix()}', 'sha256': hashlib.sha256(data).hexdigest(), 'size': len(data)}
+        for data, name in ((real, id_ + '.zip'), (lines, id_ + '.lines')):
+            (Path(self.tmp.name) / name).write_bytes(data)
+        return dict(entry, install=3, zip=pin(lines, id_ + '.lines')), at, dict(entry, install=3, zip=pin(real, id_ + '.zip'))
+
+    def setup_way3(self, entry, files):
+        """Setup's install, its zip from this folder."""
+        path = entry['zip']['url'][5:]
+        web = dict(entry, zip=dict(entry['zip'], url='https://example.invalid/a.zip'))
+        real = mods.opener
+        with mock.patch.object(mods, 'opener', lambda url: open(path, 'rb') if url == web['zip']['url'] else real(url)):
+            self.setup_installs(self.write_library([web], files)[entry['id']])
+
+    def test_a_script_and_game_files(self):
+        # way 3: the program from the library, the game files from a zip; the same mod from the game and from Setup, on as both kinds,
+        # updated, back and removed
+        lua, a, lua_s = self.way3('lua', {'mod.json': b'{"script": "main.lua"}', 'main.lua': b'x=1', 'text/en.json': b'{}'})
+        wasm, b, wasm_s = self.way3('wasm', {'mod.json': b'{"script": "a.wasm", %s}' % self.NEEDS, 'a.wasm': self.WASM})
+        draws, c, draws_s = self.way3('draws', {'mod.json': b'{"draw": "a.wasm", %s}' % self.NEEDS, 'a.wasm': self.WASM}, 'romfs')
+        entries, files = [lua, wasm, draws], {**a, **b, **c}
+        out = self.library(entries, 'install lua;on lua;install wasm;on wasm;install draws;on draws', files=files)
+        self.assertFalse([l for l in out if l.startswith('message 1')], out)
+        self.assertEqual({l for l in out if l.startswith('after ')}, {f'after {i} romfs 1 1' for i in ('lua', 'wasm', 'draws')})   # what is installed has game files
+        game = Path(self.tmp.name) / 'game'
+        lists = lambda at: tuple(sorted((at / f).read_text().split()) for f in ('enabled.txt', 'romfs-enabled.txt'))
+        self.assertEqual(lists(game), (['lua', 'wasm'], ['draws', 'lua', 'wasm']))
+        for entry in (lua_s, wasm_s, draws_s):
+            self.setup_way3(entry, files)
+            mods.set_enabled(self.dest, entry['id'], True)
+        held = lambda at: {p.relative_to(at).as_posix(): p.read_bytes() for p in at.rglob('*') if p.is_file() and p.name != 'library.ini'}
+        for mid in ('lua', 'wasm', 'draws'):
+            want = {**self.GAME, **{n[len(f'mods/{mid}/'):]: d for n, d in files.items() if n.startswith(f'mods/{mid}/')}}
+            self.assertEqual((held(game / mid), held(mods.mods_dir(self.dest) / mid)), (want, want))
+            mine, its = (mods.read_info(at / mid) for at in (game, mods.mods_dir(self.dest)))
+            self.assertEqual({k: v for k, v in mine.items() if k != 'zip'}, {k: v for k, v in its.items() if k != 'zip'})   # "content" too: neither asks about the other's
+            self.assertEqual(len(its['zip']), 64)
+        self.assertEqual(lists(mods.mods_dir(self.dest)), lists(game))
+        # an update without the game files, then back to the version with them
+        plain, d = self.hosted('lua', {'mod.json': b'{"script": "main.lua"}', 'main.lua': b'x=2'})
+        out = self.library([plain], 'install lua', files=d)
+        self.assertFalse([l for l in out if l.startswith('message 1')], out)
+        self.assertEqual(set(held(game / 'lua')), {'mod.json', 'main.lua'})
+        out = self.library([plain], 'back lua')
+        self.assertFalse([l for l in out if l.startswith('message 1')], out)
+        self.assertEqual(held(game / 'lua'), {**self.GAME, 'mod.json': b'{"script": "main.lua"}', 'main.lua': b'x=1', 'text/en.json': b'{}'})
+        self.setup_installs(self.write_library([plain], d)['lua'])   # Setup's update, and its removal
+        self.assertEqual(set(held(mods.mods_dir(self.dest) / 'lua')), {'mod.json', 'main.lua'})
+        for mid in ('lua', 'wasm', 'draws'):
+            mods.remove(self.dest, mid)
+        self.assertEqual((lists(mods.mods_dir(self.dest)), [p.name for p in mods.mods_dir(self.dest).iterdir() if p.is_dir()]), (([], []), []))
+        out = self.library(entries, 'off wasm;remove wasm;remove draws;remove lua')
+        self.assertEqual((lists(game), [p for p in ('lua', 'wasm', 'draws') if (game / p).exists()]), (([], []), []), out)
+
+    def test_a_script_and_game_files_all_or_nothing(self):
+        # whatever fails, nothing of the mod is there, and an installed copy stays
+        js, lua = {'mod.json': b'{"script": "main.lua"}'}, {'main.lua': b'x=1'}
+        good, a, _ = self.way3('m', {**js, **lua})
+        out = self.library([good], 'install m', files=a)
+        self.assertFalse([l for l in out if l.startswith('message 1')], out)
+        game = Path(self.tmp.name) / 'game'
+        held = lambda: {p.relative_to(game).as_posix(): p.read_bytes() for p in (game / 'm').rglob('*') if p.is_file()}
+        before = held()
+        broken = {
+            'the zip': dict(good, zip=dict(good['zip'], url=good['zip']['url'] + '.gone')), 'the hash of the zip': dict(good, zip=dict(good['zip'], sha256='0' * 64)), 'its size': dict(good, zip=dict(good['zip'], size=5)),
+            'a file of the library': dict(good, files=[dict(f, sha256='0' * 64) for f in good['files']]),
+            'the kind': dict(good, kind='romfs', files=[dict(f, name='a.wasm') if f['name'] == 'main.lua' else f for f in good['files']])}
+        for what, entry in broken.items():
+            with self.subTest(what):
+                out = self.library([dict(entry, version='2.0.0')], 'install m')
+                self.assertTrue([l for l in out if l.startswith('message 1')], out)
+                self.assertEqual(held(), before)
+                self.assertFalse([p for p in game.iterdir() if p.name.startswith('.install-')])
+        setup = self.way3('m', {**js, **lua})[2]   # Setup's, over an installed copy
+        self.setup_way3(setup, a)
+        at = mods.mods_dir(self.dest)
+        all_of = lambda: {p.relative_to(at).as_posix(): p.read_bytes() for p in at.rglob('*') if p.is_file()}
+        before = all_of()
+        for what, z in (('gone', dict(url=setup['zip']['url'] + '.gone')), ('hash', dict(sha256='0' * 64)), ('size', dict(size=5))):
+            with self.subTest(f'Setup, {what}'), self.assertRaises((mods.ModError, OSError)):
+                self.setup_way3(dict(setup, version='2.0.0', zip=dict(setup['zip'], **z)), a)
+            self.assertEqual(all_of(), before)
+        with self.assertRaises(mods.ModError):
+            self.setup_way3(dict(setup, version='2.0.0', files=[dict(f, sha256='0' * 64) for f in setup['files']]), a)
+        self.assertEqual(all_of(), before)
+        for files, game_files in (({**js, **lua}, self.LEFT), ({'mod.json': b'{}', **lua}, None)):   # no romfs folder; a mod.json that names no script
+            entry, b, setup = self.way3('n', files, game=game_files)
+            out = self.library([entry], 'install n', files=b)
+            self.assertTrue([l for l in out if l.startswith('message 1')], out)
+            with self.assertRaises(mods.ModError):
+                self.setup_way3(setup, b)
+            self.assertFalse((game / 'n').exists() or (mods.mods_dir(self.dest) / 'n').exists())
+
+    def test_the_zip_comes_after_the_small_files(self):
+        # a list that is out of date is seen by them, before a large zip is fetched for nothing
+        entry, files, setup = self.way3('m', {'mod.json': b'{"script": "main.lua"}', 'main.lua': b'x=1'})
+        self.library([], files=files)
+        gone = dict(entry, zip=dict(entry['zip'], url=entry['zip']['url'] + '.gone'))
+        old = lambda e: dict(e, files=[dict(f, sha256='0' * 64) for f in e['files']])
+        self.assertNotEqual(self.last([gone], 'install m')[-1][2], self.CHECKSUM)
+        self.assertEqual(self.last([old(gone)], 'install m')[-1], ('m', self.FAILED, self.CHECKSUM))
+        web = dict(setup, zip=dict(setup['zip'], url='https://example.invalid/a.zip'))
+        real, asked = mods.opener, []
+        with mock.patch.object(mods, 'opener', lambda url: asked.append(url) or real(url)), self.assertRaises(mods.ModError):
+            self.setup_installs(self.write_library([old(web)], files)['m'])
+        self.assertTrue(asked)
+        self.assertNotIn(web['zip']['url'], asked)
+
+    def test_what_an_entry_of_way_3_may_hold(self):
+        base = {'mod.json': b'x', 'main.lua': b'x'}
+        pin = {'url': 'https://example.invalid/a.zip', 'sha256': 'ab' * 32, 'size': 1 << 30}
+        way = lambda i, files=base, kind='lua', install=3, z=pin, **more: dict(self.hosted(i, files, kind=kind)[0], install=install, **({'zip': z} if z is not None else {}), **more)
+        good = [way('good'), way('wasm', {'mod.json': b'x', 'a.wasm': b'x', 'text/en.json': b'x'}), way('draws', {'mod.json': b'x', 'a.wasm': b'x'}, 'romfs'),
+                way('data', {'mod.json': b'x'}, 'romfs'), way('more', z=dict(pin, later=[{}]))]
+        bad = [way('none', z=None), way('two', install=2), way('one', install=1), way('null', z=False), way('list', z=[pin]), way('ini', {'mod.ini': b'x', 'main.lua': b'x'}),
+               way('beside', url='https://example.invalid/b.zip'), way('no-files', gamefiles='no'), way('empty', {}), way('rar', kind='romfs')]
+        bad += [way('zip%d' % i, z={k: v for k, v in dict(pin, **change).items() if v is not None}) for i, change in enumerate((
+            dict(url=None), dict(url='http://example.invalid/a.zip'), dict(url=5), dict(url='https://' + 'a' * 400), dict(sha256=None), dict(sha256='ab'), dict(size=None),
+            dict(size=0), dict(size=(1 << 30) + 1), dict(size='5'), dict(size=1.5), dict(size=-1)))]
+        with mock.patch.dict(os.environ, XCX_MOD_TEST_FILES=''):
+            out = self.library(bad + good)
+        self.assertEqual([l.split()[1] for l in out if l.startswith('entry ')], [e['id'] for e in good])
+        self.assertEqual([e['id'] for e in bad + good if mods.usable_parts(e) and mods.package_ok(e)], [e['id'] for e in good])   # Setup's rule is the same
+
+    # way 4: patches of the game's files and artwork, from the library itself
+    PATCHES = {'romfs/bdat/common/FLD_GameCondition.json': b'{"rows": []}', 'romfs/script/ma9990.xpatch': b'patch',
+               'art/frame/top.png': b'png'}
+
+    def way4(self, id_, files, kind='romfs', **more):
+        entry, at = self.hosted(id_, {**self.PATCHES, **files}, kind=kind, **more)
+        return dict(entry, install=4), at
+
+    def test_patches_from_the_library(self):
+        # beside rules alone, a script in Lua, one in WebAssembly and what draws: the same mod from the game and from Setup, on
+        # as its kinds, updated, back and removed
+        data, a = self.way4('data', {'mod.json': b'{"logic": {}}'})
+        lua, b = self.way4('lua', {'mod.json': b'{"script": "main.lua"}', 'main.lua': b'x=1', 'text/en.json': b'{}'}, 'lua')
+        wasm, c = self.way4('wasm', {'mod.json': b'{"script": "a.wasm", %s}' % self.NEEDS, 'a.wasm': self.WASM}, 'lua')
+        draws, d = self.way4('draws', {'mod.json': b'{"draw": "a.wasm", %s}' % self.NEEDS, 'a.wasm': self.WASM})
+        entries, files, ids = [data, lua, wasm, draws], {**a, **b, **c, **d}, ('data', 'lua', 'wasm', 'draws')
+        out = self.library(entries, ';'.join(f'install {i};on {i}' for i in ids), files=files)
+        self.assertFalse([l for l in out if l.startswith('message 1')], out)
+        self.assertEqual({l for l in out if l.startswith('after ')}, {f'after {i} romfs 1 1' for i in ids})
+        game, setup = Path(self.tmp.name) / 'game', mods.mods_dir(self.dest)
+        lists = lambda at: tuple(sorted((at / f).read_text().split()) for f in ('enabled.txt', 'romfs-enabled.txt'))
+        held = lambda at: {p.relative_to(at).as_posix(): p.read_bytes() for p in at.rglob('*') if p.is_file() and p.name != 'library.ini'}
+        want = lambda mid, files: {n[len(f'mods/{mid}/'):]: d for n, d in files.items() if n.startswith(f'mods/{mid}/')}
+        self.assertEqual(lists(game), (['lua', 'wasm'], sorted(ids)))
+        for mid, entry in self.write_library(entries, files).items():
+            self.setup_installs(entry)
+            mods.set_enabled(self.dest, mid, True)
+            self.assertEqual((held(game / mid), held(setup / mid)), (want(mid, files),) * 2)
+            self.assertEqual(mods.read_info(game / mid), mods.read_info(setup / mid))   # "content" too: neither asks about the other's
+        self.assertEqual(lists(setup), lists(game))
+        # reading the folder again moves nothing, so an update doesn't take it for changed by hand
+        data2, a2 = self.way4('data', {'mod.json': b'{"logic": {}}', 'romfs/script/ma9990.xpatch': b'other'})
+        plain, b2 = self.hosted('lua', {'mod.json': b'{"script": "main.lua"}', 'main.lua': b'x=2'})
+        new, news = [dict(data2, version='2.0.0'), dict(plain, version='2.0.0')], {**a2, **b2}
+        out = self.library(new, 'install data;install lua', files=news)
+        self.assertFalse([l for l in out if l.startswith(('message 1', 'ask '))], out)
+        for mid, entry in self.write_library(new, news).items():
+            self.setup_installs(entry)
+            self.assertEqual((held(game / mid), held(setup / mid)), (want(mid, news),) * 2)
+        out = self.library(new, 'back data;back lua')
+        self.assertFalse([l for l in out if l.startswith('message 1')], out)
+        for mid in ('data', 'lua'):
+            self.assertEqual(held(game / mid), want(mid, files))
+        out = self.library(new, 'install data;install lua', files=news)   # nor does going back look like a change by hand
+        self.assertFalse([l for l in out if l.startswith(('message 1', 'ask '))], out)
+        out = self.library(entries, ';'.join(f'off {i};remove {i}' for i in ids))
+        for mid in ids:
+            mods.remove(self.dest, mid)
+        for at in (game, setup):
+            self.assertEqual((lists(at), [i for i in ids if (at / i).exists()]), (([], []), []), out)
+
+    def test_patches_that_are_not_what_the_list_says(self):
+        for what, kind, files in (('a script', 'romfs', {'mod.json': b'{"script": "main.lua"}'}), ('no script', 'lua', {'mod.json': b'{}', 'main.lua': b'x'})):
+            with self.subTest(what):
+                entry, files = self.way4('m', files, kind)
+                out = self.library([entry], 'install m', files=files)
+                self.assertTrue([l for l in out if l.startswith('message 1')], out)
+                with self.assertRaises(mods.ModError):
+                    self.setup_installs(self.write_library([entry], files)['m'])
+                self.assertFalse((Path(self.tmp.name) / 'game/m').exists() or (mods.mods_dir(self.dest) / 'm').exists())
+
+    def test_what_an_entry_of_way_4_may_hold(self):
+        js, patch = {'mod.json': b'x'}, {'romfs/a.json': b'x'}
+        way = lambda i, files, kind='romfs', install=4, **more: dict(self.hosted(i, files, kind=kind)[0], install=install, **more)
+        good = [way('data', js), way('all', {**js, **self.PATCHES}), way('lua', {**js, **patch, 'main.lua': b'x'}, 'lua'), way('art', {**js, 'art/a-1.jpg': b'x'}),
+                way('ini', {'mod.ini': b'x', 'main.lua': b'x', 'art/a.png': b'x'}, 'lua'), way('none', js, gamefiles='no'),
+                way('full', {**js, **{f'romfs/{i}.json': b'x' for i in range(63)}})]
+        good += [way('good%d' % i, {**js, n: b'x'}) for i, n in enumerate((
+            'romfs/a/b.c/D_-.xpatch', 'romfs/mod.json', 'romfs/model/a.json', 'romfs/a/mod/b.json', 'romfs/console.json', 'romfs/com.json', 'romfs/com10.json',
+            'romfs/_a.json', 'art/romfs.png', 'art/my-romfs/a.png', 'art/a.b/c.png', 'romfs/' + 'a' * 85 + '.json'))]
+        pin = {'url': 'https://example.invalid/a.zip', 'sha256': 'ab' * 32, 'size': 1}
+        bad = [way('three', {**js, **patch}, install=3, zip=pin), way('two', {**js, **patch}, install=2), way('art-two', {**js, 'art/a.png': b'x'}, install=2),
+               way('zip', {**js, **patch}, zip=pin), way('zip-alone', js, zip=pin), way('says-none', {**js, **patch}, gamefiles='no'),
+               way('with-ini', {'mod.ini': b'x', 'main.lua': b'x', **patch}, 'lua'), way('both', {**js, 'mod.ini': b'x', 'main.lua': b'x', **patch}, 'lua'),
+               way('no-manifest', patch), way('many', {**js, **{f'romfs/{i}.json': b'x' for i in range(64)}}),
+               way('case', {**js, 'romfs/a.json': b'x', 'romfs/A.json': b'x'}), way('case-of-a-folder', {**js, 'romfs/a/b.json': b'x', 'romfs/A/b.json': b'x'}),
+               way('file-and-folder', {**js, 'romfs/a.json': b'x', 'romfs/a.json/b.json': b'x'}), way('folder-and-file', {**js, 'romfs/A.json/b.json': b'x', 'romfs/a.json': b'x'}),
+               way('art-file-and-folder', {**js, 'art/a.png': b'x', 'art/a.png/b.png': b'x'}), way('art-romfs', {**js, 'main.lua': b'x', 'art/romfs/a.png': b'x'}, 'lua')]
+        bad += [way('bad%d' % i, {**js, n: b'x'}) for i, n in enumerate((
+            'romfs/../a.json', 'romfs/./a.json', 'romfs/.a.json', 'romfs/a/.b/c.json', 'romfs/a./b.json', 'romfs//a.json', 'romfs/a.json/', 'romfs/.json',
+            'romfs/a.bdat', 'romfs/a.JSON', 'romfs/a', 'romfs/a.json\n', 'romfs/a b.json', 'romfs/a\\b.json', 'romfs/\u00e9.json', 'romfs/a:b.json',
+            'romfs/con.json', 'romfs/AUX/a.json', 'romfs/a/Nul.x.json', 'romfs/com1.xpatch', 'romfs/LPT9.json', 'romfs/a.alias', 'romfs/mod/a.json', 'romfs/MOD/a.json',
+            'Romfs/a.json', 'a.xpatch', 'romfs/' + 'a' * 86 + '.json', 'art/A.png', 'art/a.json', 'art/../a.png', 'art/.a.png', 'art/a.png\n', 'art/con.png', 'art/a./b.png', 'art/b/romfs/a.png', 'art', 'romfs',
+            'cheats/a.txt', 'variants/a/b.json', 'minimap/a.json', 'src/main.c'))]
+        out = self.library(bad + good)
+        self.assertEqual([l.split()[1] for l in out if l.startswith('entry ')], [e['id'] for e in good])
+        self.assertEqual([e['id'] for e in bad + good if mods.usable_parts(e) and mods.package_ok(e)], [e['id'] for e in good])   # Setup's rule is the same
+
+    def test_setup_knows_the_zip_of_a_listed_mod(self):
+        entry, files, setup = self.way3('m', {'mod.json': b'{"script": "main.lua"}', 'main.lua': b'x'})
+        path = Path(setup['zip']['url'][5:])
+        for listed in ([setup], [{'id': 'x'}, dict(setup, zip=dict(setup['zip'], sha256=setup['zip']['sha256'].upper()))]):
+            with self.assertRaises(mods.ModError) as e:
+                mods.refuse_listed(listed, path)
+            self.assertEqual((e.exception.id, e.exception.params), ('mods.zip_listed', {'name': 'M'}))
+        index = path.with_suffix('.json')
+        index.write_text(json.dumps({'format': 4, 'mods': [dict(setup, zip=dict(setup['zip'], url='https://example.invalid/a.zip'))]}), encoding='utf-8')
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):   # from the command line too
+            self.assertEqual(mods.main(['--dest', str(path.parent), '--index', str(index), 'add', str(path)]), 1)
+        self.assertIn('mods.zip_listed', said.getvalue())
+        with self.assertRaises(mods.ModError):   # one of a later way, too
+            mods.refuse_listed([mods.later_entry(dict(setup, install=9))], path)
+        mods.refuse_listed([entry, {'id': 'x', 'zip': None}, mods.later_entry({'id': 'y', 'zip': {'size': '5'}})], path)
+        self.assertFalse(mods.same_files(setup, dict(setup, zip=dict(setup['zip'], sha256='0' * 64))))
+        self.assertTrue(mods.same_files(setup, dict(setup)))
+
     def test_what_an_entry_of_index_4_says(self):
         file = lambda n: {'name': n, 'size': 1, 'sha256': 'ab' * 32}
         url = lambda n: ('https://raw.githubusercontent.com/jmars125/xcx-recomp-mods/main/links/a/%s?v=abababababab' % n)
@@ -1068,7 +1418,7 @@ class ModsTest(unittest.TestCase):
             dict(zip_, id='a', about=page, needs=['mod-rules'], pictures={
                 'path': 'links/a', 'cover': file('cover.jpg'), 'gallery': [file('1.jpg'), file('../2.jpg'), file('3.jpg')]}),
             dict(zip_, id='needy', needs=['mod-rules', 'globe', 'from-the-future'], install=1),
-            dict(zip_, id='later', install=3, gamefiles='no'), dict(zip_, id='odd', needs='globe', about=[1], pictures=5),
+            dict(zip_, id='later', install=99, gamefiles='no'), dict(zip_, id='odd', needs='globe', about=[1], pictures=5),
             dict(zip_, id='elsewhere', pictures={'path': 'https://example.invalid', 'cover': file('cover.jpg')}),
             dict(id='page', kind='romfs', name='P', download='manual', homepage='https://example.invalid', page='https://example.invalid/1', about=page),
             dict(id='new', kind='something', name='N', homepage='https://example.invalid')], 'install needy;install later')
@@ -1225,6 +1575,21 @@ class ModsTest(unittest.TestCase):
                              text=True, encoding='utf-8', check=True).stdout.splitlines()
         self.assertEqual(dict(line.split(' ', 3)[1:3] for line in out if line.startswith('row ')), want)
 
+    def test_saves_need_is_read_from_a_large_mod_json(self):
+        # the game reads the data of a mod without a script from a file past the Lua host's 64 KB
+        folder = self.dest / 'mods' / 'large'
+        folder.mkdir(parents=True)
+
+        def need(size, **more):
+            data = json.dumps({'saves_need': {'which': 'every'}, **more}).encode()
+            (folder / 'mod.json').write_bytes(data.ljust(size))
+            return mods.saves_need(folder)
+        self.assertEqual(need(70000), ('every', ''))
+        self.assertEqual(need(1 << 20), ('every', ''))
+        self.assertIsNone(need((1 << 20) + 1))
+        self.assertEqual(need(65536, script='main.lua'), ('every', ''))
+        self.assertIsNone(need(70000, script='main.lua'))   # its script is refused, so the mod doesn't run
+
     def test_no_more_than_256_mods_of_game_files_are_on(self):
         # the game loads the first 256 lines of romfs-enabled.txt (ROMFS_MODS_MAX, runtime/romfs_mods.h)
         game = Path(self.tmp.name) / 'game'
@@ -1347,24 +1712,27 @@ class ModsTest(unittest.TestCase):
         self.assertTrue(any('Bad Script' in n and 'script mod' in n for n in game_notes), game_notes)
         self.assertTrue(any('Bad Data' in n and 'script mod' not in n for n in game_notes), game_notes)
 
-    def test_a_mod_that_only_draws_or_decides_has_a_row(self):
-        # a mod.json with "draw" or "decide" and no script, romfs folder or mod.ini (docs/wasm-mods.md, mod-choices.md), as the examples: data alone
+    def test_a_mod_that_only_draws_or_decides_or_has_a_page_has_a_row(self):
+        for card in ('{"id": "draws", "draw": "main.wasm"}', '{"id": "draws", "decide": "main.wasm"}', '{"id": "draws", "menu": {"screen": "main.wasm"}}'):
+            with self.subTest(card=card):
+                self.module_row(card)
+
+    def module_row(self, card):
+        # a mod.json with "draw" and no script, romfs folder or mod.ini (docs/wasm-mods.md), as the example that draws: data alone
         game, mods_dir = Path(self.tmp.name) / 'game', self.dest / 'mods'
         for root in (game, mods_dir):
-            for mod, key in (('decides', 'decide'), ('draws', 'draw')):
-                (root / mod).mkdir(parents=True)
-                (root / mod / 'mod.json').write_text(json.dumps({'id': mod, key: 'main.wasm'}), encoding='utf-8')
-        for mod in ('decides', 'draws'):
-            out = subprocess.run([str(self.scan_exe())], env=dict(os.environ, XCX_MOD_DIR=str(game), XCX_MOD_SCAN_ON=mod),
-                                 capture_output=True, text=True, encoding='utf-8', check=True).stdout
-            self.assertNotIn('is not read', out)
-            self.assertIn(mod, (game / 'romfs-enabled.txt').read_text(encoding='utf-8'), out)
+            shutil.rmtree(root, ignore_errors=True)
+            (root / 'draws').mkdir(parents=True)
+            (root / 'draws' / 'mod.json').write_text(card, encoding='utf-8')
+        out = subprocess.run([str(self.scan_exe())], env=dict(os.environ, XCX_MOD_DIR=str(game), XCX_MOD_SCAN_ON='draws'),
+                             capture_output=True, text=True, encoding='utf-8', check=True).stdout
+        self.assertNotIn('is not read', out)
+        self.assertIn('draws', (game / 'romfs-enabled.txt').read_text(encoding='utf-8'), out)
         notes = []   # and in Setup's
-        self.assertEqual([(m['id'], m['kind'], m['enabled']) for m in mods.installed(self.dest, notes)],
-                         [('decides', 'romfs', False), ('draws', 'romfs', False)])
+        self.assertEqual([(m['id'], m['kind'], m['enabled']) for m in mods.installed(self.dest, notes)], [('draws', 'romfs', False)])
         self.assertEqual(notes, [])
-        mods.set_enabled(self.dest, 'decides', True)
-        self.assertEqual((mods_dir / 'romfs-enabled.txt').read_text(), 'decides\n')
+        mods.set_enabled(self.dest, 'draws', True)
+        self.assertEqual((mods_dir / 'romfs-enabled.txt').read_text(), 'draws\n')
         self.assertFalse((mods_dir / 'enabled.txt').is_file() and (mods_dir / 'enabled.txt').read_text())
 
     def test_no_more_than_64_lua_mods_are_on(self):
@@ -1471,7 +1839,7 @@ class ModsTest(unittest.TestCase):
         full = lambda mid, **more: dict(self.hosted(mid, {'mod.json': b'{"logic": {}}'}, kind='romfs')[0], **more)
         lua = lambda mid, **more: dict(self.hosted(mid, {'mod.ini': b'x', 'main.lua': b'x'})[0], **more)
         index = self.write_library([full('list', kind=['romfs']), full('dict', kind={}), full('parts', parts=7), full('word', parts=True),
-                                    lua('lua-parts', parts=7), full('library.json'), full('library.json', install=3), full('good')])
+                                    lua('lua-parts', parts=7), full('library.json'), full('library.json', install=99), full('good')])
         self.assertEqual(list(index), ['good'])
         self.assertEqual([r['id'] for r in mods.status(self.dest, index.values())], ['good'])
 

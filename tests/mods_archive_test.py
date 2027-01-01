@@ -167,6 +167,8 @@ class PlanTest(unittest.TestCase):
             self.assertEqual(p.root_files, {'m/mod.json': 'mod.json', 'm/cheats/EC4E.txt': 'cheats/EC4E.txt'})
             self.assertFalse(mod_layout.needs_confirm(p))
             self.assertEqual(mod_layout.describe(p, lambda i, **k: i)[0], 'layout.data')
+        p = mod_layout.plan(members('m/mod.json', 'm/Collections/mira-skies.json'), None)   # a mod of collections alone
+        self.assertEqual((p.how, p.files, p.root_files['m/Collections/mira-skies.json']), ('data', {}, 'collections/mira-skies.json'))
         with self.assertRaises(mod_layout.LayoutError) as e:
             mod_layout.plan(members('README.md', 'cheats/EC4E.txt'), self.G)
         self.assertEqual(e.exception.id, 'mods.zip_no_romfs')
@@ -245,6 +247,7 @@ class PlanTest(unittest.TestCase):
                               ({**wasm, 'hello/romfs/bdat/common.bdat': b'x'}, 'main.wasm'),
                               ({**wasm, 'hello/mod.json': b'{"draw": "main.wasm"}'}, 'main.wasm'),   # one that only draws
                               ({**wasm, 'hello/mod.json': b'{"decide": "main.wasm"}'}, 'main.wasm'),   # or only decides
+                              ({**wasm, 'hello/mod.json': b'{"menu": {"list": "intel", "label": "x", "screen": "main.wasm"}}'}, 'main.wasm'),   # one with a page
                               ({**wasm, 'hello/mod.json': b'{"draw": "main.wasm"' + b' ' * 70000 + b'}'}, 'main.wasm')):
             with tempfile.TemporaryDirectory() as d:
                 path = Path(d) / 'hello.zip'
@@ -287,7 +290,9 @@ class PlanTest(unittest.TestCase):
 
     def test_loose_and_added_files(self):
         p = mod_layout.plan(members('bdat/common.bdat', 'README.md'), self.G)
-        self.assertEqual((p.how, p.top, p.left_out), ('matched', '', [('README.md', 'doc')]))
+        self.assertEqual((p.how, p.top, p.left_out, p.root_files), ('matched', '', [], {'README.md': 'README.md'}))
+        p = mod_layout.plan(members('bdat/common.bdat', 'README.txt'), self.G)   # not the page's file
+        self.assertEqual((p.how, p.top, p.left_out), ('matched', '', [('README.txt', 'doc')]))
         p = mod_layout.plan(members('m/chr/np/a.wimdo', 'm/chr/np/new.wimdo', 'm/preview.png'), self.G)
         self.assertEqual((p.top, p.added, p.left_out), ('m', ['chr/np/new.wimdo'], [('m/preview.png', 'doc')]))
 
@@ -496,7 +501,8 @@ class ManualTest(unittest.TestCase):
         # a mod.json with rules or settings alone installs; one that names a program does not, and leaves nothing behind
         path = Path(self.tmp.name) / 'Rules.zip'
         for card, script in ((b'{"rules": []}', False), (b'{"script": "a.lua"}', True),
-                             (b'{"script": "a.wasm"}', True), (b'{"draw": "a.wasm"}', True), (b'{"decide": "a.wasm"}', True)):
+                             (b'{"script": "a.wasm"}', True), (b'{"draw": "a.wasm"}', True), (b'{"decide": "a.wasm"}', True),
+                             (b'{"menu": {"screen": "a.wasm"}}', True)):
             with zipfile.ZipFile(path, 'w') as z:
                 z.writestr('Rules/mod.json', card)
                 z.writestr('Rules/readme.txt', b'read me')
@@ -536,13 +542,19 @@ class ManualTest(unittest.TestCase):
             z.writestr('Region Mod v2/Region Mod/mod.json', b'{"regions": ["glacier"]}')
             z.writestr('Region Mod v2/Region Mod/cheats/EC4ED46BBC4A9EBB.txt', b'[cheat]')
             z.writestr('Region Mod v2/readme.txt', b'read me')
+            z.writestr('Region Mod v2/README.md', b'how to unpack')   # above the mod's folder: not its page
+            for name in ('README.md', 'README.zh-Hans.md', 'CHANGELOG.md', 'CHANGELOG.fr.md', 'pictures/cover.png'):
+                z.writestr('Region Mod v2/Region Mod/' + name, name.encode())
         data = path.read_bytes()
         entry = dict(self.entry, id='region', file=path.name, size=len(data), sha256=hashlib.sha256(data).hexdigest())
         mods.install(self.dest, entry, file=path)
         for mid in (mods.add_archive(self.dest, path), 'region'):
             folder = self.dest / 'mods' / mid
             self.assertEqual(sorted(p.relative_to(folder).as_posix() for p in folder.rglob('*') if p.is_file()),
-                             ['cheats/EC4ED46BBC4A9EBB.txt', 'library.ini', 'mod.json', 'romfs/bdat/common.bdat'])
+                             ['CHANGELOG.fr.md', 'CHANGELOG.md', 'README.md', 'README.zh-Hans.md',
+                              'cheats/EC4ED46BBC4A9EBB.txt', 'library.ini', 'mod.json', 'pictures/cover.png',
+                              'romfs/bdat/common.bdat'])
+            self.assertEqual((folder / 'README.md').read_bytes(), b'README.md')   # the mod's, not the note above it
             self.assertEqual((folder / 'mod.json').read_bytes(), b'{"regions": ["glacier"]}')
 
     def test_index_keeps_complete_manual_entries(self):

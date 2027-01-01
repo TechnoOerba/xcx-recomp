@@ -3,6 +3,7 @@
 #include "../runtime/mod_draw.c"
 #include "../runtime/wasm_lib.c"
 #include "../runtime/sha256.h"
+#include "../runtime/mod_store.h"
 #include <stdarg.h>
 static int fails;
 #define WANT(ok, ...) do { if (!(ok)) { fails++; printf("line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -49,6 +50,27 @@ int mod_wasm_shown(const char *id, uint32_t *version, uint8_t bytes[WASM_MOD_STA
     return *version = shown_v, bytes[0] = (uint8_t)shown_v, *n = 1, 1;
 }
 
+// What the mods share: the letter of the mod is its store
+struct ModStore { int users; uint32_t shares; };
+static ModStore stores[26];
+static uint32_t shares;
+ModStore *mod_store_open(const char *id) { ModStore *s = &stores[id[0] - 'a']; return s->users++, s; }
+void mod_store_close(ModStore *s) { if (s) s->users--; }
+void mod_store_answer(void *s, const WasmKeepAsk *k, uint32_t *out) { (void)s, (void)k, (void)out; }
+uint32_t mod_store_shares(void) { return shares; }
+uint32_t mod_store_shares_of(const ModStore *s) { return s ? s->shares : 0; }
+static void keeper(int side, WasmKeepAnswer answer, void *mod) {
+    const ModStore *s = mod;
+    WANT(side == WASM_MOD_DRAWS && answer == mod_store_answer && s && s->users > 0, "started without its store");
+}
+
+// The player's target: the enemy (its address here is its family), looked up how often.
+static uint64_t foe;
+static int looks, unread;
+uint64_t battle_actor_leader(void) { return 1; }
+int battle_actor_target(uint64_t act, uint64_t *out) { looks++; return act == 1 && !(unread & 1) && (*out = foe, 1); }
+int battle_actor_family(uint64_t act, uint32_t *out) { return act && !(unread & 2) && (*out = (uint32_t)act, 1); }
+
 // The files, as the platform reads them.
 static int files_read;
 uint8_t *plat_file_read(const char *path, uint64_t *size) {
@@ -93,12 +115,12 @@ static uint32_t steps_of(int side) { (void)side; return 77; }
 #define MODULE(w, ABI) \
     static int start_##w(int side, uint32_t steps) { (void)steps; fake[(int)*#w].starts++, fake[(int)*#w].dead = 0; return side != WASM_MOD_DRAWS; } \
     static void end_##w(int side) { fake[(int)*#w].ended += side == WASM_MOD_DRAWS; } \
-    static const char *missed_##w(void) { return fake[(int)*#w].missed; } \
+    static const char *missed_##w(int side) { (void)side; return fake[(int)*#w].missed; } \
     static int draw_##w(uint32_t ms, const WasmModFeed *feed, const uint8_t *st, uint32_t len, uint32_t steps, int *stay) { \
         (void)steps, fake[(int)*#w].state = len ? st[0] : -1; fake[(int)*#w].feed = *feed; return play(*#w, ms, stay); } \
     static const WasmModApi *api_##w(void) { \
         static const WasmModApi a = {.abi = ABI, .size = sizeof a, .start = start_##w, .end = end_##w, .missed = missed_##w, .draw = draw_##w, \
-                                     .shapes = shapes_of, .steps_used = steps_of}; return &a; }
+                                     .shapes = shapes_of, .steps_used = steps_of, .keep_host = keeper}; return &a; }
 MODULE(a, WASM_MOD_ABI) MODULE(b, WASM_MOD_ABI) MODULE(l, WASM_MOD_ABI) MODULE(o, WASM_MOD_ABI - 1)
 void *plat_lib_open(const char *path) {
     uint64_t n;
@@ -113,6 +135,9 @@ void *plat_lib_sym(void *lib, const char *name) {
     const long w = (Fake *)lib - fake;
     return w == 'a' ? (void *)api_a : w == 'b' ? (void *)api_b : w == 'l' ? (void *)api_l : (void *)api_o;
 }
+void plat_mutex_lock(PlatMutex *m) { (void)m; }
+void plat_mutex_unlock(PlatMutex *m) { (void)m; }
+int plat_module_of(uintptr_t addr, char *name, size_t cap, uintptr_t *base) { return (void)name, (void)cap, *base = addr, 1; }
 void plat_lib_close(void *lib) { if (lib) ((Fake *)lib)->open--; }
 
 static const WasmBox *b;
@@ -154,6 +179,11 @@ int main(int argc, char **argv) {
     shown_v++;
     WANT(mod_draw_wants() && !frame(0, 8) && !frame(2, 8) && fake['a'].state == 1 && fake['b'].draws == 1, "a's logic showed something");
     WANT(!mod_draw_wants(), "asleep again");
+    fake['a'].draws = 1, stores[0].shares++, shares++;
+    WANT(mod_draw_wants() && !frame(0, 8) && !frame(2, 8) && fake['a'].draws == 2 && fake['b'].draws == 1, "a part of a shared something");
+    WANT(!mod_draw_wants(), "asleep after it");
+    shares++;
+    WANT(!mod_draw_wants(), "a mod that does not draw shared something");
     chain[0] = 5, rules_v++;
     WANT(mod_draw_wants() && frame(0, 9) && b == &box && n == 1 && fake['a'].feed.values[0] == 5 && fake['a'].ms == 9, "a's value came");
     WANT(!frame(1, 9) && !frame(2, 9) && fake['b'].draws == 1 && fake['l'].draws == 1, "the others were asked too");
@@ -172,6 +202,20 @@ int main(int argc, char **argv) {
     no_box = 0, said[0] = 0, pages_v++, mod_draw_wants();
     int i0 = 0, i2 = 2;
     WANT(!strcmp(mod_draw_text("label", &i0), "a's label") && !strcmp(mod_draw_text("label", &i2), "b's label") && !mod_draw_text("x", &i0), "texts");
+    // the target's family, looked up every 100 ms for all the boxes together
+    foe = 600, looks = 0;
+    WANT(frame(0, 1000) && frame(2, 1000) && fake['a'].feed.target == 600 && fake['b'].feed.target == 600 && looks == 1, "a target: %u, %d looks", fake['a'].feed.target, looks);
+    foe = 700;
+    WANT(frame(0, 1099) && fake['a'].feed.target == 600 && looks == 1 && frame(0, 1100) && fake['a'].feed.target == 700 && looks == 2, "another target");
+    foe = 0;
+    WANT(frame(0, 1200) && !fake['a'].feed.target, "no target");
+    foe = 700, frame(0, 1300), unread = 1;
+    WANT(frame(0, 1400) && !fake['a'].feed.target, "it can't be read");
+    unread = 0, frame(0, 1500), unread = 2;
+    WANT(frame(0, 1600) && !fake['a'].feed.target, "its family can't be read");
+    unread = 0, looks = 0;
+    for (uint64_t ms = 2000; ms < 2100; ms++) mod_draw_frame(1, ms, &b, &s, &n);
+    WANT(!looks, "looked up for a mod that is not asked");
     // a load: the stopped one starts again, the others go on as they are
     loads++;
     WANT(mod_draw_wants() && fake['l'].starts == 2 && fake['a'].starts == 1 && !frame(1, 13) && heard("loops: stopped"), "a load");
@@ -191,6 +235,7 @@ int main(int argc, char **argv) {
     WANT(!strcmp(said, "mod draw: a: left out of its box: x\nmod draw: b: left out of its box: x\n"), "left out: %s", said);
     on[0] = on[1] = on[2] = NULL, gen++;
     WANT(!mod_draw_wants() && !mod_draw_boxes() && !fake['a'].open && !fake['b'].open, "all off");
+    for (int i = 0; i < 26; i++) WANT(!stores[i].users, "the store of %c is still open", 'a' + i);
 
     // rules that have not loaded yet: the mod waits for its values
     nvalues = -1, fake['a'].draws = 0, on[0] = "a", gen++;

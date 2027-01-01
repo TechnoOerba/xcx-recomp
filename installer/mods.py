@@ -18,7 +18,8 @@ Two kinds of mod, as the library's index-4.json lists them (INDEX_FILE):
          runtime/bdat_merge.c, runtime/gimk_merge.c); a mod turned on goes last, at the lowest priority (as in the
          game's Mods tab), and is
          moved up there if it should win. A mod.json without a romfs folder (rules or data alone) is one too.
-A game-file mod comes from its author's page as a zip or RAR (installer/archive.py), ideally in the Switch layout:
+One of patches and artwork alone may be hosted in the library, file by file (is_game_patch). Any other game-file mod
+comes from its author's page as a zip or RAR (installer/archive.py), ideally in the Switch layout:
 romfs/<path>, or romfs/mod/<path> for mods made for the XCXDE mod loader, possibly inside top folders
 (atmosphere/contents/<title id>/romfs). exefs/ (Switch code) is not used. An archive without a romfs folder is read by
 installer/mod_layout.py, which finds the game's folders in it by the install's own game files and says what it will
@@ -53,12 +54,15 @@ import re
 import shutil
 import stat
 import sys
+import struct
 import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from pathlib import Path
+import zipfile
+import zlib
+from pathlib import Path, PurePosixPath
 
 from . import archive, mod_folders, mod_layout
 from . import state as statefile
@@ -78,7 +82,10 @@ LIBRARY = 'https://raw.githubusercontent.com/jmars125/xcx-recomp-mods/main/'
 INDEX_FILE = 'index-4.json'
 INDEX_FALLBACKS = ('index-3.json', 'index.json')
 INDEX_FORMATS = (2, 3, 4)
-INSTALL_WAYS = 1
+INSTALL_WAYS = 4                 # 2: a hosted mod may also bring .wasm files, texts and a tutorial's pictures. 3: and has its game
+                                 # files in a zip on its own page ("zip"; mod_layout.game_files_plan). 4: or its own
+                                 # patches and data tables in romfs/, and artwork in art/, file by file and without a zip
+ZIP_MAX = 1 << 30                # bytes of that zip (runtime/mod_library.c, ZIP_MAX)
 INDEX_MAX_ENTRIES = 5000
 INDEX_MAX = 64 << 20             # bytes of a list. runtime/mod_library.c, INDEX_MAX
 AGENT = 'XCX-Setup-mods'
@@ -91,6 +98,11 @@ PACKAGE_WHOLE = {'mod.ini', 'mod.json', 'main.lua', 'info.ini', 'LICENSE', 'LICE
 PACKAGE_DOCS = ('README.md', 'README.*.md', 'CHANGELOG.md', 'CHANGELOG.*.md')
 PACKAGE_PICTURE = re.compile(r'(?:pictures|card)(?:/[a-z0-9_-][a-z0-9_.-]*)+\.(?:png|jpg)\Z')
 PACKAGE_COLLECTION = re.compile(r'collections/[a-z0-9_-][a-z0-9_.-]*\.json\Z')
+PACKAGE_WASM = re.compile(r'[a-z0-9_-]{1,58}\.wasm\Z')
+PACKAGE_WASM_MAX = 1 << 20       # bytes of one (runtime/wasm_check.c, FILE_MAX)
+PACKAGE_TEXT = re.compile(r'(?:text/(?:words|[a-z]{2,3}(?:-(?:[A-Z]{2}|[A-Z][a-z]{3}))?)\.json|tutorial/[a-z0-9_-]+\.jpg)\Z')
+PACKAGE_ART = re.compile(r'art(?:/[a-z0-9_-][a-z0-9_.-]*)+\.(?:png|jpg)\Z')
+PACKAGE_PATCH = re.compile(r'romfs(?:/[A-Za-z0-9_-](?:[A-Za-z0-9_.-]*[A-Za-z0-9_-])?)+\Z')   # is_game_patch has the rest
 CHUNK = 1 << 20
 
 
@@ -202,21 +214,27 @@ JSON_SCRIPT = re.compile(rb'[ \t\r\n]*:[ \t\r\n]*"([^"\\]*)"')
 JSON_MEMBER = re.compile(rb'[ \t\r\n]*:')
 
 
-def names_script(data, key=b'script', kinds=(b'.lua', b'.wasm')):
-    """Whether the bytes of a mod.json name a script, found as the game finds it (runtime/mod_json.h, json_names_script):
-    the first top-level "script" counts, and neither a byte order mark nor JSON that is wrong elsewhere hides it. A
-    strict reader here would call a mod harmless whose code the game runs. key, kinds: another key and its file's endings."""
+def top_member(data, key):
+    """Where the value of a mod.json's first top-level member of this name begins in its bytes, or None. Found as the game finds it
+    (runtime/mod_json.h, json_at): neither a byte order mark nor JSON that is wrong elsewhere hides it."""
     depth = at = 0
     while token := JSON_TOKEN.search(data, at):
         at = token.end()
         if token[1] is None:
             depth += 1 if token[0] in b'{[' else -1
         elif not token[2]:   # a string without its end
-            return False
+            return None
         elif depth == 1 and token[1] == key and JSON_MEMBER.match(data, at):
-            value = JSON_SCRIPT.match(data, at)
-            return bool(value) and any(len(value[1]) > len(k) and value[1].endswith(k) for k in kinds)
-    return False
+            return at
+    return None
+
+
+def names_script(data, key=b'script', kinds=(b'.lua', b'.wasm')):
+    """Whether the bytes of a mod.json name a script (runtime/mod_json.h, json_names_script). A strict reader here would call a mod
+    harmless whose code the game runs. key, kinds: another key and its file's endings."""
+    at = top_member(data, key)
+    value = JSON_SCRIPT.match(data, at) if at is not None else None
+    return bool(value) and any(len(value[1]) > len(k) and value[1].endswith(k) for k in kinds)
 
 
 def script_mod(folder):
@@ -240,8 +258,44 @@ def card_has_script(data):
 
 
 def card_has_program(data):
-    """card_has_script, or its "draw" or "decide" names a .wasm file (runtime/mod_draw.c, mod_choice.c): all are run from the mod's own folder."""
-    return card_has_script(data) or any(names_script(data, k, (b'.wasm',)) for k in (b'draw', b'decide'))   # the script's limit is not this one's
+    """card_has_script, or its "draw" or "decide" names a .wasm file (runtime/mod_draw.c, mod_choice.c), or it has a "menu", a page
+    (runtime/mod_screen.c): all are run from the mod's own folder."""
+    # the script's limit is not this one's
+    return (card_has_script(data) or any(names_script(data, k, (b'.wasm',)) for k in (b'draw', b'decide'))
+            or top_member(data, b'menu') is not None)
+
+
+SAVES_WHICH = ('every', 'new', 'marked')
+
+
+def saves_need(folder, lang='en'):
+    """What an installed mod says about the saves made with it ("saves_need" in its mod.json, docs/mod-state.md):
+    (which, text), the text in lang when its card translates it, '' when it gives none. None for a mod that says nothing
+    and for a declaration the game leaves out (runtime/mod_state.c, read_saves_need), as far as it shows here."""
+    try:
+        if (folder / 'mod.json').stat().st_size > 1 << 20:
+            return None
+        data = (folder / 'mod.json').read_bytes()
+        if len(data) > 65536 and names_script(data):   # past the Lua host's limit: the mod doesn't run
+            return None
+        top = json.loads(data.decode('utf-8-sig'))
+    except (OSError, ValueError, RecursionError):   # the last: lists nested thousands deep
+        return None
+    need = top.get('saves_need') if isinstance(top, dict) else None
+    if not isinstance(need, dict) or need.get('which') not in SAVES_WHICH:
+        return None
+    flag = need.get('flag')
+    if not (isinstance(flag, str) and flag) if need['which'] == 'marked' else 'flag' in need:
+        return None
+    if need['which'] == 'marked' and (folder / 'mod.ini').is_file():   # that kind's flags are not kept
+        return None
+
+    def sentence(text):
+        return ' '.join(text.split()) if isinstance(text, str) and len(text.encode('utf-8', 'replace')) < 400 else ''
+    tr = top
+    for key in ('card', 'text', lang):
+        tr = tr.get(key) if isinstance(tr, dict) else None
+    return need['which'], sentence(tr.get('saves_need') if isinstance(tr, dict) else '') or sentence(need.get('text'))
 
 
 LISTS = {'romfs': 'romfs-enabled.txt', 'lua': 'enabled.txt'}
@@ -346,22 +400,24 @@ def has_cheats(folder):
 
 
 def lift_root_files(old, final):
-    """Moves what the game reads from a mod's own folder (mod_layout.MOD_ROOT: mod.json, cheats/, minimap/, mapscreen/,
-    collectopedia/) from old, the folder that holds the mod's romfs folder, to final, the mod's folder (old itself: a
-    name in another case gets the game's spelling), where nothing of that name is yet. Names match in any case (the
-    exact spelling first, else the first in sorted order). Runs before the romfs folder moves (and, for a folder named
-    after the mod, before it is renamed), so a failed move (an OSError) leaves the romfs folder where the next listing
-    finds it again and retries."""
+    """Moves what the game reads from a mod's own folder (mod_layout.MOD_ROOT: mod.json, cheats/, card/ and the rest)
+    from old, the folder that holds the mod's romfs folder, to final, the mod's folder (old itself: a name in another
+    case gets the game's spelling), where nothing of that name is yet. Names match in any case (the exact spelling
+    first, else the first in sorted order). Runs before the romfs folder moves (and, for a folder named after the mod,
+    before it is renamed), so a failed move (an OSError) leaves the romfs folder where the next listing finds it again
+    and retries."""
     names = sorted(p.name for p in old.iterdir())
     for entry in mod_layout.MOD_ROOT:
-        want = entry.rstrip('/')
-        name = want if want in names else next((n for n in names if n.lower() == want), None)
-        if name is None:
-            continue
-        src, dst = old / name, final / want
-        kind_ok = src.is_dir() if entry.endswith('/') else src.is_file()
-        if kind_ok and not is_link(src) and not (dst.exists() or dst.is_symlink()):
-            os.replace(src, dst)
+        found = {}   # spelling in the mod's folder -> name here; several for an entry with a language in it
+        for name in names:
+            want = mod_layout.root_name(entry, name)
+            if want and (want not in found or name == want):
+                found[want] = name
+        for want, name in found.items():
+            src, dst = old / name, final / want
+            kind_ok = src.is_dir() if entry.endswith('/') else src.is_file()
+            if kind_ok and not is_link(src) and not (dst.exists() or dst.is_symlink()):
+                os.replace(src, dst)
 
 
 def normalise(root):
@@ -838,21 +894,24 @@ def later(m):
 
 def later_entry(m):
     """Such an entry as the manager keeps it: what the window shows, and "wants" None (lacking: a newer version). Its kind
-    is one the window knows; its files, parts and links are left out."""
+    is one the window knows; its files, parts and links are left out, but for the size and hash of a zip (refuse_listed)."""
     texts = ('id', 'name', 'version', 'author', 'description', 'notes', 'homepage')
     out = {k: m[k] for k in texts if isinstance(m.get(k), str)}
-    about = m.get('about') if isinstance(m.get('about'), dict) else None
+    z, about = m.get('zip'), m.get('about') if isinstance(m.get('about'), dict) else None
+    if isinstance(z, dict) and type(z.get('size')) is int and isinstance(z.get('sha256'), str):
+        out['zip'] = {'size': z['size'], 'sha256': z['sha256']}
     return index_entry(dict(out, kind=m['kind'] if m.get('kind') in ('lua', 'romfs') else 'romfs', install=None, about=about), LIBRARY)
 
 
 def index_entry(m, base):
     """An entry as the manager keeps it: "wants", the capabilities it needs from the game (None for one this manager
-    can't install: a later way, or needs it can't read), "base", where a hosted mod's files are, and "descriptions",
-    its page's one-line text by language."""
+    can't install: a later way, or needs it can't read), "base", where a hosted mod's files are, "descriptions",
+    its page's one-line text by language, and "no_coop", whether the page says it is not for co-op."""
     out = {k: v for k, v in m.items() if k not in ('needs', 'about', 'pictures')}
     needs, way = m.get('needs', []), m.get('install', 1)
     good = isinstance(needs, list) and all(isinstance(n, str) and n for n in needs) and type(way) is int
-    out.update(wants=needs if good and way <= INSTALL_WAYS else None, base=base, descriptions={})
+    out.update(wants=needs if good and way <= INSTALL_WAYS else None, base=base, descriptions={},
+               no_coop=isinstance(m.get('about'), dict) and m['about'].get('coop') == 'never')
     card = m['about'].get('card') if isinstance(m.get('about'), dict) else None
     text = card.get('text') if isinstance(card, dict) else None
     for lang, t in (text.items() if isinstance(text, dict) else ()):
@@ -879,36 +938,89 @@ def lacking(dest, entry, caps=None):
     return [n for n in wants if caps is not None and not caps.get(n)]
 
 
-def package_name(name):
+def plain_parts(parts):
+    """Whether no part of a path starts or ends with a dot or is a device's name. runtime/mod_library.c, plain_parts, is the same."""
+    return not any(p.startswith('.') or p.endswith('.') or mod_folders.device_name(p) for p in parts)
+
+
+def is_game_patch(name):
+    """A patch or a data table of the game's files, romfs/<path>.json or .xpatch, in the case the author wrote: the
+    game's own names have capitals. Not below romfs/mod: a romfs folder with that alone is a mod loader's, which normalise
+    moves up. runtime/mod_library.c, is_game_patch, is the same."""
+    parts = name.lower().split('/')
+    return bool(PACKAGE_PATCH.match(name) and name.endswith(('.json', '.xpatch'))
+                and not (parts[1] == 'mod' and len(parts) > 2) and plain_parts(parts))
+
+
+def is_artwork(name):
+    """A picture of a mod's own artwork, art/<path>.png or .jpg. No folder in it is named romfs: normalise would take that for
+    the mod's game files. runtime/mod_library.c, is_artwork, is the same."""
+    return bool(PACKAGE_ART.match(name)) and plain_parts(name.split('/')) and '/romfs/' not in name
+
+
+def package_name(name, way=1):
     """Whether a mod hosted in the library may bring a file of this name: its manifest, its script and what its catalog
-    page uses, in the one spelling the game opens. runtime/mod_library.c, package_name, is the same."""
+    page uses, in the one spelling the game opens; from way 2 on also WebAssembly modules, its texts and its tutorial's
+    pictures, from way 4 on patches of the game's files and artwork. way: its entry's "install". runtime/mod_library.c, package_name, is the same."""
     if not isinstance(name, str) or len(name) > 96:
         return False
+    if way >= 2 and (PACKAGE_WASM.match(name) or PACKAGE_TEXT.match(name)):
+        return True
+    if way >= 4 and (is_game_patch(name) or is_artwork(name)):
+        return True
     if name in PACKAGE_WHOLE or any(mod_layout.root_name(entry, name) == name for entry in PACKAGE_DOCS):
         return True
     return bool(PACKAGE_PICTURE.match(name) or PACKAGE_COLLECTION.match(name))
 
 
 def package_ok(entry):
-    """Whether the files of a hosted mod are ones it may bring, and make a mod: main.lua for a script mod only (kind
-    "lua"). runtime/mod_library.c, package_ok, is the same."""
-    files = entry.get('files')
+    """Whether the files of a hosted mod are ones it may bring, and make a mod: a script for a script mod only (kind
+    "lua"): main.lua, or a .wasm, which goes with a mod.json alone. One in a mod of kind "romfs" draws or has a page.
+    Game files go with a mod.json alone, and the entry may not say that there are none.
+    runtime/mod_library.c, package_ok, is the same."""
+    files, way = entry.get('files'), entry.get('install', 1)
+    way = way if type(way) is int else 1   # an older list isn't asked for it (later)
     if entry.get('path') != 'mods/' + entry['id'] or not isinstance(files, list) or not 0 < len(files) <= PACKAGE_FILES:
         return False
     for f in files:
-        if not (isinstance(f, dict) and package_name(f.get('name')) and type(f.get('size')) is int and f['size'] >= 0
+        if not (isinstance(f, dict) and package_name(f.get('name'), way) and type(f.get('size')) is int and f['size'] >= 0
                 and isinstance(f.get('sha256'), str) and SHA256.match(f['sha256'])):
             return False
     names = {f['name'] for f in files}
-    if len(names) != len(files) or sum(f['size'] for f in files) > PACKAGE_MAX:
+    lower = {n.lower() for n in names}
+    if any(str(p) in lower for n in lower for p in PurePosixPath(n).parents):   # one is a folder of another
+        return False
+    if len(lower) != len(files) or sum(f['size'] for f in files) > PACKAGE_MAX:   # one file on Windows
+        return False
+    modules = [f for f in files if PACKAGE_WASM.match(f['name'])]
+    if modules and ('mod.ini' in names or 'mod.json' not in names or any(f['size'] > PACKAGE_WASM_MAX for f in modules)):
+        return False
+    if any(map(is_game_patch, names)) and ('mod.ini' in names or 'mod.json' not in names or entry.get('gamefiles') == 'no'):
         return False
     if entry['kind'] == 'lua':
-        return 'main.lua' in names and bool(names & {'mod.ini', 'mod.json'})
+        return bool('main.lua' in names or modules) and bool(names & {'mod.ini', 'mod.json'})
     return 'mod.json' in names and not names & {'mod.ini', 'main.lua'}
 
 
 PART_ID = re.compile(r'[a-z][a-z0-9-]{0,31}\Z')   # the library's rule for part ids (xcx-recomp-mods, its tools)
 SHA256 = re.compile(r'[0-9a-fA-F]{64}\Z')
+
+
+def game_zip(entry):
+    """The zip with a hosted mod's game files (way 3), {} for an entry without one."""
+    return entry.get('zip') or {}
+
+
+def game_zip_ok(entry):
+    """Whether an entry has such a zip exactly when its way asks for one, on an address and with a size, a SHA-256 the game
+    takes too, and is a hosted mod otherwise. runtime/mod_library.c, entry_zip and hosted_ok, are the same."""
+    if entry.get('install', 1) != 3:
+        return 'zip' not in entry
+    z = entry.get('zip')
+    return (isinstance(z, dict) and isinstance(z.get('url'), str) and z['url'].startswith('https://') and len(z['url'].encode()) < 399
+            and isinstance(z.get('sha256'), str) and bool(re.fullmatch('[0-9a-f]{64}', z['sha256'])) and type(z.get('size')) is int and 0 < z['size'] <= ZIP_MAX
+            and not entry.get('url') and entry.get('gamefiles') != 'no' and package_ok(entry)
+            and all(f['name'] != 'mod.ini' for f in entry['files']))   # only a mod.json mod is on as a script and as game files at once
 
 
 def usable_parts(entry):
@@ -917,6 +1029,8 @@ def usable_parts(entry):
     ids. An entry whose "parts" is not a non-empty list, or whose "download" is anything but "manual", is refused, as
     the game's library list refuses them. Lua entries and plain ones pass as before when their size is a number."""
     if entry.get('parts') and not isinstance(entry['parts'], list):
+        return False
+    if not game_zip_ok(entry):
         return False
     if entry.get('kind') != 'romfs':
         return True
@@ -1054,6 +1168,123 @@ def setup_layout():
     return layout.find()
 
 
+def plain_zip(f, size):
+    """The names in the zip f of size bytes, which every reader sees the same way: its directory ends at the end record, which ends the
+    zip, and holds as many entries as that says; no Zip64; names beyond ASCII marked as UTF-8; no path that is a file and a folder,
+    none that only some readers take for another in other case, and no name of more than 255 bytes.
+    Raises ValueError. The library's tools/mod_zip.py is the same; runtime/mod_zip.c refuses all of these but the last three."""
+    f.seek(max(0, size - 22 - 65535 - 20))
+    tail = f.read()
+    end = len(tail) - 22 if tail[-22:-18] == b'PK\5\6' else tail.rfind(b'PK\5\6')
+    if end < 0 or len(tail) - end < 22:
+        raise ValueError('the download is not a zip')
+    count, length, at, comment = struct.unpack('<HIIH', tail[end + 10:end + 22])
+    if count == 0xffff or at == 0xffffffff or end >= 20 and tail[end - 20:end - 16] == b'PK\6\7':
+        raise ValueError('the zip is a Zip64 archive, which the game can\'t unpack')
+    if at + length != size - len(tail) + end or end + 22 + comment != len(tail):
+        raise ValueError('the zip is damaged, or has data that belongs to no file')
+    f.seek(at)
+    head, p, names, files, folders, spelled = f.read(length), 0, [], set(), set(), {}
+    f.seek(0)
+    if f.read(4) != b'PK\3\4':
+        raise ValueError('the zip is damaged, or has data that belongs to no file')
+    while p < length:
+        if head[p:p + 4] != b'PK\1\2' or p + 46 > length:
+            raise ValueError('the zip is damaged')
+        flags, method, packed, whole, n, more, note, start = struct.unpack('<8xHH8xIIHHH8xI', head[p:p + 46])
+        raw = head[p + 46:p + 46 + n]
+        p += 46 + n + more + note
+        if 0xffffffff in (packed, whole, start):
+            raise ValueError('the zip is a Zip64 archive, which the game can\'t unpack')
+        if not method and packed != whole:
+            raise ValueError('the zip is damaged: a file that isn\'t compressed has two sizes')
+        if n > 1023:   # before its folders are listed below
+            raise ValueError(f'the zip has a path that is too long: {raw[:60]!r}...')
+        if not raw.isascii() and not flags & 0x800:
+            raise ValueError(f'the zip has a name that isn\'t marked as UTF-8: {raw[:60]!r}; 7-Zip marks it with the parameter cu=on')
+        try:
+            name = raw.decode('utf-8').replace('\\', '/')
+        except UnicodeDecodeError:
+            raise ValueError(f'the zip has a name that isn\'t UTF-8: {raw[:60]!r}') from None
+        parts = name.rstrip('/').casefold().split('/')
+        for part in name.rstrip('/').split('/'):   # the game knows the case of ASCII letters only
+            low = ''.join(c.lower() if c.isascii() else c for c in part)
+            if spelled.setdefault(part.casefold(), low) != low:
+                raise ValueError(f'the zip has two spellings of one name: {part[:60]!a}')
+        if len(parts) > 128 or any(len(part.encode()) > 255 for part in name.split('/')):   # what a folder can hold on Linux
+            raise ValueError(f'the zip has a path that is too long: {name[:60]!a}...')
+        folders.update('/'.join(parts[:i]) for i in range(1, len(parts) + name.endswith('/')))
+        if not name.endswith('/'):
+            files.add('/'.join(parts))
+        names.append(name)
+    if p != length or len(names) != count:
+        raise ValueError('the zip is damaged')
+    if files & folders:
+        raise ValueError(f'the zip has a file and a folder of one name: {min(files & folders)!a}')
+    if len(set(names)) != len(names):
+        raise ValueError('the zip has the same file twice')
+    return names
+
+
+def true_sizes(f, infos):
+    """Raises ValueError when one of these files of the zip f unpacks to another size than the zip says: Python's reader stops there or
+    says nothing, and the game refuses the zip."""
+    for i in infos:
+        if i.compress_type != zipfile.ZIP_DEFLATED:
+            continue
+        f.seek(i.header_offset + 26)
+        name, more = struct.unpack('<HH', f.read(4))
+        f.seek(name + more, 1)
+        d, left, got = zlib.decompressobj(-15), i.compress_size, 0
+        while left and not d.eof and got <= i.file_size:
+            block = f.read(min(left, 1 << 20))
+            left = left - len(block) if block else 0
+            while block and not d.eof and got <= i.file_size:
+                got += len(d.decompress(block, 1 << 20))
+                block = d.unconsumed_tail
+        if got <= i.file_size:
+            got += len(d.flush())
+        if got != i.file_size or not d.eof:
+            raise ValueError(f'the zip is damaged: {i.filename!a} has another size than it says')
+
+
+def unpack_game_files(path, folder):
+    """Unpacks the zip of a hosted mod's game files into folder. Only what the game unpacks itself: both install the same
+    entries."""
+    try:
+        if archive.kind_of(path) != 'zip':
+            raise ModError('archive.bad', detail='not a zip the game can unpack')
+        with open(path, 'rb') as f:
+            try:
+                names = plain_zip(f, os.path.getsize(path))
+            except ValueError as e:
+                raise ModError('archive.bad', detail=str(e)) from e
+        with zipfile.ZipFile(path) as z:
+            if names != [i.filename.replace('\\', '/') for i in z.infolist()] or any(i.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED) for i in z.infolist()):
+                raise ModError('archive.bad', detail='not a zip the game can unpack')
+        p = mod_layout.game_files_plan(archive.members(path, None))
+        wanted = {**{name: 'romfs/' + g for name, g in p.files.items()}, **p.root_files}
+        with open(path, 'rb') as f, zipfile.ZipFile(f) as z:
+            taken = [i for i in z.infolist() if i.filename in wanted or i.filename.replace('\\', '/') in wanted]
+            if sum(i.file_size for i in taken) > UNPACK_LIMIT:   # before they are read
+                raise ModError('mods.zip_too_big')
+            true_sizes(f, taken)
+        archive.extract(path, None, wanted, Path(folder), UNPACK_LIMIT)
+    except (archive.ArchiveError, mod_layout.LayoutError) as e:
+        raise ModError(e.id, **e.params) from e
+    except (zipfile.BadZipFile, zlib.error, NotImplementedError, ValueError, struct.error) as e:
+        raise ModError('archive.bad', detail=str(e)) from e
+
+
+def refuse_listed(entries, path):
+    """Raises ModError 'mods.zip_listed' for a file that is only the game files of a mod in the library (runtime/mod_files.c)."""
+    zips = {(z['size'], z['sha256'].lower()): e for e in entries if (z := game_zip(e))}
+    size, digest = file_hash(path, {size for size, _ in zips})
+    if (size, digest) in zips:
+        e = zips[size, digest]
+        raise ModError('mods.zip_listed', name=e.get('name', e['id']))
+
+
 def preview(dest, path, top=None, layout=None):
     """The mod_layout.Plan for the archive at path: which of its files go where, read against the install's game
     files. Raises ModError; 'layout.several' carries the choices for top."""
@@ -1096,11 +1327,14 @@ def unpack_romfs(path, folder, dest=None, plan=None, layout=None):
 
 # ---- operations ----------------------------------------------------------------------------------------------------
 
-def write_info(staged, kind, name, author='', version='', source='', group='', part='', includes=(), group_name=''):
+def write_info(staged, kind, name, author='', version='', source='', group='', part='', includes=(), group_name='',
+               no_coop=False, game_files=''):
     """<id>/library.ini: name, author, version and kind of an installed mod. The game's F1 menu writes the same file
     when it installs a mod (runtime/mod_library.c, write_library_ini), so each manager sees the other's installs.
     A part of a library entry also names the entry (group, and group_name for the game's Mods tab, which lists the
-    parts together under it), the part and the parts it contains (includes)."""
+    parts together under it), the part and the parts it contains (includes). no_coop: the
+    entry's page says it is not for co-op, kept for a mod whose own files don't say so (runtime/mod_catalog_known.h).
+    game_files: the SHA-256 of the zip a hosted mod has its game files from."""
     # the game keeps a value only when it fits its field (runtime/mod_library.c, ini_value; ModLibRow: name 96 bytes,
     # author 64, version 32, group 65, group_name 96, with the closing 0), so each is cut to fit in UTF-8 bytes, on a
     # character boundary; a value Cyrillic letters (2 bytes each) make long is cut, not dropped
@@ -1113,6 +1347,10 @@ def write_info(staged, kind, name, author='', version='', source='', group='', p
     rows = [('name', name), ('author', author), ('version', version), ('kind', kind), ('source', source)]
     if group:
         rows += [('group', group), ('group_name', group_name or group), ('part', part), ('includes', ','.join(includes))]
+    if no_coop:
+        rows.append(('coop', 'never'))
+    if game_files:
+        rows.append(('zip', game_files))
     text = ''.join(f'{k} = {clean(k, v)}\n' for k, v in rows)
     (staged / 'library.ini').write_text(text, encoding='utf-8', newline='\n')
     if source != 'folder':   # an install, with every other file in place: a record of them (copy_why)
@@ -1592,7 +1830,7 @@ def install(dest, entry, progress=None, file=None, layout=None, files=None, part
 def same_files(a, b):
     """Whether two readings of an entry list the same files."""
     listed = lambda e: ([(f['name'], f['sha256']) for f in e.get('files') or ()],
-                        [(p['mid'], p.get('url'), p['sha256']) for p in parts_of(e)])
+                        [(p['mid'], p.get('url'), p['sha256']) for p in parts_of(e)], [game_zip(e).get(k) for k in ('url', 'sha256')])
     return listed(a) == listed(b)
 
 
@@ -1675,7 +1913,7 @@ def install_part(dest, entry, part, path=None, progress=None, layout=None, plan=
         source = entry.get('homepage') or 'library'
         write_info(staged, 'romfs', name, entry.get('author', ''), entry.get('version', ''), source,
                    entry['id'] if part.get('id') else '', part.get('id', ''), part.get('includes', ()),
-                   entry.get('name') or entry['id'])
+                   entry.get('name') or entry['id'], no_coop=entry.get('no_coop', False))
         row = {'kind': 'romfs', 'version': entry.get('version', ''), 'name': name, 'source': source}
         if part.get('id'):
             row.update(group=entry['id'], part=part['id'])
@@ -1683,7 +1921,8 @@ def install_part(dest, entry, part, path=None, progress=None, layout=None, plan=
 
 
 def install_hosted(dest, entry, progress=None, replace=()):
-    """Installs or updates a mod hosted in the library: its files, each checked against the index."""
+    """Installs or updates a mod hosted in the library: its files, each checked against the index, and the game files of one
+    that has them in a zip."""
     mid, kind = entry['id'], entry['kind']
     root = mods_dir(dest)
     check_entry(root, entry, mid, entry.get('name', mid), replace)   # before anything is downloaded
@@ -1692,18 +1931,27 @@ def install_hosted(dest, entry, progress=None, replace=()):
         staged.mkdir()
         if not package_ok(entry):
             raise ModError('mods.index_format')
-        files = entry['files']
+        files, game = entry['files'], game_zip(entry)
         for i, f in enumerate(files):
             out = staged / f['name']
             out.parent.mkdir(parents=True, exist_ok=True)
             download(entry.get('base', LIBRARY) + entry['path'] + '/' + f['name'], f['size'], f['sha256'].lower(), out)
-            if progress:
+            if progress and not game:   # beside a zip these are small
                 progress(i + 1, len(files))
+        if game:   # last, since it is the large one; no name of a hosted file is one of what it holds (package_name)
+            copy = Path(tmp) / 'mod.download'
+            download(game['url'], game['size'], game['sha256'].lower(), copy, progress)
+            unpack_game_files(copy, staged)
         # the manifest is what makes it the kind the list says: the switch writes other lists for each
-        if not (data_only(staged) if kind == 'romfs' else (staged / 'mod.ini').is_file() or script_mod(staged)):
+        ini = (staged / 'mod.ini').is_file()
+        if game or any(is_game_patch(f['name']) for f in files):
+            whole = not ini and (staged / 'romfs').is_dir() and script_mod(staged) == (kind == 'lua')
+        else:
+            whole = data_only(staged) if kind == 'romfs' else ini or script_mod(staged)
+        if not whole:
             raise ModError('mods.index_format')
         write_info(staged, kind, entry.get('name', mid), entry.get('author', ''), entry.get('version', ''),
-                   entry.get('homepage') or 'library')
+                   entry.get('homepage') or 'library', no_coop=entry.get('no_coop', False), game_files=game.get('sha256', '').lower())
         row = {'kind': kind, 'version': entry.get('version', ''), 'name': entry.get('name', mid),
                'source': entry.get('homepage') or 'library'}
         place(root, mid, staged, check_entry(root, entry, mid, entry.get('name', mid), replace), row)   # again: it may have changed
@@ -1960,6 +2208,11 @@ def main(argv=None):
             for path in result['unknown']:
                 print(f'not a file of {args.id}: {path}', file=sys.stderr)
         elif args.cmd in ('add', 'add-zip'):
+            try:
+                listed = fetch_index(args.index)
+            except ModError:
+                listed = []   # no library to ask: the file is installed for what it is
+            refuse_listed(listed, args.zip)
             p = preview(args.dest, args.zip, args.top)
             english = english_catalog()
             for line in mod_layout.describe(p, lambda i, **k: english.get(i, i).format(**k)):

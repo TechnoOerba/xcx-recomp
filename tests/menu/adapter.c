@@ -10,6 +10,7 @@
 void f_700083aa70(Cpu *);void f_700066bee8(Cpu *);void f_7000838fc0(Cpu *);
 unsigned guard=1,feedback,transition,raw_calls,message_calls,shown;
 static int en,chosen;static int enabled(void){return en;}static void choose(void){++chosen;}
+static int opened,over;static int last_on(void){return 1;}static void opens(Cpu *c){(void)c;++opened;}static int ends(Cpu *c){(void)c;return over;}
 volatile int g_fnprof;const char rt_game_name[]="2.0.0";
 static uint8_t object[0x1600],other[0x1600];static uint64_t block;
 void fnprof_hit(uint64_t a,uint64_t b,uint64_t c){(void)a;(void)b;(void)c;}
@@ -34,9 +35,9 @@ int main(void){page(0x7002762000,8192);page(0x7001d57000,4096);uint8_t flag=1;ST
  ST64(view+0x680+0x10,0xdef);Cpu c;cpu(&c,view,stack);c.x[1]=1;c.x[2]=0;c.x[3]=(uint64_t)message;f_700066bee8(&c);assert(message_calls==1&&raw_calls==3);
  assert(mod_menu_request());assert(!mod_menu_request());rt_mod_menu_invalidate();assert(!mod_menu_take(&got));publish(MOD_FAULTED);initial(other);rt_mod_menu_install((uint64_t)other);assert(LD64((uint64_t)other+0x10c0)==parents);mod_menu_support(0);assert(!mod_menu_snapshot(&got));
  // The runtime's row (mod_menu_runtime_row): a block with it alone, its handler answers, its press; then both rows.
- ModMenuRow row={.label="Return to Squad Leader",.enabled=enabled,.choose=choose};mod_menu_runtime_row(&row);
+ ModMenuRow row={.label="Return to Squad Leader",.enabled=enabled,.choose=choose};mod_menu_runtime_row(MOD_MENU_ROW_RETURN,&row);
  initial(other);rt_mod_menu_install((uint64_t)other);uint64_t solo=block;assert(LD64((uint64_t)other+0x10c0)==solo&&solo!=parents);assert(LD32(solo+5*0x30+0x20)==6);
- uint64_t own=solo+0x180+5*0x30;assert(LD64(own)==0x7000838fcc&&LD64(own+8)==2&&LD16(own+0x10)==0x1256);assert(!strcmp((const char*)(solo+0x2d0+48),"Return to Squad Leader"));assert(!memcmp((void*)parents,original,sizeof original));
+ uint64_t own=solo+0x180+5*0x30;assert(LD64(own)==0x7000838fcc&&LD64(own+8)==2&&LD16(own+0x10)==0x1256);assert(!strcmp((const char*)(solo+0x300+48),"Return to Squad Leader"));assert(!memcmp((void*)parents,original,sizeof original));
  {Cpu r={0};r.x[0]=(uint64_t)other+1;r.x[1]=1;en=0;assert(rt_mod_menu_row(&r)&&r.x[0]==0);r.x[0]=(uint64_t)other+1;en=1;assert(rt_mod_menu_row(&r)&&r.x[0]==1);
   r.x[0]=(uint64_t)other+1;r.x[1]=0;assert(rt_mod_menu_row(&r)&&r.x[0]==1);r.x[0]=(uint64_t)other+1;r.x[1]=3;assert(rt_mod_menu_row(&r)&&r.x[0]==0);r.x[0]=(uint64_t)other;assert(!rt_mod_menu_row(&r));
   // op 1 as the list builder drew it: the guard (and any other asker) gets the drawn answer until the next build
@@ -45,14 +46,28 @@ int main(void){page(0x7002762000,8192);page(0x7001d57000,4096);uint8_t flag=1;ST
   r.x[30]=0x700083a34c;r.x[0]=(uint64_t)other+1;assert(rt_mod_menu_row(&r)&&r.x[0]==0);
   r.x[30]=0x700083b9e0;r.x[0]=(uint64_t)other+1;en=1;assert(rt_mod_menu_row(&r)&&r.x[0]==0);}
  {uint64_t o=(uint64_t)other,v=o+0x98;ST32(o+0x10b0,3);ST32(o+0xda8,1);ST32(o+0x1108,5);ST32(o+0x1190,5);ST32(o+0x1188,6);ST32(o+0x1160+5*4,5);ST64(o+0x1198,own);
-  assert(rt_mod_menu_label(v,1,5,0)==solo+0x2d0+48);assert(rt_mod_menu_message(v,1,solo+5*0x30+0x18,5*0x30,0x77)==solo+0x330+8);
+  assert(rt_mod_menu_label(v,1,5,0)==solo+0x300+48);assert(rt_mod_menu_message(v,1,solo+5*0x30+0x18,5*0x30,0x77)==solo+0x390+8);
   Cpu d={0};d.x[1]=1;d.x[30]=0x700083a34c;en=0;chosen=0;d.x[0]=o+1;rt_mod_menu_row(&d);assert(rt_mod_menu_select(o)&&!chosen);en=1;assert(rt_mod_menu_select(o)&&!chosen);d.x[0]=o+1;rt_mod_menu_row(&d);en=0;assert(rt_mod_menu_select(o)&&chosen==1);ST32(o+0x1190,4);assert(!rt_mod_menu_select(o));
   mod_menu_support(1);publish(MOD_LOADED);rt_mod_menu_install(o);uint64_t both=block;assert(both!=solo&&LD64(o+0x10c0)==both&&LD32(both+5*0x30+0x20)==7);
-  assert(LD64(both+0x180+5*0x30+8)==0&&LD64(both+0x180+6*0x30+8)==2);assert(!strcmp((const char*)(both+0x2d0),"Original label")&&!strcmp((const char*)(both+0x2d0+48),"Return to Squad Leader"));
-  ST32(o+0x1188,7);ST32(o+0x1160+5*4,5);ST32(o+0x1160+6*4,6);assert(rt_mod_menu_label(v,1,6,0)==both+0x2d0+48&&rt_mod_menu_label(v,1,5,0)==both+0x2d0);
+  assert(LD64(both+0x180+5*0x30+8)==0&&LD64(both+0x180+6*0x30+8)==2);assert(!strcmp((const char*)(both+0x300),"Original label")&&!strcmp((const char*)(both+0x300+48),"Return to Squad Leader"));
+  ST32(o+0x1188,7);ST32(o+0x1160+5*4,5);ST32(o+0x1160+6*4,6);assert(rt_mod_menu_label(v,1,6,0)==both+0x300+48&&rt_mod_menu_label(v,1,5,0)==both+0x300);
   en=1;ST32(o+0x1190,6);ST64(o+0x1198,both+0x180+6*0x30);chosen=0;assert(rt_mod_menu_select(o)&&chosen==1&&!mod_menu_take(&got));
   ST32(o+0x1190,5);ST64(o+0x1198,both+0x180+5*0x30);assert(rt_mod_menu_select(o)&&chosen==1&&mod_menu_take(&got));
   rt_mod_menu_install(o);assert(block==both&&LD64(o+0x10c0)==both);}
+ // A row with `ended` (Disconnect): last of three, its text the catalog's, its press the handler's op 6; the menu waits on op 4.
+ {ModMenuRow last={.text=UI_NATIVE_DISCONNECT,.enabled=last_on,.open=opens,.ended=ends};uint64_t o=(uint64_t)other,v=o+0x98,was=block;
+  mod_menu_runtime_row(MOD_MENU_ROW_DISCONNECT,&last);rt_mod_menu_install(o);uint64_t all=block,own=all+0x180+7*0x30;
+  assert(all!=was&&LD32(all+5*0x30+0x20)==8&&LD64(own)==0x7000838fcc&&LD64(own+8)==2<<1&&LD64(own-0x30+8)==1<<1&&LD64(own-0x60+8)==0);
+  ST32(o+0x1188,8);ST32(o+0x1160+7*4,7);ST32(o+0x1190,7);ST64(o+0x1198,own);
+  uint64_t text=rt_mod_menu_label(v,1,7,0);assert(text==all+0x300+2*48&&!strcmp((const char*)text,"Disconnect")&&rt_mod_menu_label(v,1,6,0)==all+0x300+48);
+  assert(rt_mod_menu_message(v,1,all+5*0x30+0x18,7*0x30,0x77)==all+0x390+16);
+  Cpu r={0};r.x[30]=0x700083a34c;r.x[0]=o+1;r.x[1]=1;en=0;assert(rt_mod_menu_row(&r)&&r.x[0]==0);r.x[0]=o+2;assert(rt_mod_menu_row(&r)&&r.x[0]==1);   // each row its own answer
+  r.x[30]=0x700083b9e0;r.x[0]=o+1;assert(rt_mod_menu_row(&r)&&r.x[0]==0);r.x[0]=o+2;assert(rt_mod_menu_row(&r)&&r.x[0]==1);
+  chosen=opened=0;assert(!rt_mod_menu_select(o)&&!chosen&&!opened);r.x[0]=o+2;r.x[1]=6;assert(rt_mod_menu_row(&r)&&r.x[0]==1&&opened==1);
+  over=0;r.x[0]=o+2;r.x[1]=4;assert(rt_mod_menu_row(&r)&&r.x[0]==0);over=1;r.x[0]=o+2;assert(rt_mod_menu_row(&r)&&r.x[0]==1);
+  r.x[0]=o+1;r.x[1]=6;assert(rt_mod_menu_row(&r)&&r.x[0]==1&&opened==1);r.x[0]=o+3;assert(!rt_mod_menu_row(&r));
+  mod_menu_runtime_row(MOD_MENU_ROW_RETURN,NULL);rt_mod_menu_install(o);assert(LD32(block+5*0x30+0x20)==7&&LD64(block+0x180+6*0x30+8)==2<<1);   // without the row before it
+  mod_menu_runtime_row(MOD_MENU_ROW_DISCONNECT,NULL);mod_menu_runtime_row(MOD_MENU_ROW_RETURN,&row);rt_mod_menu_install(o);assert(LD32(block+5*0x30+0x20)==7&&LD64(block+0x180+6*0x30+8)==1<<1);}
  // Rows of mods' pages in Intel's list (mod_screen.h): beside the Online rows, then alone; the Online rows as before.
  {extern int pages;extern int answered[3];uint64_t o=(uint64_t)other,v=o+0x98,intel=0x7002763140+4*0x30,kids=0x7002762f00;pages=2;
   uint64_t was=block;rt_mod_menu_install(o);assert(block==was);   // the Intel table isn't the checked one here: no row for a page, the Online rows stay
@@ -69,8 +84,8 @@ int main(void){page(0x7002762000,8192);page(0x7001d57000,4096);uint8_t flag=1;ST
   chosen=0;assert(!rt_mod_menu_select(o)&&!chosen);   // its press is the handler's (rt_mod_screen_row)
   for(int k=0;k<2;++k){Cpu r={0};r.x[0]=o+3+k;r.x[1]=6;assert(rt_mod_screen_row(&r)&&r.x[0]==42&&answered[0]==0&&answered[1]==k&&answered[2]==6);}
   {Cpu r={0};r.x[0]=o;r.x[1]=6;answered[1]=9;assert(!rt_mod_screen_row(&r)&&r.x[0]==o);for(int t=1;t<8;++t)if(t!=3&&t!=4){r.x[0]=o+t;assert(!rt_mod_screen_row(&r)&&r.x[0]==o+t&&answered[1]==9);}}   // 1 and 2 are other rows' marks
-  ST32(o+0x1108,5);assert(rt_mod_menu_label(v,1,6,0)==all+0x2d0+48&&rt_mod_menu_label(v,1,5,0)==all+0x2d0);
-  mod_menu_support(0);mod_menu_runtime_row(NULL);rt_mod_menu_install(o);assert(block!=all&&LD32(block+4*0x30+0x20)==8&&LD32(block+5*0x30+0x20)==5&&LD64(block+5*0x30+0x18)==0x7002762e10);
+  ST32(o+0x1108,5);assert(rt_mod_menu_label(v,1,6,0)==all+0x300+48&&rt_mod_menu_label(v,1,5,0)==all+0x300);
+  mod_menu_support(0);mod_menu_runtime_row(MOD_MENU_ROW_RETURN,NULL);rt_mod_menu_install(o);assert(block!=all&&LD32(block+4*0x30+0x20)==8&&LD32(block+5*0x30+0x20)==5&&LD64(block+5*0x30+0x18)==0x7002762e10);
   uint64_t two=block;pages=1;rt_mod_menu_install(o);assert(block!=two&&LD32(block+4*0x30+0x20)==7&&LD64(o+0x10c0)==block);   // one was turned off
   // the hook stands before the handler: a page's row never reaches it, another row does
   Cpu r;cpu(&r,o+3,stack);r.x[1]=0;f_7000838fc0(&r);assert(r.x[0]==42);cpu(&r,o,stack);r.x[1]=3;f_7000838fc0(&r);assert(r.x[0]==0);cpu(&r,o,stack);r.x[1]=1;f_7000838fc0(&r);assert(r.x[0]==1);
@@ -88,6 +103,6 @@ int main(void){page(0x7002762000,8192);page(0x7001d57000,4096);uint8_t flag=1;ST
   for(uint64_t t=2;t<4;++t){Cpu r;cpu(&r,o+t,stack);r.x[1]=6;f_7000838fc0(&r);assert(r.x[0]==(t==2?43:42));}   // both hooks stand there, each for its own rows
   feats=0;rt_mod_menu_install(o);assert(block!=full&&LD32(block+4*0x30+0x20)==8);   // Feats was turned off, the pages stay
   pages=0;}
- mod_menu_runtime_row(NULL);
+ mod_menu_runtime_row(MOD_MENU_ROW_RETURN,NULL);
  puts("menu adapter: mods' pages beside the Online rows and alone, runtime row alone and beside the mod row, its handler answers and press; disabled five rows, immutable six, originals intact, selection guards, owner fault, labels/refresh, cancellation, X19-X30/SP passed");
 }

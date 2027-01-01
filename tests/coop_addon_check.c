@@ -1710,7 +1710,7 @@ static void test_exit(void) {
     others_free();
 }
 
-// The F1 menu's Leave the squad: what it is told of the squad, and that the poll leaves for it as the details screen's
+// The main menu's Disconnect: what it is told of the squad, and that the poll leaves for it as the details screen's
 // Leave does.
 static void test_menu_leave(void) {
     new_run("1", NULL, NULL);

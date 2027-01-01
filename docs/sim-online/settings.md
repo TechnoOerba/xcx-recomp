@@ -11,8 +11,7 @@ In the F1 menu, **Game** tab, **Online** group, and in `xcx.ini`, section `[game
 | Port | `coop_port` | `0` to `65535` | unset | to the next room you create or join |
 | Address | `coop_address` | up to three addresses | unset | to the next room you create or join |
 
-The four co-op rows need Online mode Co-op or Hybrid. **Leave the squad**, under them, works in any mode
-while you are in one, except in split screen. [Playing co-op with friends](../coop-with-friends.md) says what to set.
+The four co-op rows need Online mode Co-op or Hybrid. [Playing co-op with friends](../coop-with-friends.md) says what to set.
 Two players on one PC have a group of their own below, **Split screen** ([split screen](../split-screen.md)).
 
 ![The Online mode row in the F1 menu's Game tab.](../images/sim-online-mode-row.webp)

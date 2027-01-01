@@ -42,7 +42,7 @@ The eight main rows, with the number of children:
 | Party | 9 | 7 shown on a new save; the two Skell rows are hidden until the game's Skell flag (see below) is set |
 | Missions, Map, Active Members | none | open their screen |
 | Intel | 6 | children at `0x2762f00` (span `0x2762d90`), Achievements last; the Feats mod appends a seventh, Feats, and mods' pages ([mod-screens.md](mod-screens.md)) add up to two rows after it |
-| Online | 5 | the mod menu appends a row when it is built in and a page is registered, and one for the runtime's own row (co-op's Return to Squad Leader, [sim-online/world.md](sim-online/world.md) "The range") |
+| Online | 5 | the mod menu appends a row when it is built in and a page is registered, and two for the runtime's own rows: co-op's Return to Squad Leader ([sim-online/world.md](sim-online/world.md) "The range") and Disconnect ([sim-online/addon.md](sim-online/addon.md) "Disconnect") |
 | Save | none (see menu-load-game.md: it becomes the Data row with two children) | opens the Save screen |
 | System | 6 | has the red new-item dot |
 
@@ -88,6 +88,22 @@ Labels are message ids looked up in message table `0x100`: `table = 0x34bbb0(0x1
 the game has a "Save", a "Load Game" (the title's and the Load screen's title), and a combined "Save and Load" title, but no
 plain "Data" or "Load" (menu-load-game.md says how the two labels are written). `0x917160(widget, {table, id})` sets a label from a table and an id; `0x91720c` sets one from a
 raw UTF-8 string (the mod menu uses it).
+
+## The confirm box
+
+The game's question box is opened with `0x929fdc(manager, box)`, the manager being the word at `0x1dc1410`. The box is
+0x330 bytes and is copied, so it can be let go of right after. `0x5bc920(box)` makes an empty one.
+
+| Offset | Meaning |
+| --- | --- |
+| `+0x08` | up to seven choices of 0x68 bytes: two texts of 0x30 bytes, a byte at `+0x60` (0) and a word at `+0x64` (-1) |
+| `+0x2e0` | the number of choices |
+| `+0x2e8` | the question, a text |
+
+A text is set from a message with `0x9262a0(text, {table, id})` or from UTF-8 with `0x9262cc(text, string)`, which takes a
+copy; `0x926214(text)` frees it. `0x5bc9a8(box, table, id, 0, -1)` adds a choice from a message. Ask for the answer each
+frame with `0x92a0d4(manager)`: 0 while the box is up, then the choice from 1 on, or -1 for B. Then `0x92a0a4(manager)` ends
+it. `runtime/coop_disconnect.c` uses it with text of its own.
 
 ## Save and Load requests
 

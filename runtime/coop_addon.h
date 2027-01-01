@@ -14,7 +14,7 @@ void coop_addon_init(void);
 int coop_addon_registered(void);
 // 1 from the moment a room is asked for until its end was told, also while it is made again. Any thread; takes no lock.
 int coop_addon_in_room(void);
-// The squad as the F1 menu's Leave the squad row sees it. Any thread; takes no lock.
+// The squad as the main menu's Disconnect row sees it (coop_disconnect.c). Any thread; takes no lock.
 enum {
     COOP_SQUAD_NONE,    // in no squad, or a card still waits for one
     COOP_SQUAD_JOINED,  // the room is another game's

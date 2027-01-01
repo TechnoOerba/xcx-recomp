@@ -8,6 +8,7 @@
 
 #include "coop_addon.h"
 #include "coop_bosses.h"
+#include "coop_disconnect.h"
 #include "coop_enemies.h"
 #include "coop_facial.h"
 #include "coop_guest.h"
@@ -264,7 +265,7 @@ int coop_game_register(const char *owner) {
     if (registered) return 1;
     registered = coop_provider_register() && coop_topic_register() && coop_start_register() &&
                  coop_players_register() && coop_enemies_register();
-    if (registered) answers(owner), mod_menu_runtime_row(&back), toast_owner = owner;
+    if (registered) answers(owner), mod_menu_runtime_row(MOD_MENU_ROW_RETURN, &back), coop_disconnect_register(), toast_owner = owner;
     return registered;
 }
 

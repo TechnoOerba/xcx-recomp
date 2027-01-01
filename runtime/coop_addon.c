@@ -95,7 +95,7 @@ static struct {
     atomic_int opening;     // begin is at it: up before it asks whether a mod keeps the room out (mod_room.h)
 } g;
 
-// The F1 menu's Leave the squad: what it reads (COOP_SQUAD_, written under the lock), and what it asks of the next poll.
+// The main menu's Disconnect: what it reads (COOP_SQUAD_, written under the lock), and what it asks of the next poll.
 static atomic_int squad, leave_asked;
 
 // The leave at the game's end (coop_addon_exit). Not in `g`: the thread serves every room of the process.

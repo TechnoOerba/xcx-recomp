@@ -101,7 +101,8 @@ static Scratch *scratch;
 static atomic_int on;                   // a session has begun: the hook looks further
 static uint64_t thread, controller;
 static unsigned own_station, owner_station;
-static atomic_uint stations_in;         // byte e: the station whose game has the character in party entry e; 0: this one, or nobody
+static atomic_uint stations_in;         // byte e: the station whose game has the character in party entry e, and its entry there << 4; 0: this one, or nobody
+static struct { unsigned row; uint64_t since; } cued[ENTRIES];     // the soul voice each entry's character was told to say (0: none)
 static atomic_uint held_now;            // the entries held, for the main menu's question from any thread
 static Body bodies[BODIES];             // [station] for a player, [STATIONS + entry] for a companion; 0 unused
 #define BODY_EACH(b) for (Body *b = bodies + 1; b < bodies + BODIES; b++)
@@ -183,6 +184,7 @@ static void clear(void) {
     memset(companion_reports, 0, sizeof companion_reports), own_companions_ride = 0;
     memset(companions, 0, sizeof companions);
     memset(levels, 0, sizeof levels);
+    memset(cued, 0, sizeof cued);
     dressed = 0;
     world = 0;
 }
@@ -729,13 +731,74 @@ static void stations_set(void) {
     unsigned in = 0;
     BODY_EACH(b)
         if (b->entry && b->entry < ENTRIES && (b->state == BUILDING || b->state == SHOWN))
-            in |= (b->from ? owner_station : b->station) << 8 * b->entry;
+            in |= ((b->from ? owner_station : b->station) | b->from << 4) << 8 * b->entry;
     atomic_store_explicit(&stations_in, in, memory_order_release);
 }
+static unsigned stands_in(uint32_t entry) {     // stations_in's byte
+    return entry < ENTRIES ? atomic_load_explicit(&stations_in, memory_order_acquire) >> 8 * entry & 0xff : 0;
+}
 void rt_coop_record_station(Cpu *c) {
-    uint32_t entry = (uint32_t)c->x[1];
-    unsigned station = entry < ENTRIES ? atomic_load_explicit(&stations_in, memory_order_acquire) >> 8 * entry & 0xff : 0;
+    unsigned station = stands_in((uint32_t)c->x[1]) & 0xf;
     if (station) c->x[0] = station;
+}
+
+// Soul voices. The owner's game picks who says one, and when. Another game asks for it with a record that names the
+// character and what happened (0x14, sent at main+0x95b48), and the owner tells the character's own game to say the line
+// with one that names the character and the line (0x15, at main+0x6a274). Both name it by party entry, which in a mission
+// is the same on every game. Here each game's own player is in its entry 0, so a joined player's request would name the
+// owner's player. In a session the records carry the character's station << 8 and its entry in that station's game
+// instead, with a mark, and the receiver turns that into the entry the character has here. A number without the mark is
+// an older build's party entry: it is not used, as it would be somebody else.
+_Static_assert(STATIONS < 16 && ENTRIES <= sizeof(unsigned), "stations_in has a byte for each entry");
+#define VOICE_MARK 0x564f0000u
+static int stands_ours(uint32_t entry) {    // this game's player, or a companion the others see: not one of the entries held
+    return !entry || (entry < ENTRIES && own_station == owner_station &&
+                      !(atomic_load_explicit(&held_now, memory_order_acquire) >> entry & 1));
+}
+int rt_coop_voice_send(Cpu *c) {
+    uint32_t entry;
+    if (!atomic_load_explicit(&on, memory_order_acquire) || !coop_read(c->x[4], &entry, sizeof entry)) return 0;
+    unsigned there = stands_in(entry);
+    uint32_t name = there ? (there & 0xf) << 8 | there >> 4 : stands_ours(entry) ? own_station << 8 | entry : 0;
+    if (name) *(volatile uint32_t *)(uintptr_t)c->x[4] = VOICE_MARK | name;
+    // Nobody the others know: a character on its way out, or a story member that a joined game keeps, which only that
+    // game shows. The owner has no such character, so nobody could pick a line for it.
+    return !name;
+}
+void rt_coop_voice_taken(Cpu *c) {
+    if (!atomic_load_explicit(&on, memory_order_acquire)) return;
+    uint32_t name = (uint32_t)c->x[1] ^ VOICE_MARK, station = name >> 8, from = name & 0xff, entry = ENTRIES;   // no entry: the game does nothing
+    if (station && station == own_station) {
+        if (stands_ours(from)) entry = from;
+    } else if (station && station < 16 && from < ENTRIES) {
+        for (unsigned e = 1; e < ENTRIES; e++)
+            if (stands_in(e) == (station | from << 4)) entry = e;
+    }
+    c->x[1] = entry;
+}
+
+// The owner's game marks a line as asked for (state 1) until its character says it or its player misses the ring, and
+// picks no line for anybody meanwhile. It sets no limit for an answer that never comes: the character's game is loading,
+// or is an older build's. Such a line is given up with the game's own cancel (main+0x96e30: the line waits before it is
+// picked again). The limit is well above the time a ring stays up, which is under 2 s, and about 4 s with the "Slower Soul
+// Voice Prompts" cheat.
+#define VOICES COOP_MAIN(0x1e0b150)
+enum { VOICE_TABLE = 8, VOICE_TABLE_SIZE = 0x410, VOICE_ROWS = 16, VOICE_ROW_SIZE = 0x28, VOICE_STATE = 0x34, VOICE_ASKED = 1,
+       VOICE_MS = 8000 };
+static void voices_unsaid(Cpu *c) {
+    uint64_t voices = coop_u64(VOICES, 0);
+    if (own_station != owner_station || !coop_pointer(voices)) return;
+    for (unsigned e = 0; e < ENTRIES; e++) {
+        uint64_t table = voices + VOICE_TABLE + VOICE_TABLE_SIZE * e;
+        unsigned row = coop_u32(table, 0) ? VOICE_ROWS : 0;
+        while (row && coop_u32(table, VOICE_ROW_SIZE * row + VOICE_STATE) != VOICE_ASKED) row--;
+        if (row != cued[e].row) {
+            cued[e].row = row, cued[e].since = plat_now_ms();
+        } else if (row && plat_now_ms() - cued[e].since >= VOICE_MS) {
+            coop_call(c, COOP_MAIN(0x96e30), voices, e, row, 0, 0);
+            cued[e].row = 0;
+        }
+    }
 }
 
 void coop_players_join(unsigned station) {
@@ -1632,6 +1695,7 @@ static void level_follow(Cpu *c, const Body *b) {
 void coop_players_update(Cpu *c, uint64_t actor) {
     if (party_gone()) return;
     list_keep();
+    voices_unsaid(c);
     if (!actor || !objects_ours()) return;
     own_update(c, actor);
     if (!own.handle) return;

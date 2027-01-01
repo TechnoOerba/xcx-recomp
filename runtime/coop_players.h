@@ -61,6 +61,10 @@ int rt_coop_record_queue(Cpu *c);
 int rt_coop_record_publish(Cpu *c);
 // After the game looked up the station a record about the character in party entry w1 goes to: x0 is that character's game.
 void rt_coop_record_station(Cpu *c);
+// A soul voice's request or cue is about to be sent (x4: its data): the character is named for every game; 1 to leave it out.
+int rt_coop_voice_send(Cpu *c);
+// One has come: w1, the character's name, becomes its party entry here.
+void rt_coop_voice_taken(Cpu *c);
 // Before the game builds a party member again because its gear changed.
 void rt_coop_player_dressed(Cpu *c);
 // Before the game writes a save.

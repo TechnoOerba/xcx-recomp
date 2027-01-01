@@ -59,7 +59,7 @@ typedef struct {
     int walk_part;                     // where hits land on the way, also straight in: its own order's
     // the foe the member is kept on
     uint32_t foe;
-    int hold_tag, hold_at, seen, cmd_wait;      // hold_at: its index in this question; seen: its order came back in this question; cmd_wait: a battle command has the target
+    int hold_tag, hold_at, seen, holds, cmd_wait;      // hold_at: its index in this question; seen: its order came back in this question; holds: an ORDER_HOLD has taken in it; cmd_wait: a battle command has the target
     uint16_t cmds;                     // the battle commands at the last look
     uint64_t cmd_ns;                   // a new one has the target until then
     uint64_t lease_ns;
@@ -190,6 +190,7 @@ static int waiting(Cpu *c, Drive *d, uint64_t now) {
     const int current = is_current(d, d->act, d->slot), queued = is_queued(d);
     if (spent || (current && !queued && !d->walk && !(d->again && rd32(d->ai + SQUAD_AI_QUEUED)))) {
         d->used++;
+        if (art) squad_position_used(d->ai, d->art);
         if (!d->walk) d->recent[d->recent_at].outcome = SQUAD_USED;
         if (tracing)
             rt_log("squad choice: pc %d tag %d used: act %d slot %d %s (%.2f s after; %d used, %d thrown)", d->row, d->tag, d->act, d->slot, spent ? "is recharging" : "is the current act",
@@ -336,8 +337,8 @@ static int carry(Cpu *c, Drive *d, const SquadFight *f, SquadSelf *s, const Squa
         if (tp < FULL_TP || rd32(d->ai + SQUAD_AI_ACT) == SQUAD_ACT_OVERDRIVE || !squad_ai_overdrive_ready(c, d->actor)) return 0;
         return queue(c, d, SQUAD_ACT_OVERDRIVE, 0, 0, o->tag, 0, now), 1;
     case ORDER_HOLD:
-        // an art's own foe goes first, on the way there and while the art waits for its side, also when that order is below this one
-        if (foe && !((d->walk || d->steer_tag) && d->bound && d->bound != foe) && (!d->side || d->side == foe) && (!d->side_was || d->side_was == foe)) keep_on(c, d, foe, o->tag, now);
+        // the first that stands counts: a later one would only pull them back and forth. An art's own foe goes first, on the way there and while the art waits for its side, also when that order is below this one
+        if (foe && !d->holds && !((d->walk || d->steer_tag) && d->bound && d->bound != foe) && (!d->side || d->side == foe) && (!d->side_was || d->side_was == foe)) d->holds = keep_on(c, d, foe, o->tag, now);
         return 0;
     case ORDER_ATTACK: return !foe || d->side || keep_on(c, d, foe, o->tag, now) || d->cmd_wait;
     case ORDER_GAME: case ORDER_GAME_NO_TP:
@@ -465,7 +466,7 @@ static int ask(Cpu *c, Drive *d, const SquadMember *m, int request) {
         }
         d->owner = (uint8_t)who;
         if (ok && tracing) say_answer(d, &a);
-        d->driven = (uint8_t)ok, d->mine = a.mine, d->game = 0, d->far_slot = -1, d->seen = 0, d->read_for = target_of(d);
+        d->driven = (uint8_t)ok, d->mine = a.mine, d->game = 0, d->far_slot = -1, d->seen = d->holds = 0, d->read_for = target_of(d);
         d->side_was = 0;
         for (int i = 0; ok && d->side && i < a.n && i < SQUAD_ORDERS; i++)   // (only while an order for an art there comes back)
             if (a.order[i].kind == ORDER_ART && names(&f, &a.order[i], d->side)) d->side_was = d->side;

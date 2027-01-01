@@ -14,7 +14,7 @@ static uint32_t far_at[2];   // palette slots out of reach at each foe
 static uint32_t barred;      // palette slots with something else in the way
 static uint32_t objections, blocked, logged;   // blocked: palette slots with an objection of their own
 static int recast = 1, tp = 3000, asked_n, active, elsewhere, take = 1, sees = 1, inside;
-static int go = 1, rounds, sides, place_art, place_ahead, place_queued, place_kept, place_walks, reached, dropped, od_ready = 1, foe_ok = 1, fighting = 1, down, break_part = 3;
+static int go = 1, rounds, sides, place_art, place_ahead, place_queued, place_used, place_kept, place_walks, reached, dropped, od_ready = 1, foe_ok = 1, fighting = 1, down, break_part = 3;
 static float away = 20;
 static int turns;   // how often the target was set
 static uint8_t foe_flags;   // the second foe's
@@ -72,6 +72,7 @@ int squad_position_ask(uint64_t a, uint64_t me, int art, int ahead) {   // arts 
     return go || ahead;
 }
 void squad_position_queued(uint64_t a, uint64_t me, int art) { (void)a, (void)me, place_queued = art; }
+void squad_position_used(uint64_t a, int art) { (void)a, place_used = art; }
 void squad_position_keep(uint64_t a, uint64_t me, int art, int walks) { (void)a, (void)me, place_kept = art, place_walks = walks; }
 void squad_position_reach(uint64_t a) { (void)a, reached++; }
 void squad_position_drop(uint64_t a) { (void)a, dropped++; }
@@ -86,7 +87,7 @@ static void fresh(void) {
     m = (SquadMember){.ai = (uint64_t)(uintptr_t)ai, .actor = (uint64_t)(uintptr_t)actor, .row = 12, .pos = 1, .kind = SQUAD_ON_FOOT, .fighting = 1};
     AT(ai, SQUAD_AI_RESCUE) = (uint32_t)-1, AT(actor, 0x138) = 101;
     away = 20, go = od_ready = foe_ok = fighting = 1, break_part = 3;
-    rounds = sides = place_art = place_ahead = place_queued = place_kept = place_walks = reached = dropped = down = 0;
+    rounds = sides = place_art = place_ahead = place_queued = place_used = place_kept = place_walks = reached = dropped = down = 0;
     objections = blocked = barred = far_at[0] = far_at[1] = foe_flags = 0, turns = 0, foe_n = 2, recast = 1, tp = 3000, asked_n = elsewhere = inside = 0, take = sees = 1;
     answers(0, (SquadOrder){0}, (SquadOrder){0});
 }
@@ -329,6 +330,13 @@ int main(void) {
     fresh(), answers(1, stay, NONE), ticks(10), AT(ai, SQUAD_AI_ORDERS) = SQUAD_ORDER_FOCUS, AT(actor, 0x138) = 101, ticks(200);
     CHECK(!d->foe && AT(actor, 0x138) == 101, "Concentrate fire! has it for as long as it stands");
 
+    // of several holds the first that stands counts, and nobody is pulled back and forth
+    const SquadOrder hold_a = {.tag = 1, .kind = ORDER_HOLD, .foe = 1}, hold_b = {.tag = 2, .kind = ORDER_HOLD, .foe = 0};
+    fresh(), answers(3, hold_a, hold_b), answer.order[2] = hold_a, answer.order[2].tag = 3, ticks(10), turns = 0, ticks(100);
+    CHECK(d->foe == 102 && d->hold_tag == 1 && !turns, "the first hold, once (%d)", turns);
+    foe_flags = FOE_DOWN, ticks(20);
+    CHECK(d->foe == 101 && d->hold_tag == 2, "its foe is down: the next one");
+
     // an order for another foe is judged by what stands in the way there
     const SquadOrder hold1 = {.tag = 5, .kind = ORDER_HOLD, .foe = 1}, b2 = {.tag = 8, .kind = ORDER_ART, .foe = 1, .slots = 1 << 2}, a5 = {.tag = 9, .kind = ORDER_ART, .foe = 0, .slots = 1 << 5};
     fresh(), answers(2, hold1, ART2), far_at[1] = 1 << 2, ticks(10);
@@ -506,7 +514,11 @@ int main(void) {
     go = 1, ticks(10);
     CHECK(d->pend && place_queued == 52, "there: used, and told");
     ticks(1);
-    CHECK(place_kept == 52 && !place_walks, "and it keeps to that side while the art waits");
+    CHECK(place_kept == 52 && !place_walks && !place_used, "and it keeps to that side while the art waits");
+    recast = 0, ticks(1);
+    CHECK(!d->pend && place_used == 52, "told as it goes off, too");
+    fresh(), answers(1, ART2, NONE), ticks(10), ticks(250);
+    CHECK(d->thrown && place_queued == 52 && !place_used, "given up in the queue: not used");
     fresh(), recast = 0, answers(1, (SquadOrder){.tag = 3, .kind = ORDER_STAND, .foe = -1, .slots = 1 << 3}, NONE), ticks(10);
     CHECK(!d->pend && place_art == 53 && place_ahead == 1, "ahead of time while it recharges");
     fresh(), objections = SQUAD_OUT_OF_REACH, answers(1, ART2, NONE), go = 0, ticks(10);

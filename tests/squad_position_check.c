@@ -322,6 +322,80 @@ static void chosen(void) {
     }
     later(0.2), squad_position_round(AI, BACK);
     CHECK(squad_position_ask(AI, ME_, 145, 0), "it waits for more than 5 s");
+    fresh(), stand(0, 5);   // two arts for a side that ask in turn: their times run side by side
+    for (int i = 0; i < 49; i++) {
+        squad_position_round(AI, BACK);
+        CHECK(!squad_position_ask(AI, ME_, i & 1 ? 74 : 145, 0), "two in turn: given up after %.1f s", i * 0.1);
+        later(0.1);
+    }
+    later(0.2), squad_position_round(AI, BACK);
+    CHECK(squad_position_ask(AI, ME_, 145, 0), "two in turn wait for more than 5 s");
+    later(59), squad_position_round(AI, BACK);
+    CHECK(squad_position_ask(AI, ME_, 145, 0), "less than 60 s in which nobody asks start the wait again");
+    later(61), squad_position_round(AI, BACK);
+    CHECK(!squad_position_ask(AI, ME_, 145, 0), "more than 60 s in which nobody asks don't");
+    for (int i = 0; i < 52; i++) later(0.1), squad_position_round(AI, BACK), squad_position_ask(AI, ME_, 145, 0);
+    stop_all(), squad_position_round(AI, BACK);
+    CHECK(!squad_position_ask(AI, ME_, 145, 0), "a wait outlives a change of the switch");
+    fresh(), stand(0, 5);   // others play for 6 s at a time, and nobody asks meanwhile; each of those counts for 0.5
+    for (int i = 0; i < 11; i++) {
+        squad_position_round(AI, BACK);
+        CHECK(!squad_position_ask(AI, ME_, 145, 0), "a pause counts as waiting in full");
+        squad_position_queued(AI, ME_, 28), squad_position_used(AI, 28), later(6);
+    }
+    squad_position_round(AI, BACK);
+    CHECK(squad_position_ask(AI, ME_, 145, 0), "arts that play meanwhile start the wait again");
+    squad_position_queued(AI, ME_, 145), later(0.5), squad_position_round(AI, BACK);
+    CHECK(squad_position_ask(AI, ME_, 145, 0), "queued and dropped before it began: it waits again");
+    squad_position_queued(AI, ME_, 145), PUT(uint32_t, arts_, 0x512c, 0), PUT(uint32_t, arts_, 0x38, 145), tick();   // the game's own AI uses it
+    PUT(uint32_t, arts_, 0x512c, 0xffffffffu), later(0.5), squad_position_round(AI, BACK);
+    CHECK(!squad_position_ask(AI, ME_, 145, 0), "used by the game's own AI, it has no wait of its own next time");
+    fresh(), stand(0, 5);   // always asked after another, whose walk stands each round
+    for (int i = 0; i < 52; i++) {
+        if (i == 30) squad_position_used(AI, 145);   // (that one went off and waits anew)
+        squad_position_round(AI, BACK);
+        CHECK(!squad_position_ask(AI, ME_, 145, 0), "the first waits");
+        if (i < 50) CHECK(!squad_position_ask(AI, ME_, 74, 0), "the second let go after %.1f s", i * 0.1);
+        if (i == 51) CHECK(squad_position_ask(AI, ME_, 74, 0), "behind another's walk it waits for more than 5 s");
+        later(0.1);
+    }
+    fresh(), stand(0, 5);   // a whole palette of them
+    for (int k = 0; k < 8; k++) sides[200 + k] = BACK;
+    for (int i = 0; i < 52; i++, later(0.1))
+        for (int k = 0; k < 8; k++) squad_position_round(AI, BACK), squad_position_ask(AI, ME_, 200 + k, 0);
+    for (int k = 0; k < 8; k++) {
+        squad_position_round(AI, BACK);
+        CHECK(squad_position_ask(AI, ME_, 200 + k, 0), "art %d of eight waits for more than 5 s", k);
+    }
+    for (int k = 0; k < 8; k++) sides[200 + k] = 0;
+    fresh(), stand(0, 5);   // another art goes off late in a wait
+    for (int i = 0; i < 48; i++) squad_position_round(AI, BACK), squad_position_ask(AI, ME_, 145, 0), later(0.1);
+    squad_position_queued(AI, ME_, 28), squad_position_used(AI, 28), later(0.4), squad_position_round(AI, BACK);
+    CHECK(!squad_position_ask(AI, ME_, 74, 0), "a later art has its own wait, not the rest of that one");
+    fresh(), stand(0, 5);   // given up, and never used
+    for (int i = 0; i < 52; i++) squad_position_round(AI, BACK), squad_position_ask(AI, ME_, 145, 0), later(0.1);
+    squad_position_round(AI, BACK);
+    CHECK(squad_position_ask(AI, ME_, 145, 0), "that one doesn't wait again");
+    squad_position_round(AI, BACK);
+    CHECK(!squad_position_ask(AI, ME_, 74, 0), "another does, once");
+    for (int i = 0; i < 52; i++) {   // both asked each time, and the first one is never used
+        squad_position_round(AI, BACK);
+        CHECK(squad_position_ask(AI, ME_, 145, 0), "given up, it waits again while another does");
+        if (i < 48) CHECK(!squad_position_ask(AI, ME_, 74, 0), "the other waits for %.1f s only", i * 0.1);
+        later(0.1);
+    }
+    squad_position_round(AI, BACK);
+    CHECK(squad_position_ask(AI, ME_, 145, 0) && squad_position_ask(AI, ME_, 74, 0), "two that can't get there keep each other waiting");
+    fresh(), stand(0, 5);   // two in turn, and one for anywhere goes off every 2 s
+    for (int i = 0; i < 52; i++) {
+        if (i % 20 == 19) squad_position_queued(AI, ME_, 28), squad_position_used(AI, 28);
+        squad_position_round(AI, BACK), squad_position_ask(AI, ME_, i & 1 ? 74 : 145, 0), later(0.1);
+    }
+    squad_position_round(AI, BACK);
+    CHECK(squad_position_ask(AI, ME_, 145, 0), "an art for anywhere starts the others' waits again");
+    squad_position_used(AI, 145), squad_position_round(AI, BACK);   // used: it has a wait again, the other none
+    CHECK(squad_position_ask(AI, ME_, 74, 0), "the other's wait started again as this one was used");
+    CHECK(!squad_position_ask(AI, ME_, 145, 0), "used, it has no wait of its own next time");
     // ahead of time: to the side's middle, and nothing waits
     fresh(), stand(100, 4), squad_position_round(AI, BACK);
     CHECK(squad_position_ask(AI, ME_, 145, 1) && now_wanted() == (BACK | MIDDLE), "not on its way while the art recharges");

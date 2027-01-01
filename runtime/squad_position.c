@@ -56,6 +56,8 @@ enum { ARTS = 2048, WANTS = 4, MEMBERS = 8 };
 #define PI_F 3.14159265f
 #define LIVE_NS 400000000ull
 #define WAIT_NS 5000000000ull    // an art waits this long for its side, then it is used from wherever the member stands
+#define PAUSE_NS 500000000ull    // more than this between two questions about it isn't counted: another art plays, and the member can't walk
+#define FORGET_NS 60000000000ull // not asked about for so long, its next wait is a new one (arts before it in the answer may keep it from that for 20 s)
 #define START_NS 4000000000ull   // sent again and not started by then: given up
 
 static uint8_t sides[ARTS];      // by art: BACK, SIDE, 0 anywhere
@@ -304,8 +306,7 @@ typedef struct {
     // asked by whoever picks the arts
     int sides;               // of all the arts it may pick
     int walks;               // this round: 1 ahead of time, 2 an art waits
-    int art;                 // the art that waits, since when, last asked
-    uint64_t since, asked;
+    struct { int art; uint64_t waited, asked; } wait[8];   // the arts that wait for their side (a palette has eight): how long so far, last asked about
     int kept;                // the queued art, when it was queued from its side
     uint64_t kept_ns;
     int said[2], said_keep;  // the trace: what was logged already
@@ -346,31 +347,41 @@ void squad_position_round(uint64_t ai, int all) {
     p->walks = 0, p->sides = all;
 }
 
+// An art waits for its side: 1 once it has for WAIT_NS. Each by the time it has waited itself, also behind another's walk and whatever goes
+// off meanwhile: with one clock for all, or one that began again at a pause, arts that can't get to their sides were never used.
+static int waited(Place *p, int art, uint64_t now) {
+    int k = 0;
+    for (int i = 0; i < 8; i++) {
+        if (p->wait[i].art == art) { k = i; break; }
+        if (p->wait[i].asked < p->wait[k].asked) k = i;   // (a free one, or else the one not asked about for longest)
+    }
+    const uint64_t since = now - p->wait[k].asked;
+    if (p->wait[k].art != art || since > FORGET_NS) p->wait[k].art = art, p->wait[k].waited = 0;
+    else p->wait[k].waited += since < PAUSE_NS ? since : PAUSE_NS;
+    p->wait[k].asked = now;
+    return p->wait[k].waited > WAIT_NS;
+}
+
 int squad_position_ask(uint64_t ai, uint64_t me, int art, int ahead) {
     const int side = squad_position_side(art);
-    const uint64_t foe = side ? foe_of(me) : 0, now = kern_now_ns();
+    const uint64_t foe = side ? foe_of(me) : 0;
     if (!foe || faces(foe, me)) return 1;
     Place *p = of(ai);
-    if (p->walks == 2 || (p->walks == 1 && ahead)) return ahead || place(foe, me) == side;   // an earlier art's walk stands this round, but one that is right from here may go off
+    const int there = place(foe, me) == side, over = !ahead && !there && waited(p, art, kern_now_ns());
+    if (p->walks == 2 || (p->walks == 1 && ahead)) return ahead || there || over;   // an earlier art's walk stands this round, but one that is right from here may go off
     const int where = p->sides == (BACK | SIDE) ? side | BOTH : side;
-    if (place(foe, me) == side) {   // there: an art that still recharges keeps the member there, so that no later one pulls them away
+    if (there) {   // an art that still recharges keeps the member there, so that no later one pulls them away
         if (ahead) p->walks = 1, want_side(ai, where | MIDDLE);
         return 1;
     }
-    if (!ahead) {
-        if (p->art != art || now - p->asked > 1000000000ull) {
-            if (too_long(foe, me, side)) return 1;
-            p->art = art, p->since = now;
-        }
-        p->asked = now;
-        if (now - p->since > WAIT_NS) {
-            if (trace && p->said[0] != -art)
-                rt_log("positioning: pc %d art %d: no way to its %s in %.0f s, used from %.0f degrees %.3f s", pc_of(me), art, side_name(side), (double)WAIT_NS / 1e9,
-                       (double)degrees(foe, me), secs());
-            p->said[0] = -art;
-            return 1;
-        }
+    if (over) {
+        if (trace && p->said[0] != -art)
+            rt_log("positioning: pc %d art %d: no way to its %s in %.0f s, used from %.0f degrees %.3f s", pc_of(me), art, side_name(side), (double)WAIT_NS / 1e9,
+                   (double)degrees(foe, me), secs());
+        p->said[0] = -art;
+        return 1;
     }
+    if (!ahead && too_long(foe, me, side)) return 1;
     p->walks = ahead ? 1 : 2;
     want_side(ai, ahead ? where | MIDDLE : where);
     if (trace && p->said[ahead] != art)
@@ -386,8 +397,14 @@ void squad_position_queued(uint64_t ai, uint64_t me, int art) {
     const int side = squad_position_side(art);
     const uint64_t foe = side ? foe_of(me) : 0;
     p->kept = foe && place(foe, me) == side ? art : 0, p->kept_ns = kern_now_ns();
-    if (p->art == art) p->art = 0;
     p->said[0] = p->said[1] = p->said_keep = 0;
+}
+
+void squad_position_used(uint64_t ai, int art) {
+    if (!on) return;
+    Place *p = of(ai);
+    for (int i = 0; i < 8; i++)
+        if (p->wait[i].art == art) memset(&p->wait[i], 0, sizeof p->wait[i]);
 }
 
 // The art waits to start, a moment while another plays out or longer while the game walks the member into its reach. Without this the
@@ -431,7 +448,7 @@ static void note_near(Place *p, uint64_t me) {
     if (r > p->near && r < 200) p->near = r;
 }
 static void stop_all(void) {   // no hold and no walk outlives a change of the switch or the list
-    for (int i = 0; i < MEMBERS; i++) places[i].state = places[i].art = places[i].kept = 0;
+    for (int i = 0; i < MEMBERS; i++) places[i].state = places[i].kept = 0, memset(places[i].wait, 0, sizeof places[i].wait);
     memset(wants, 0, sizeof wants), live = 0;
 }
 static int far_off(const Place *p, uint64_t me, uint64_t foe) { return distance(me, foe) > (p->near > 10 ? p->near + 10 : 20); }
@@ -551,9 +568,12 @@ void rt_squad_position_step(Cpu *c) {
     const uint64_t ai = c->x[1], me = actor_of(rd32(ai + 8));
     if (squad_member(me) && (rd16(me + 0xb6) & 0x20) && !coop_players_elsewhere(me)) {
         Place *p = of(ai);
-        if (on) note_near(p, me);
+        const int art = on || p->state || trace ? art_running(me) : 0;
+        if (on) {
+            note_near(p, me);
+            if (art) squad_position_used(ai, art);   // (also one that the game's own AI chose)
+        }
         if (p->state || trace) {
-            const int art = art_running(me);
             if (trace && art && art != p->running) started(p, me, art);
             p->running = art;
             if (p->state) held(c, p, me, art);

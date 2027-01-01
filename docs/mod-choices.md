@@ -63,7 +63,7 @@ The answer (`SquadAnswer`) is up to 40 orders, the most wanted first. The game g
 | `ORDER_ART` | uses the first of the palette slots in `slots` whose art can go off now, walking in when none can and one lacks only reach |
 | `ORDER_REVIVE` | helps up the downed ally the game picks for the member, for 3000 TP. `SquadSelf.revive` is -1 while there is none; with several down it may name another of them |
 | `ORDER_OVERDRIVE` | enters Overdrive or renews a running one, for 3000 TP |
-| `ORDER_HOLD` | keeps the member on `foe`, and the next order counts too. With -1 it does nothing |
+| `ORDER_HOLD` | keeps the member on `foe`, and the next order counts too. Of several, the first whose foe stands counts. With -1 it does nothing |
 | `ORDER_STAND` | sends the member ahead of time to the side of the foe the arts in `slots` want, and the next order counts too |
 | `ORDER_ATTACK` | auto-attacks only. It ends the list |
 | `ORDER_GAME`, `ORDER_GAME_NO_TP` | the game's own AI chooses, the second without arts that cost TP. They end the list |
@@ -96,8 +96,8 @@ The answer (`SquadAnswer`) is up to 40 orders, the most wanted first. The game g
   in its own, or with a `part` or `mine` the game doesn't know, counts as a pass, and the log says so once.
 
 **Arts from behind a foe or from its side.** While [Party AI Positioning](squad-positioning.md) is on, the game walks the member there before such an art, and the orders below it
-get their turn meanwhile. The art goes off from where the member stands when the foe faces them, the way is too long or 5 seconds are over
-([the limits](squad-positioning.md)). `SquadSlot.side` says which arts those are; with that mod off none is. `uses` in the answer names the slots the mod uses for this member at all, so that one with
-both kinds waits near the line between the two sides. A mod that wants this names `positioning` in its `depends`.
+get their turn meanwhile. The art goes off from where the member stands when the foe faces them, the way is too long or it has waited for 5 seconds in all
+since it was last used ([the limits](squad-positioning.md)). `SquadSlot.side` says which arts those are; with that mod off none is. `uses` in the answer names the
+slots the mod uses for this member at all, so that one with both kinds waits near the line between the two sides. A mod that wants this names `positioning` in its `depends`.
 
 `XCX_SQUAD_PERF=2` with the [test hooks](testing.md) logs each new answer, what became of each order, each request of the game's own AI and what the questions cost.

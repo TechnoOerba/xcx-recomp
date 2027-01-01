@@ -60,7 +60,7 @@ static void heard(const ModEvent *e, void *user) {
 }
 
 void mod_game_page_closed(const char *owner) {
-    if (!owner[0]) return;   // a mod without an id the mod state can use: no script of its own, and "" is every mod
+    if (!owner[0]) return;   // its mod.json can't be used (the log says why), and "" would be every mod
     if (!(atomic_load(&wanted) >> MOD_GAME_PAGE_CLOSED & 1)) return;   // no script asks for it
     ModGameEvent g = {.kind = MOD_GAME_PAGE_CLOSED, .name = "page.closed"};
     snprintf(g.to, sizeof g.to, "%s", owner);

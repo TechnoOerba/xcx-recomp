@@ -97,6 +97,9 @@ class and rank, the accepted missions and how many missions are taken or done.
   store's 0x7800 bytes.
 - A log with only other line or payload versions gets a message naming them.
 
+`tools/savegen/describe.py` reads the same files and writes a recipe for a test save at that point
+([save-generator.md](save-generator.md#a-recipe-from-a-save-or-a-log)).
+
 ## Cost
 
 On the `state_log` thread, every 250 ms: four memory reads (three pointers and the 30 KiB store) and a compare, about

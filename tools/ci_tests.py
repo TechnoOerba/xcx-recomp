@@ -57,6 +57,7 @@ TESTS = [
     (['tests/savegen_accepted_test.py', '-v'], BOTH, [], 'the accepted missions ahead of the long blocks of a state'),
     (['tests/savegen_classes_test.py', '-v'], BOTH, [], 'what a class teaches by rank on invented tables'),
     (['tests/savegen_compare_test.py', '-v'], BOTH, [], 'a made save read back and checked against what was asked'),
+    (['tests/savegen_describe_test.py', '-v'], BOTH, [], 'a save or a log described as a recipe, on invented tables'),
     (['tests/hide_malware_comments_test.py', '-v'], BOTH, [],
      'tools/hide_malware_comments.py: which comments it hides, its calls to GitHub, what its workflow may do'),
     (['tests/discord_feed_test.py', '-v'], BOTH, [],
@@ -381,6 +382,7 @@ TOGETHER = ['tests/diff/simd.py', 'tests/coop_link_test.py', 'tests/hide_malware
 OTHER_SECONDS = 2
 SECONDS = {
     'tests/mod_archive_test.py': (46, 99),
+    'tests/savegen_describe_test.py': (37, 45),
     'tests/wasm_mod_build_test.py': (24, 70),
     'tests/coop_transport_test.py': (64, 70),
     'tests/mod_journal_test.py': (14, 68),

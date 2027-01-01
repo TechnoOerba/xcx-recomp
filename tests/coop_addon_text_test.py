@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from menu_text_test import c_string  # noqa: E402
+from menu_text_test import c_string, tables  # noqa: E402
 
 # The game's text files, in the order of each row's strings in MESSAGE_ROWS_INIT.
 FOLDERS = ['us', 'jp', 'fr', 'ge', 'it', 'sp', 'kr', 'cn', 'tw']
@@ -100,6 +100,15 @@ class CoopAddonText(unittest.TestCase):
                 # the field draws with the game's numeral font: ASCII and Latin-1, nothing else (no kana, hangul, hanzi)
                 self.assertTrue(all(0x20 <= ord(ch) < 0x7f or 0xa0 <= ord(ch) <= 0xff for ch in copied.decode('utf-8')),
                                 copied)
+
+    def test_disconnect(self):
+        """The main menu's Disconnect row and its box are the game's own, so every game language has them. The row's
+        caption is cut at 47 bytes (runtime/mod_menu_adapter.c)."""
+        keys = {'UI_NATIVE_DISCONNECT' + k for k in ('', '_NO', '_JOINED', '_ENDS', '_GOES_ON')}
+        for array, texts in tables().items():
+            with self.subTest(table=array):
+                self.assertEqual(keys, {k for k in texts if k.startswith('UI_NATIVE_DISCONNECT')})
+                self.assertLess(len(texts['UI_NATIVE_DISCONNECT']), 48)
 
     def test_field_toasts_have_their_glyphs(self):
         # The overlay's font holds CJK glyphs for the menu's language, and for the game's only the ids listed in

@@ -151,9 +151,10 @@ static void close_script(void *script) {
 
 // "on_enemy_defeated" is the handler of "enemy.defeated". -1: of nothing this build knows.
 static int handler_of(const char *name) {
-    static const struct { const char *name; int on; } own[] = {{"init", MOD_ON_INIT}, {"on_started", MOD_ON_STARTED}, {"on_settings_changed", MOD_ON_SETTINGS}};
+    static const struct { const char *name; int on; } own[] = {{"init", MOD_ON_INIT}, {"on_started", MOD_ON_STARTED}, {"on_settings_changed", MOD_ON_SETTINGS},
+                                                               {"on_page_closed", MOD_ON_GAME + MOD_GAME_PAGE_CLOSED}};
     char event[32];
-    for (int i = 0; i < 3; i++)
+    for (size_t i = 0; i < sizeof own / sizeof *own; i++)
         if (!strcmp(name, own[i].name)) return own[i].on;
     if (strncmp(name, "on_", 3) || snprintf(event, sizeof event, "%s", name + 3) >= (int)sizeof event) return -1;
     char *dot = strchr(event, '_');

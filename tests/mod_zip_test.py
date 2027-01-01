@@ -142,7 +142,7 @@ class ModZip(unittest.TestCase):
         json = lambda name, script='main.lua': (name, b'{"script": "%s"}' % script.encode(), 'deflate')
         for names in (['M/mod.ini', 'M/main.lua'], [json('M/mod.json'), 'M/main.lua'], [json('M/mod.json', 'box.wasm'), 'M/box.wasm'],
                       ['M/Main.LUA', 'M/x.txt', 'M/Mod.INI'], [json('mod.json', 'x.wasm'), 'x.wasm'], [json('m/mod.json'), 'M/a.lua'],
-                      [('mod.json', b'{"draw": "a.wasm"}', 'deflate'), 'a.wasm'], [('M/mod.json', b'{"menu": {"screen": "a.wasm"}}', 'deflate'), 'M/a.wasm']):
+                      [('mod.json', b'{"draw": "a.wasm"}', 'deflate'), 'a.wasm'], [('mod.json', b'{"decide": "a.wasm"}', 'deflate'), 'a.wasm'], [('M/mod.json', b'{"menu": {"screen": "a.wasm"}}', 'deflate'), 'M/a.wasm']):
             for entries in ([game, *names], [*names, game]):
                 with self.subTest(entries):
                     self.refuses(entries, why)

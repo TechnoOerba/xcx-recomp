@@ -30,7 +30,7 @@ mods/my-mod: 1 error, 1 warning, 0 info
 Each line has the file, the line and the column, and says what the game does about it. An **error** costs your mod a part, a **warning**
 a detail. One mistake can hide the next, so fix what it lists and run it again.
 
-It reads `mod.json` and `mod.ini`: the card, settings, old names of settings, rules, what `draw` and `menu` name, and whether the 2.0.0 game has what `requires` names.
+It reads `mod.json` and `mod.ini`: the card, settings, old names of settings, rules, what `draw`, `decide` and `menu` name, and whether the 2.0.0 game has what `requires` names.
 It doesn't find everything. These it doesn't tell you about:
 
 - pictures, the README, data files, and what a script does (of a `.wasm` file it checks the form, not the code in it);
@@ -72,7 +72,7 @@ For a mod with `all_or_nothing` or `game_versions` in its `mod.json`, or with a 
 xcx.exe --check-mods
 ```
 
-It prints a line for each such mod that is on, and compares it with your game's files. A mod that only has a `.wasm` file (a script, a drawing or a page)
+It prints a line for each such mod that is on, and compares it with your game's files. A mod that only has a `.wasm` file (a script, a drawing, a choice or a page)
 gets a line when the game hasn't made it ready yet or can't use it. It doesn't look at rules, Lua scripts or cards.
 
 For a Lua mod, turn on F1 > **Advanced** > **Diagnostics** > **Script mod author mode** while you test. It runs your script under

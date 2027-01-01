@@ -291,6 +291,7 @@ typedef enum {
     UI_MODS_STATUS_PAGE_STOPPED,          // its page was stopped (mod_screen.c)
     UI_MODS_PAGE_STOPPED,                 // the same as a notice, with the mod's id
     UI_MODS_STATUS_RULES_LEFT_OUT_RULE,   // the same, in its rule %d
+    UI_MODS_STATUS_NOT_DECIDING,          // it was to decide something and doesn't, or was stopped (mod_choice.c)
     UI_MODS_LOADING, UI_MODS_INSTALL,
     UI_MODS_UPDATE, UI_MODS_REMOVE, UI_MODS_STATE_LUA_LIMIT,
     UI_MODS_NEEDS, UI_MODS_NEEDS_BAD, UI_MODS_NUMBERED,
@@ -408,6 +409,10 @@ typedef enum {
     UI_NATIVE_JOIN_CODE_PROMPT,
     // The in-squad details screen's timer label when the add-on sends none (it must fit the label's 13 bytes)
     UI_NATIVE_IN_SQUAD_LABEL,
+    // The main menu's Online > Disconnect (runtime/coop_disconnect.c), every game language: the row, also the box's first
+    // choice; its second; and its question, for a member, for the owner of a room that ends, and of one that goes on
+    UI_NATIVE_DISCONNECT, UI_NATIVE_DISCONNECT_NO,
+    UI_NATIVE_DISCONNECT_JOINED, UI_NATIVE_DISCONNECT_ENDS, UI_NATIVE_DISCONNECT_GOES_ON,
     // The co-op add-on's words on the game's squad screens (runtime/coop_addon.c), in the game's language: the failure
     // window's text, the two toasts, the details screen's label and its field's text for a copied passcode. Each must
     // fit the row it borrows in that language (runtime/message_text.h; tests/native_ui/message_text_test.c checks it).
@@ -431,7 +436,7 @@ typedef enum {
     UI_UPD_NO_NOTES,
     UI_UPD_IMPORTANT_NOTE,    // "%s fixes an important problem": %s the newest release since yours marked critical
     UI_UPD_HINT_SELECT, UI_UPD_HINT_CLOSE, UI_UPD_HINT_SCROLL,
-    UI_UPD_GROUP, UI_UPD_CHECK, UI_UPD_CHECK_DESC, UI_UPD_DAILY, UI_UPD_LAUNCHER_NOTE, UI_UPD_TESTS, UI_UPD_TESTS_DESC,
+    UI_UPD_GROUP, UI_UPD_CHECK, UI_UPD_CHECK_DESC, UI_UPD_LAUNCHER_NOTE, UI_UPD_TESTS, UI_UPD_TESTS_DESC,
     // the update window's download and switch (runtime/update_get.c)
     UI_UPD_GET, UI_UPD_GET_AGAIN,   // the Update button; after a failure
     UI_UPD_DOWNLOADING,       // "Downloading: %.0f of %.0f MB"
@@ -840,6 +845,8 @@ typedef enum {
     UI_CAT_CHECK_DRAW_REQUIRES,
     UI_CAT_CHECK_DRAW_NONE,
     UI_CAT_CHECK_MENU,                  // %s: why, English
+    UI_CAT_CHECK_DECIDE_NAME,           // %s: as written
+    UI_CAT_CHECK_DECIDE_REQUIRES,
     UI_CAT_CHECK_DOES_ALL_BUT_SCRIPT,   // as UI_CAT_NOTE_DOES_FILE, of a mod whose script runs all the same
     // two mods that set the same values (mod_catalog_attention.c); TABLE: a data table in a player's words
     UI_CAT_LEFT_OUT, UI_CAT_CLASH_FYI_SAME, UI_CAT_CLASH_FYI_SAME_MORE, UI_CAT_CLASH_FYI_ALL,

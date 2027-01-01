@@ -650,9 +650,9 @@ class ModCatalogCardTest(unittest.TestCase):
         self.assertEqual(self.rows(self.run_check('en', 'rows'))['json-lua']['applies'], '3')
 
     def test_when_a_mod_without_a_script_switches(self):
-        """One that only draws, has a page or has rules comes and goes at once; with a part that only a start reads it waits."""
+        """One that only draws, only decides, has a page or has rules comes and goes at once; with a part that only a start reads it waits."""
         (self.mods / 'pose-kit/romfs').rmdir()
-        for more, want in (({'draw': 'main.wasm', 'requires': ['wasm-draw']}, '0'), ({'menu': {'screen': 'main.wasm'}, 'requires': ['mod-screens']}, '0'),
+        for more, want in (({'draw': 'main.wasm', 'requires': ['wasm-draw']}, '0'), ({'decide': 'main.wasm', 'requires': ['mod-choices']}, '0'), ({'menu': {'screen': 'main.wasm'}, 'requires': ['mod-screens']}, '0'),
                            ({'logic': {}}, '0'), ({'draw': 'main.wasm', 'regions': []}, '3')):
             with self.subTest(more=more):
                 self.write('pose-kit/mod.json', json.dumps(more))
@@ -669,6 +669,33 @@ class ModCatalogCardTest(unittest.TestCase):
         self.write('pose-kit/mod.json', json.dumps({'draw': 'main.wasm'}))
         self.write('pose-kit/romfs/a.bin', 'x')
         self.assertEqual(self.rows(self.run_check('en', 'rows'))['pose-kit']['applies'], '3')
+
+    def test_our_folders_switch_the_same_for_anybody(self):
+        """Each of our folders says when it takes effect as it does without library.ini's mark; one with a feature this game lacks waits."""
+        def seen(builtin, manifest, *extra, romfs=False):
+            row = ['ours', 'romfs', '0', builtin, '0', '', 'Ours', 'X', '1.0.0', '', '']
+            (self.mods / 'lib.tsv').write_text('\n'.join('\t'.join(r) for r in [*LIB, row]) + '\n', encoding='utf-8', newline='\n')
+            self.write('ours/mod.json', json.dumps(manifest))
+            out = self.run_check('en', 'rows', 'switch:ours:1', 'rows', 'switch:ours:0', 'rows', extra=extra, env={**os.environ, **({} if romfs else {'NO_FILES': 'ours'})})
+            return [(r['on'], r['applies'], 'P' in r['flags'], r['waits']) for r in (self.rows('row weather-core|' + x)['ours'] for x in out.split('row weather-core|')[1:])]
+        at_once, at_start = [('0', '0', False, '0'), ('1', '0', False, '0'), ('0', '0', False, '0')], [('0', '3', False, '0'), ('1', '3', True, '1'), ('0', '3', False, '0')]
+        folders = sorted((ROOT / 'tools/data/builtin-mods').glob('*/mod.json'))
+        self.assertGreater(len(folders), 5)
+        for path in folders:
+            with self.subTest(path.parent.name):
+                manifest = json.loads(path.read_text(encoding='utf-8'))
+                manifest['id'] = 'ours'
+                self.assertEqual((seen('1', manifest), seen('0', manifest)), (at_once, at_once))
+                if 'build' in manifest:   # its files aren't made yet
+                    made = ('unmet:ours:x', 'parts:0:next')
+                    self.assertEqual(seen('0', manifest, *made), seen('1', manifest, *made))
+                    self.assertEqual(seen('0', manifest, *made)[0][1], '3')
+        manifest = {'id': 'ours', 'features': ['stack-size']}
+        self.assertEqual(seen('0', manifest), at_once)
+        for more in ({'features': ['stack-size', 'from-the-future']}, {'regions': []}):
+            self.assertEqual(seen('0', {**manifest, **more}), at_start, more)
+        self.write('ours/romfs/a.json', '{}')
+        self.assertEqual(seen('0', manifest, romfs=True), at_start)
 
     def test_settings_in_english(self):
         sets = self.settings_of(self.run_check('en', 'rows'))

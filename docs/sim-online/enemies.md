@@ -2,8 +2,9 @@
 
 In a co-op room the creator owns the world ([session.md](session.md), "the owner"), and that includes its enemies:
 every game shows the owner's enemies, in the owner's places, moving as the owner's game moves them. This page is about
-how they get to the other games, and how hits, deaths and rewards cross between them. Code:
-`runtime/coop_enemies.c`, called from `runtime/coop_game.c`.
+how they get to the other games, and how hits, deaths and rewards cross between them, and at the end about the soul
+voices, whose records name a character much as a hit's do. Code: `runtime/coop_enemies.c`, called from
+`runtime/coop_game.c`; the soul voices are in `runtime/coop_players.c`.
 
 ## What the game does in a mission
 
@@ -74,6 +75,10 @@ only while the controller's byte +0x10e9 is set, as in a mission; otherwise main
 publisher instead while a session of the add-on runs. The byte stays clear, so nothing else of a mission runs, and
 category 1 still never leaves (main+0x4568d0, [players.md](players.md)). The receiving game takes the records at
 main+0x44139c, each case finding its actor (main+0x1f57d0) and dropping a record whose actor it does not have.
+
+Each station's batches wait in a ring of 256 places. The game never checks for a full one, and an empty first place
+crashes it (main+0x456f88, seen once on the owner's game). The hook mends the rings under the pool's own lock before the
+publisher looks, and the log says so ("began with an empty place", "were more than fit").
 
 A record about another game's character (a hit on it, a heal, a reaction) goes to that character's game only: the game
 finds the station (main+0x8208c, seven callers) by handing the character's party entry to a lookup by player number
@@ -324,6 +329,24 @@ covered too: a copy built after its travel gets the start from the list.
 | the object the call made is an enemy object, its generation is the body's, it is this game's, its enemy is the body's | the body holds only what the call made for it |
 | a copy is built only while the list's free count is above 0 | the list takes the next place without a check (main+0x37dfec) |
 | a copy is built only once its object holds the owner's values | the builder takes the enemy, scale and level from the object |
+
+## Soul voices
+
+Two records name a character by party entry: the request for a soul voice (0x14, sent at main+0x95b48), which a joined
+game sends to the owner's when something calls for a line, and the owner's cue (0x15, at main+0x6a274), which tells the
+character's own game which line to say. In a mission an entry is the same character on every game. In a room each player
+is entry 0 of its own game, so a joined player's request would name the owner's player, and a cue for a joined player
+would name somebody else or nobody. `rt_coop_voice_send` (runtime/coop_players.c) puts the station whose game has the
+character and the character's entry in that game into the record instead, with a mark, and `rt_coop_voice_taken` finds
+the entry with that character on the receiving game. A record without the mark is left out, as its entry would be the
+wrong character. So is a request for a story member that a joined game keeps in its party: only that game shows it. The
+line itself travels by network object, so every game plays it from the right character.
+
+The owner's game marks a line as asked for until its character says it or its player misses the ring, and picks no other
+line meanwhile, for anybody. The game sets no limit for an answer that never comes (the character's game is loading, or
+is an older build), and all soul voices would end with it. So `voices_unsaid` gives such a line up after eight seconds
+with the game's own cancel (main+0x96e30). A ring stays up for less than two seconds, or about four with the slowest
+cheat for it.
 
 ## Bosses
 

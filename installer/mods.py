@@ -18,7 +18,8 @@ Two kinds of mod, as the library's index-4.json lists them (INDEX_FILE):
          runtime/bdat_merge.c, runtime/gimk_merge.c); a mod turned on goes last, at the lowest priority (as in the
          game's Mods tab), and is
          moved up there if it should win. A mod.json without a romfs folder (rules or data alone) is one too.
-A game-file mod comes from its author's page as a zip or RAR (installer/archive.py), ideally in the Switch layout:
+One of patches and artwork alone may be hosted in the library, file by file (is_game_patch). Any other game-file mod
+comes from its author's page as a zip or RAR (installer/archive.py), ideally in the Switch layout:
 romfs/<path>, or romfs/mod/<path> for mods made for the XCXDE mod loader, possibly inside top folders
 (atmosphere/contents/<title id>/romfs). exefs/ (Switch code) is not used. An archive without a romfs folder is read by
 installer/mod_layout.py, which finds the game's folders in it by the install's own game files and says what it will
@@ -61,7 +62,7 @@ import urllib.parse
 import urllib.request
 import zipfile
 import zlib
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from . import archive, mod_folders, mod_layout
 from . import state as statefile
@@ -81,8 +82,9 @@ LIBRARY = 'https://raw.githubusercontent.com/jmars125/xcx-recomp-mods/main/'
 INDEX_FILE = 'index-4.json'
 INDEX_FALLBACKS = ('index-3.json', 'index.json')
 INDEX_FORMATS = (2, 3, 4)
-INSTALL_WAYS = 3                 # 2: a hosted mod may also bring .wasm files, texts and a tutorial's pictures. 3: and has its game
-                                 # files in a zip on its own page ("zip"; mod_layout.game_files_plan)
+INSTALL_WAYS = 4                 # 2: a hosted mod may also bring .wasm files, texts and a tutorial's pictures. 3: and has its game
+                                 # files in a zip on its own page ("zip"; mod_layout.game_files_plan). 4: or its own
+                                 # patches and data tables in romfs/, and artwork in art/, file by file and without a zip
 ZIP_MAX = 1 << 30                # bytes of that zip (runtime/mod_library.c, ZIP_MAX)
 INDEX_MAX_ENTRIES = 5000
 INDEX_MAX = 64 << 20             # bytes of a list. runtime/mod_library.c, INDEX_MAX
@@ -99,6 +101,8 @@ PACKAGE_COLLECTION = re.compile(r'collections/[a-z0-9_-][a-z0-9_.-]*\.json\Z')
 PACKAGE_WASM = re.compile(r'[a-z0-9_-]{1,58}\.wasm\Z')
 PACKAGE_WASM_MAX = 1 << 20       # bytes of one (runtime/wasm_check.c, FILE_MAX)
 PACKAGE_TEXT = re.compile(r'(?:text/(?:words|[a-z]{2,3}(?:-(?:[A-Z]{2}|[A-Z][a-z]{3}))?)\.json|tutorial/[a-z0-9_-]+\.jpg)\Z')
+PACKAGE_ART = re.compile(r'art(?:/[a-z0-9_-][a-z0-9_.-]*)+\.(?:png|jpg)\Z')
+PACKAGE_PATCH = re.compile(r'romfs(?:/[A-Za-z0-9_-](?:[A-Za-z0-9_.-]*[A-Za-z0-9_-])?)+\Z')   # is_game_patch has the rest
 CHUNK = 1 << 20
 
 
@@ -254,10 +258,11 @@ def card_has_script(data):
 
 
 def card_has_program(data):
-    """card_has_script, or its "draw" names a .wasm file (runtime/mod_draw.c), or it has a "menu", a page
+    """card_has_script, or its "draw" or "decide" names a .wasm file (runtime/mod_draw.c, mod_choice.c), or it has a "menu", a page
     (runtime/mod_screen.c): all are run from the mod's own folder."""
     # the script's limit is not this one's
-    return card_has_script(data) or names_script(data, b'draw', (b'.wasm',)) or top_member(data, b'menu') is not None
+    return (card_has_script(data) or any(names_script(data, k, (b'.wasm',)) for k in (b'draw', b'decide'))
+            or top_member(data, b'menu') is not None)
 
 
 SAVES_WHICH = ('every', 'new', 'marked')
@@ -933,13 +938,35 @@ def lacking(dest, entry, caps=None):
     return [n for n in wants if caps is not None and not caps.get(n)]
 
 
+def plain_parts(parts):
+    """Whether no part of a path starts or ends with a dot or is a device's name. runtime/mod_library.c, plain_parts, is the same."""
+    return not any(p.startswith('.') or p.endswith('.') or mod_folders.device_name(p) for p in parts)
+
+
+def is_game_patch(name):
+    """A patch or a data table of the game's files, romfs/<path>.json or .xpatch, in the case the author wrote: the
+    game's own names have capitals. Not below romfs/mod: a romfs folder with that alone is a mod loader's, which normalise
+    moves up. runtime/mod_library.c, is_game_patch, is the same."""
+    parts = name.lower().split('/')
+    return bool(PACKAGE_PATCH.match(name) and name.endswith(('.json', '.xpatch'))
+                and not (parts[1] == 'mod' and len(parts) > 2) and plain_parts(parts))
+
+
+def is_artwork(name):
+    """A picture of a mod's own artwork, art/<path>.png or .jpg. No folder in it is named romfs: normalise would take that for
+    the mod's game files. runtime/mod_library.c, is_artwork, is the same."""
+    return bool(PACKAGE_ART.match(name)) and plain_parts(name.split('/')) and '/romfs/' not in name
+
+
 def package_name(name, way=1):
     """Whether a mod hosted in the library may bring a file of this name: its manifest, its script and what its catalog
     page uses, in the one spelling the game opens; from way 2 on also WebAssembly modules, its texts and its tutorial's
-    pictures. way: its entry's "install". runtime/mod_library.c, package_name, is the same."""
+    pictures, from way 4 on patches of the game's files and artwork. way: its entry's "install". runtime/mod_library.c, package_name, is the same."""
     if not isinstance(name, str) or len(name) > 96:
         return False
     if way >= 2 and (PACKAGE_WASM.match(name) or PACKAGE_TEXT.match(name)):
+        return True
+    if way >= 4 and (is_game_patch(name) or is_artwork(name)):
         return True
     if name in PACKAGE_WHOLE or any(mod_layout.root_name(entry, name) == name for entry in PACKAGE_DOCS):
         return True
@@ -949,6 +976,7 @@ def package_name(name, way=1):
 def package_ok(entry):
     """Whether the files of a hosted mod are ones it may bring, and make a mod: a script for a script mod only (kind
     "lua"): main.lua, or a .wasm, which goes with a mod.json alone. One in a mod of kind "romfs" draws or has a page.
+    Game files go with a mod.json alone, and the entry may not say that there are none.
     runtime/mod_library.c, package_ok, is the same."""
     files, way = entry.get('files'), entry.get('install', 1)
     way = way if type(way) is int else 1   # an older list isn't asked for it (later)
@@ -959,10 +987,15 @@ def package_ok(entry):
                 and isinstance(f.get('sha256'), str) and SHA256.match(f['sha256'])):
             return False
     names = {f['name'] for f in files}
-    if len(names) != len(files) or sum(f['size'] for f in files) > PACKAGE_MAX:
+    lower = {n.lower() for n in names}
+    if any(str(p) in lower for n in lower for p in PurePosixPath(n).parents):   # one is a folder of another
+        return False
+    if len(lower) != len(files) or sum(f['size'] for f in files) > PACKAGE_MAX:   # one file on Windows
         return False
     modules = [f for f in files if PACKAGE_WASM.match(f['name'])]
     if modules and ('mod.ini' in names or 'mod.json' not in names or any(f['size'] > PACKAGE_WASM_MAX for f in modules)):
+        return False
+    if any(map(is_game_patch, names)) and ('mod.ini' in names or 'mod.json' not in names or entry.get('gamefiles') == 'no'):
         return False
     if entry['kind'] == 'lua':
         return bool('main.lua' in names or modules) and bool(names & {'mod.ini', 'mod.json'})
@@ -1911,7 +1944,7 @@ def install_hosted(dest, entry, progress=None, replace=()):
             unpack_game_files(copy, staged)
         # the manifest is what makes it the kind the list says: the switch writes other lists for each
         ini = (staged / 'mod.ini').is_file()
-        if game:
+        if game or any(is_game_patch(f['name']) for f in files):
             whole = not ini and (staged / 'romfs').is_dir() and script_mod(staged) == (kind == 'lua')
         else:
             whole = data_only(staged) if kind == 'romfs' else ini or script_mod(staged)

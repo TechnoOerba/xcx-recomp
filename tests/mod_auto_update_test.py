@@ -35,7 +35,7 @@ def mod(id_, version, manifest=None, files=None, kind='romfs', **listed):
     text = dict({'id': id_, 'version': version, 'logic': {}, 'applies': 'restart'}, **(manifest or {}))
     held = {'mod.json': json.dumps(text).encode(), 'README.md': b'read me ' + version.encode(), **(files or {})}
     entry, at = keep.base.ModsTest.hosted(id_, held, kind=kind, about={k: v for k, v in text.items() if k in ('depends', 'conflicts')})
-    return dict(entry, version=version, install=2 if any(f.endswith('.wasm') for f in held) else 1, **listed), at
+    return {**entry, 'version': version, 'install': 2 if any(f.endswith('.wasm') for f in held) else 1, **listed}, at
 
 
 def archive(id_, version, files):
@@ -611,6 +611,18 @@ class AutoUpdate(keep.Game):
         self.assertEqual(self.waiting(), {'shelf': '1.1'}, self.log)
         self.next_start()
         self.assertEqual((self.root / 'shelf/romfs/chr/a.bin').read_bytes(), b'2')
+
+    def test_a_mod_with_patches_from_the_library(self):
+        def way4(version, table, patch):
+            return mod('shelf', version, {}, {'romfs/bdat/common/FLD_A.json': table, 'romfs/script/a.xpatch': patch, 'art/a.png': table}, install=4)
+        self.have(way4('1.0', b'1', b'1'))
+        self.library(way4('1.1', b'2', b'1'))
+        self.look()
+        self.assertEqual((self.here('shelf'), self.waiting()), ('1.0', {'shelf': '1.1'}), self.log)
+        self.next_start()
+        self.assertEqual((self.here('shelf'), (self.root / 'shelf/romfs/bdat/common/FLD_A.json').read_bytes()), ('1.1', b'2'))
+        self.library(way4('1.2', b'2', b'2'))   # a patch of an event script may do anything to a save
+        self.held('nobody can tell')
 
     def test_a_held_version_is_fetched_once(self):
         self.have(mod('shelf', '1.0'), mod('desk', '1.0'))

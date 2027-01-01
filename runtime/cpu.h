@@ -77,6 +77,8 @@ void rt_field_notice(Cpu *c);                 // game_field.c: the game's own no
 void rt_battle_music_pick(Cpu *c);             // battle_music.c: before the game picks the music layer to play
 void rt_battle_music_lock(Cpu *c, int start);  // battle_music.c: before a battle lock starts or ends
 int rt_battle_music_overdrive(Cpu *c);         // battle_music.c: before Overdrive's theme plays; 1 = skip it
+void rt_squad_ai_tick(Cpu *c);                 // squad_ai.c: a fighter's squad script battle step (x1 its AI object)
+int rt_squad_ai_reserve(Cpu *c);               // squad_ai.c: an action is queued for an AI (x0); 1 = drop the call
 void rt_squad_position_step(Cpu *c);           // squad_position.c: a fighter's battle step (x1 its AI object)
 int rt_squad_position_queue(Cpu *c);           // squad_position.c: before the AI's queue-an-action function; 1 = held
 void rt_squad_position_move(uint64_t mover);  // squad_position.c: before the AI mover's update (x0)
@@ -120,6 +122,8 @@ void rt_coop_enemy_counted(Cpu *c);   // main+0x1f0a30: an actor's battle counte
 void rt_coop_enemy_defeated(Cpu *c);  // after main+0x1a426c's call: a copy this game fought, defeated
 int rt_coop_spoils_hold(Cpu *c);      // main+0x41e638 from the Battle Spoils window: its pause of the enemies
 void rt_coop_record_station(Cpu *c);   // after main+0x45eb50 for a character: the station a record about it goes to (coop_players.c)
+int rt_coop_voice_send(Cpu *c);        // main+0x456b78 from main+0x95b48 and 0x6a274: a soul voice's record (coop_players.c)
+void rt_coop_voice_taken(Cpu *c);      // before main+0x441bb8's and 0x441c84's calls: one that has come
 void rt_coop_spoils_asked(Cpu *c);     // after main+0x6984c's call: a battle's end has asked for that window
 void rt_coop_spoils_closing(Cpu *c);   // before main+0x79f238's call: that window's closing clears the list of spoils
 void rt_coop_spoils_due(Cpu *c);       // main+0x40a58c: a battle's end asks for that window when the list has spoils

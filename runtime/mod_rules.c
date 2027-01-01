@@ -1083,7 +1083,8 @@ static void start_values(Logic *L) {
 // between a load and the save.loaded that mod_events_update fires a frame later.
 static void start_when_ready(Logic *L, uint32_t save_loads) {
     if (L->started && L->started_loads != save_loads) L->started = 0;
-    if (!L->started && mod_state_owner_on(L->owner)) start_values(L), atomic_fetch_add(&version, 1);
+    // read by the mod.json the rules are of: with the one before an update, a renamed value would be found under no name
+    if (!L->started && mod_state_owner_on(L->owner) && mod_state_read(romfs_mods_generation())) start_values(L), atomic_fetch_add(&version, 1);
 }
 
 // ---- Answers
@@ -1344,6 +1345,10 @@ static int compile_logic(const char *owner, const ModManifest *man, const char *
     uint64_t h = text_hash(json, n);   // and the flags its mod.json declares: a change there is checked again
     for (int d = 0; man && d < man->n; d++)
         if (man->decls[d].kind == BDAT_ID_FLAG) h = mix(h ^ text_hash(man->decls[d].name, strlen(man->decls[d].name)));
+    // and the old names of its kept values: a value that starts at 0 for want of one must be read again when an update adds it
+    for (int o = 0; man && o < man->nolds; o++)
+        if (man->olds[o].where == MOD_OLD_VALUE)
+            h = mix(mix(h ^ text_hash(man->olds[o].now, strlen(man->olds[o].now))) ^ text_hash(man->olds[o].old, strlen(man->olds[o].old)));
     plat_mutex_lock(&rlock);
     const int i = logic_of(owner), same = i >= 0 && logics[i]->hash == h && logics[i]->len == n;
     plat_mutex_unlock(&rlock);

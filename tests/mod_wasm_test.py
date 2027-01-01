@@ -40,9 +40,9 @@ EVENTS = 100000
 WIN = os.name == 'nt'
 
 
-def to_wasm(source, out, env, *defines):
+def to_wasm(source, out, env, *defines, memory=65536):
     flags = ['-O2', '-Wall', '-Wno-infinite-recursion', '-nostdlib', *defines, '-I', ROOT / 'tools' / 'wasm_mod']
-    link = ['--no-entry', '-z', 'stack-size=16384', '--initial-memory=65536', '--max-memory=131072', '--strip-all']
+    link = ['--no-entry', '-z', 'stack-size=16384', f'--initial-memory={memory}', f'--max-memory={memory + 65536}', '--strip-all']
     if Path(WASM_CC).stem == 'zig':
         subprocess.run([WASM_CC, 'cc', '-target', 'wasm32-freestanding', '-fno-sanitize=all', *flags, *('-Wl,' + x for x in ('--no-entry', '-z,stack-size=16384', *link[3:])),
                         source, '-o', out], check=True)
@@ -88,6 +88,8 @@ class ModWasm(unittest.TestCase):
             made = {'kill-chain': pool.submit(shipped, 'kill-chain'),
                     'calls': pool.submit(built, 'calls', (), HERE / 'calls.c'),
                     'early': pool.submit(built, 'early', (), HERE / 'early.c'),
+                    'page-a': pool.submit(built, 'page-a', (), HERE / 'page.c'),
+                    'page-b': pool.submit(built, 'page-b', ('-DOTHER',), HERE / 'page.c'),
                     'show': pool.submit(built, 'show', (), HERE / 'show.c'),
                     'show-stops': pool.submit(built, 'show-stops', ('-DSTOPS',), HERE / 'show.c'),
                     'counter': pool.submit(built, 'counter', (), ROOT / 'examples' / 'mods' / 'draw-counter' / 'main.c'),
@@ -177,6 +179,17 @@ class ModWasm(unittest.TestCase):
         self.assertEqual((api.start_side(L.DRAWS, 1000000), *self.draw(api, state)[:2]), (0, 0, 1))
         self.assertEqual([s.v[2] for s in self.draw(api, state)[2]], [heard])
         self.assertEqual(self.draw(api, b'')[:2], (0, 0))
+
+    def test_a_page_that_closes_wakes_its_own_script(self):
+        for mod, wasm in (('calls-c', 'calls'), ('page-a', 'page-a'), ('page-b', 'page-b')):
+            self.add(mod, wasm)
+        out = self.run_mods(0, PAGES='1')
+        said = re.findall(r'^page: (\S+) closed: (\d+) (\d+), (\d+) calls$', out, re.M)
+        first = int(said[0][3]) - 1   # calls-c's own, at its start
+        self.assertEqual([(m, int(a), int(b), int(n) - first) for m, a, b, n in said],
+                         [('page-b', 11, 0, 1), ('calls-c', 11, 0, 1), ('page-a', 0, 0, 2), ('page-a', 0, 0, 2), ('page-a', 0, 0, 3)])
+        self.assertIn('page: 2 run', out)   # the one that never ended is stopped alone
+        self.assertRegex(out, 'page-a error game: step limit exceeded')
 
     def library(self, name):
         note = json.loads(next((self.root / 'mods-built').glob(hashlib.sha256(self.wasm[name].read_bytes()).hexdigest() + '-*.json')).read_text())
@@ -268,7 +281,7 @@ class ModWasm(unittest.TestCase):
     def test_the_list_of_calls(self):
         listed = json.loads((ROOT / 'tools' / 'data' / 'mod_calls.json').read_text(encoding='utf-8'))
         events = set(re.findall(r'^\s*\[MOD_EV_\w+\] = "([\w.]+)"', (ROOT / 'runtime' / 'mod_events.c').read_text(encoding='utf-8'), re.M))
-        self.assertEqual({'on_' + e.replace('.', '_') for e in events} | {'init', 'on_started', 'on_settings_changed'}, set(listed['handlers']))
+        self.assertEqual({'on_' + e.replace('.', '_') for e in events} | {'init', 'on_started', 'on_settings_changed', 'on_page_closed'}, set(listed['handlers']))
         fields = {k.lower(): v for k, v in listed['constants'][0][1].items()}
         enum = re.search(r'enum \{ (WASM_FIELD_SEQ.*?), WASM_FIELDS \}', (ROOT / 'runtime' / 'wasm_mod.h').read_text(encoding='utf-8'))[1]
         self.assertEqual({n.strip().lower().replace('wasm_field_', 'event_'): i for i, n in enumerate(enum.split(','))}, fields)
@@ -276,7 +289,7 @@ class ModWasm(unittest.TestCase):
         lua = set(re.findall(r'"host\.([\w.]+)"', (ROOT / 'runtime' / 'mod_runtime.c').read_text(encoding='utf-8')))
         alone = {'started', 'answer.set', 'feats.add', 'feats.raise', 'feats.register', 'api', 'id', 'limits', 'settings.register', 'settings.get', 'provider.status', 'provider.submit', 'ui.status', 'ui.enable', 'menu.register',
                  'native_ui.report', 'native_ui.details_status', 'native_ui.toast', 'online.register_addon'}
-        self.assertEqual({x.replace('.', '_') for x in lua - alone}, {c['name'] for c in listed['calls'] if not c['say'].startswith(('draw', 'screen:'))} - {'show', 'limit', 'setting', 'event_get', 'store_get', 'store_set', 'share', 'shared'})
+        self.assertEqual({x.replace('.', '_') for x in lua - alone}, {c['name'] for c in listed['calls'] if not c['say'].startswith(('draw', 'screen:', 'decide:'))} - {'show', 'limit', 'setting', 'event_get', 'store_get', 'store_set', 'share', 'shared'})
 
     def test_author_mode(self):
         self.three()

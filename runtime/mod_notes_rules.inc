@@ -301,8 +301,32 @@ static const Spec WAS_NAME_OBJECT = {.kind = K_OBJECT, .effect = MOD_EFFECT_ENTR
 static const Spec WAS_NAME = {.kind = K_ID, .effect = MOD_EFFECT_ENTRY, .hi = 64, .object = &WAS_NAME_OBJECT};
 static const Spec WAS_NAMES = {.kind = K_LIST, .effect = MOD_EFFECT_ENTRY, .over = MOD_EFFECT_CUT, .hi = 8, .item = &WAS_NAME};
 static const Spec WAS_SETTINGS = {.kind = K_MAP, .effect = MOD_EFFECT_ENTRY, .item = &WAS_NAMES};
+static const Spec WAS_SAVED_NAME = {.kind = K_NAME, .effect = MOD_EFFECT_ENTRY, .over = MOD_EFFECT_ENTRY, .lo = 1, .hi = 95};
+static const Spec WAS_SAVED_NAMES = {.kind = K_LIST, .effect = MOD_EFFECT_ENTRY, .over = MOD_EFFECT_CUT, .hi = 8, .item = &WAS_SAVED_NAME};
+static const Spec WAS_SAVED = {.kind = K_MAP, .effect = MOD_EFFECT_ENTRY, .item = &WAS_SAVED_NAMES};
+static const Spec WAS_VALUE_ID = {.kind = K_ID, .effect = MOD_EFFECT_ENTRY, .hi = 47};
+static const Spec WAS_STORE_KEY = {.kind = K_NAME, .effect = MOD_EFFECT_ENTRY, .over = MOD_EFFECT_ENTRY, .lo = 1, .hi = 48};
+static const Key WAS_MOVED_KEYS[] = {
+    {"values", &WAS_VALUE_ID, 0},
+    {"store", &WAS_STORE_KEY, 0},
+    {NULL, NULL, 0}};
+static const Spec WAS_MOVED = {.kind = K_OBJECT, .effect = MOD_EFFECT_ENTRY, .keys = WAS_MOVED_KEYS};
+static const Spec WAS_VALUE = {.kind = K_ID, .effect = MOD_EFFECT_ENTRY, .hi = 47, .object = &WAS_MOVED};
+static const Spec WAS_VALUE_NAMES = {.kind = K_LIST, .effect = MOD_EFFECT_ENTRY, .over = MOD_EFFECT_CUT, .hi = 8, .item = &WAS_VALUE};
+static const Spec WAS_RULE_VALUES = {.kind = K_MAP, .effect = MOD_EFFECT_ENTRY, .item = &WAS_VALUE_NAMES};
+static const Spec WAS_STORED = {.kind = K_NAME, .effect = MOD_EFFECT_ENTRY, .over = MOD_EFFECT_ENTRY, .lo = 1, .hi = 48, .object = &WAS_MOVED};
+static const Spec WAS_STORED_NAMES = {.kind = K_LIST, .effect = MOD_EFFECT_ENTRY, .over = MOD_EFFECT_CUT, .hi = 8, .item = &WAS_STORED};
+static const Spec WAS_STORE = {.kind = K_MAP, .effect = MOD_EFFECT_ENTRY, .item = &WAS_STORED_NAMES};
+static const Spec WAS_FEAT = {.kind = K_ID, .effect = MOD_EFFECT_ENTRY, .hi = 24};
+static const Spec WAS_FEAT_NAMES = {.kind = K_LIST, .effect = MOD_EFFECT_ENTRY, .over = MOD_EFFECT_CUT, .hi = 8, .item = &WAS_FEAT};
+static const Spec WAS_FEATS = {.kind = K_MAP, .effect = MOD_EFFECT_ENTRY, .item = &WAS_FEAT_NAMES};
 static const Key WAS_KEYS[] = {
     {"settings", &WAS_SETTINGS, 0},
+    {"flags", &WAS_SAVED, 0},
+    {"rewards", &WAS_SAVED, 0},
+    {"values", &WAS_RULE_VALUES, 0},
+    {"store", &WAS_STORE, 0},
+    {"feats", &WAS_FEATS, 0},
     {NULL, NULL, 0}};
 static const Spec WAS = {.kind = K_OBJECT, .effect = MOD_EFFECT_ENTRY, .keys = WAS_KEYS};
 static const Spec TOP_ID = {.kind = K_ID, .effect = MOD_EFFECT_STATE, .hi = 63};
@@ -336,6 +360,7 @@ static const Key TOP_KEYS[] = {
     {"script", &SCRIPT, 0},
     {"tutorial", &ANY, 0},
     {"draw", &ANY, 0},
+    {"decide", &ANY, 0},
     {"menu", &ANY, 0},
     {"positions", &POSITIONS, 0},
     {"api", &API, 0},

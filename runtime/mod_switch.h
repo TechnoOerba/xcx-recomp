@@ -1,5 +1,5 @@
 // Whether a feature of ours is on, and its choices, now that a mod's folder switches it (docs/mod-folders.md): on while an
-// enabled mod names it in "features", the choices from its folder's settings page. A variable of the environment still
+// enabled mod names it in "features", the choices from that mod's settings page. A variable of the environment still
 // overrides either for one run, for tests; the player's xcx.ini is never read here.
 //
 // A feature that keeps numbers in the save registers its owner (mod_state_owner) in its boot init, whether it is on or not.
@@ -12,7 +12,7 @@ extern "C" {
 #endif
 
 typedef struct {
-    const char *feature;   // its name in mod.json "features", which is also its mod's id
+    const char *feature;   // its name in mod.json "features", which is also our own mod's folder
     const char *env;       // the override, as "XCX_TARGET_LINES"; NULL: none
     const char *on_words;  // the override's values that mean on, as "on" or "on_you|enemies|all"; any other: off
     uint64_t answer;       // mod_switch.c's: the state of the enabled mods the last answer was made from, and the answer

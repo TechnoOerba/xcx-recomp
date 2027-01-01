@@ -177,7 +177,9 @@ ModWas *mod_was_parse(const char *json, size_t n, const ModView *page, ModWasNot
         if (!folder_json_opens(&j, '{')) { skipped(&r, "not an object"); continue; }
         while (folder_json_member(&j, key, sizeof key)) {
             snprintf(r.where, sizeof r.where, "was.%s", key);
-            if (strcmp(key, "settings")) { skipped(&r, "unknown key"); folder_json_skip(&j); }
+            if (!strcmp(key, "flags") || !strcmp(key, "rewards") || !strcmp(key, "values") || !strcmp(key, "store") || !strcmp(key, "feats"))
+                folder_json_skip(&j);   // what a save keeps: runtime/mod_saved_names.c
+            else if (strcmp(key, "settings")) { skipped(&r, "unknown key"); folder_json_skip(&j); }
             else if (folder_json_opens(&j, '{')) read_settings(&r, &j);
             else skipped(&r, "not an object");
         }

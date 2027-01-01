@@ -44,7 +44,7 @@ int coop_players_elsewhere(uint64_t actor);   // coop_players.h, which needs the
 #endif
 enum { MOVER = 0x40, MODE = 0x60, GOAL = 0x30, NEW_ORDER = 0xd5, LIMIT = 0xa4, RADIUS = 0x64, RADIUS_SIGN = 0xa0, KEEP_Y = 0x78 };
 enum { ACT_OVERDRIVE = 184, ACT_REVIVE = 188 };
-enum { QUEUE = 0x4dfc0, IS_CLASS = 0x2007b0, ART_OF_SLOT = 0x191238, ACT_ART = 213, ACT_NOW = 0x10, Q_ACT = 0x14, Q_SLOT = 0x18, FOLLOW = 0xd /* mover mode */ };
+enum { QUEUE = 0x4dfc0, IS_CLASS = 0x2007b0, ART_OF_SLOT = 0x191238, ACT_ART = 213, ACT_NOW = 0x10, ACT_NOW_SLOT = 0x94, Q_ACT = 0x14, Q_SLOT = 0x18, FOLLOW = 0xd /* mover mode */ };
 enum { CLOSE = 4 /* with a side: in toward the foe along the member's own angle */ };
 enum { BACK = 1, SIDE = 2 };
 enum { HANDLES = 0x1d55130 };
@@ -413,6 +413,8 @@ static void started(Place *p, uint64_t me, int art) {
            pc_of(me), p->starts, p->sided, p->right, p->wrong_faced, p->holds, p->lost, secs());
 }
 
+static int is_current(uint64_t ai, int slot) { return rd32(ai + ACT_NOW) == ACT_ART && (int)rd32(ai + ACT_NOW_SLOT) == slot; }
+
 static void held(Cpu *c, Place *p, uint64_t me, int art) {
     const uint64_t now = kern_now_ns(), foe = foe_of(me), ai = p->ai;
     const char *end = NULL;
@@ -443,10 +445,15 @@ static void held(Cpu *c, Place *p, uint64_t me, int art) {
                (double)(now - p->held_ns) / 1e9, there ? "in place" : f ? "the foe turned to them" : gone ? "the foe went off" : "no way there in 5 s",
                (double)p->from, (double)degrees(foe, me), (double)distance(me, foe), secs());
     p->state = 2, p->held_ns = now;
+    const int was = is_current(ai, p->slot);   // (an act stays the current one after it)
     uint64_t keep[31];
     memcpy(keep, c->x, sizeof keep);
     rt_call(c, MAIN + QUEUE, 5, ai, (uint64_t)ACT_ART, (uint64_t)p->slot, p->a3, p->a4);
     memcpy(c->x, keep, sizeof keep);
+    if ((rd32(ai + Q_ACT) == ACT_ART && (int)rd32(ai + Q_SLOT) == p->slot) || (!was && is_current(ai, p->slot))) return;
+    if (trace) rt_log("positioning: pc %d art %d: dropped as it was sent (a mod decides for them) %.3f s", pc_of(me), p->held, secs());
+    p->state = 0;
+    drop(ai);
 }
 
 // Entry hook on the squad scripts' IsEnd native main+0x3d7550: the first call of a fighter's battle step, x1 = its AI object.

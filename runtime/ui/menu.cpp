@@ -94,6 +94,7 @@ extern "C" {
 #include "shader_prepare.h"
 #include "mod_events.h"
 #include "game_field.h"
+#include "mod_choice.h"
 #include "mod_draw.h"
 #include "mod_screen.h"
 #include "mod_texts.h"
@@ -1336,11 +1337,12 @@ static void tab_game(float scale) {
         if (!pads) opt_disable_next(coop_couch_guest() ? UI_PADS_TOP_ONLY : UI_PADS_ADD_FIRST);
         if (opt_button("##couch_pads", UI_PADS_CHOOSE, UI_PADS_CHOOSE_DESC) && pads) menu_pads_prompt();
     }
-    opt_group(UI_UPD_GROUP);   // in-game updates (update_check.c): the daily check at the title screen
+    opt_group(UI_UPD_GROUP);   // in-game updates (update_check.c): the check at the title screen
     if (upd_ui_launcher()) opt_disable_next(coop_couch_guest() ? UI_COUCH_UPDATES : UI_UPD_LAUNCHER_NOTE);   // who updates
-    static const char *const upd_values[] = {"daily", "off"};
-    const char *upd_names[] = {menu_text(UI_UPD_DAILY), menu_text(UI_MENU_OFF)};
-    opt_choice_list("XCX_UPDATE_CHECK", UI_UPD_CHECK, upd_values, upd_names, 2, UI_UPD_CHECK_DESC);
+    static const char *const upd_values[] = {"on", "off"};
+    const char *upd_names[] = {menu_text(UI_MENU_ON), menu_text(UI_MENU_OFF)};
+    opt_choice_list("XCX_UPDATE_CHECK", UI_UPD_CHECK, upd_values, upd_names, 2, UI_UPD_CHECK_DESC,
+                    upd_check_off() ? 1 : 0);   // any word but off or 0 is On ("daily", from 0.3.0's test builds)
     if (upd_ui_launcher()) opt_disable_next(coop_couch_guest() ? UI_COUCH_UPDATES : UI_UPD_LAUNCHER_NOTE);
     else if (upd_check_off()) opt_disable_next(UI_UPD_ST_OFF);
     opt_toggle("XCX_UPDATE_TEST_BUILDS", UI_UPD_TESTS, UI_UPD_TESTS_DESC);
@@ -5679,6 +5681,7 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     if (!early) {
     registered_route(open,text);
     mod_screen_watch();
+    mod_choice_update();   // the mods that decide are loaded here, never on the game's thread
     upd_ui_tick(open);   // the title screen starts the day's update check; the title card's clock
     if (!open && !text && !g_failed_flag() && upd_ui_take_open()) {   // the first start on a new version: What's new
         set_open(1);                                                   // opens F1 for itself at the title screen

@@ -1,0 +1,85 @@
+// The choice of a squad member's next act (docs/mod-choices.md, runtime/squad_exec.c): what a chooser is shown and what it answers. The engine
+// asks one member at a time, inside the game's own battle step; the answer is a ranked list of orders, and the engine
+// carries out the first one that can happen now. The blocks are plain numbers of fixed size, so that a chooser can be
+// anything that reads bytes. Nothing in them is kept: each question carries the whole picture.
+#pragma once
+#include <stdint.h>
+
+enum { SQUAD_MATES = 4, SQUAD_FOES = 16, SQUAD_SLOTS = 8, SQUAD_RECENT = 8, SQUAD_ORDERS = 40, SQUAD_ELEMENTS = 6 };
+
+// status: a bit per row 1..31 of the game's buff table; bit 0: it can't be hurt.
+enum { MATE_HERE = 1, MATE_DOWN = 2, MATE_OVERDRIVE = 4, MATE_SKELL = 8, MATE_LEADER = 16, MATE_AIR = 32 };
+typedef struct {
+    uint32_t status;
+    uint16_t row;            // DEF_PcList row, 0 the avatar (a Skell's: its frame)
+    int16_t hp, tp, level;   // HP in percent; -1 unknown
+    uint16_t aura;           // the aura on it (buff table row), 0 none
+    uint8_t flags, cue;      // cue: the kind of art its Soul Voice call asks for now, 0 none
+    uint8_t decoy, debuffs;
+    int8_t target;           // index into foes, -1 none
+    uint8_t zero[1];
+} SquadMate;
+
+enum { FOE_DOWN = 1, FOE_NAMED = 2, FOE_AIR = 4, FOE_RESISTS = 8 /* resist is known */ };
+typedef struct {
+    uint32_t handle, status;
+    uint16_t row;            // CHR_EnList row
+    int16_t hp, level;
+    uint16_t aura;
+    int16_t resist[SQUAD_ELEMENTS];   // percent, below 0: weak to it
+    int16_t part;            // HP percent of the open appendage nearest to breaking, -1 none
+    uint16_t distance;       // decimeters from the member asked, 65535 unknown or over 600 m
+    uint8_t flags, debuffs;
+    int8_t target;           // index into mates, -1 none, -2 someone else
+    uint8_t zero[1];
+} SquadFoe;
+
+typedef struct {
+    SquadMate mate[SQUAD_MATES];   // by party position, 0 the leader's place
+    SquadFoe foe[SQUAD_FOES];      // the nearest first
+    uint8_t foes, standing;        // entries in foe; foes standing in the whole fight
+    int8_t leader, leader_foe;     // the character the player controls (mate), and its standing foe; -1 none
+} SquadFight;
+
+// The game's reasons against an art now, a bit each: 0 means that it can go off.
+enum { SQUAD_NO_SLOT = 1, SQUAD_RECHARGING = 2, SQUAD_NO_TARGET = 4, SQUAD_OUT_OF_REACH = 8, SQUAD_NO_TP = 0x10,
+       SQUAD_NO_WEAPON = 0x20, SQUAD_STATE = 0x40 /* toppled, stunned... */, SQUAD_ART_RUNNING = 0x80 };
+typedef struct {
+    uint16_t art, objections;   // BTL_ArtsList row, 0 an empty slot; the reasons above
+    uint16_t buff, tp;          // the status it puts on; the TP it costs
+    int8_t charge;              // 0 recharging, 1 charged, 2 and 3 its further cooldowns too, -1 unknown
+    uint8_t soul, element;      // the game's kind of art: 1 melee, 2 ranged, 3 debuff, 5 buff (healing arts too), 6 aura; 1..6, 8 the weapon's own, 0 none
+    uint8_t zero[1];
+} SquadSlot;
+
+enum { SQUAD_QUEUED, SQUAD_USED, SQUAD_THROWN /* by the game, or not begun after four seconds */ };
+typedef struct { uint8_t tag, outcome; uint16_t age_ms; } SquadRecent;   // tag 0: no entry
+
+typedef struct {
+    SquadSlot slot[SQUAD_SLOTS];
+    SquadRecent recent[SQUAD_RECENT];   // the last orders carried out, the newest first; age since they were queued
+    uint8_t weapon[2];                  // ranged, melee: the types worn, 0 unknown
+    uint8_t me;                         // index into mates
+    int8_t revive;                      // a downed ally (mate) while the game would have the member revive one, -1 none
+    uint8_t zero[4];
+} SquadSelf;
+
+// ORDER_ART names one or more palette slots: the first of them, in palette order, that can go off now is used. ORDER_ATTACK: auto-attacks only,
+// and the end of the list. An order of a kind this game doesn't know is passed over, as is one that can't be carried out.
+enum { ORDER_NONE, ORDER_ART, ORDER_ATTACK = 4 };
+typedef struct {
+    uint8_t tag;    // the chooser's own number, 1..255: it comes back in recent
+    uint8_t kind;
+    int8_t foe;     // -1: the member's own target, whichever it is. An index into foes: that one. This game passes the order over while it is not the
+                    // member's target; a later one may put the member on it
+    uint8_t slots;  // ORDER_ART: a bit per palette slot
+    uint8_t zero[4];
+} SquadOrder;
+
+// n 0: nothing to do now, and the game's own arts are held back. A zero field that isn't 0 is for a later game: here such an order is passed
+// over, and an answer with one in its own counts as a pass. A mod may leave off the orders after the
+// last it gives (answer_block with a shorter length).
+typedef struct { uint8_t n, zero[7]; SquadOrder order[SQUAD_ORDERS]; } SquadAnswer;
+
+_Static_assert(sizeof(SquadMate) == 20 && sizeof(SquadFoe) == 36 && sizeof(SquadFight) == 660, "the fight block's layout");
+_Static_assert(sizeof(SquadSlot) == 12 && sizeof(SquadSelf) == 136 && sizeof(SquadAnswer) == 328, "the other blocks' layouts");

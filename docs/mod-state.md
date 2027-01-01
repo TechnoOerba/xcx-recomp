@@ -36,7 +36,8 @@ still there when they are turned on again.
   use the names: `@flag:` and `@reward:` cells, `"$name"` rows. A number of the mod's own here (`id`, `index`) leaves
   the whole mod out ([mod-ids.md](mod-ids.md), "Only names for what a mod adds"). A Collectopedia row gets its number
   before the first data table is merged; its marks are kept by name from then on. The state is stored by mod id and
-  name, so a later version of the mod keeps the player's progress as long as the names stay. `mod.json` may also name
+  name, so a later version of the mod keeps the player's progress as long as the names stay, or `was` gives the old ones ("Renaming a saved value"
+  below). `mod.json` may also name
   new rows and FrontierNav sites (`rows`, `sites`, [mod-ids.md](mod-ids.md)), and a region of the game's it takes over
   (`"game": 20`). `requires` names what the build must have for the mod to load ("Mods that need a capability" below).
   `all_or_nothing` and `game_versions` make the mod load whole or not at all, and only on the game builds it names
@@ -55,6 +56,48 @@ still there when they are turned on again.
   enabled mod declares still work and are kept, under the owner `_undeclared`.
 - `saves_need` says which saves need the mod ("Saves that need a mod" below).
 - The mod state never changes the game's own flags or marks.
+
+## Renaming a saved value
+
+What a save keeps for a mod goes by the mod's id and the value's name. To rename one without losing what players have, name
+the old one in `"was"`, at the top level of `mod.json`, and put `saved-names` in `requires`:
+
+```json
+"requires": ["saved-names", "mod-rules"],
+"was": {
+  "flags":   {"camp-built": ["camp", "tent"]},
+  "rewards": {"reef/cache": ["reef/5"]},
+  "values":  {"defeats": ["kills"]},
+  "store":   {"best": [{"values": "record"}]},
+  "feats":   {"hunts": ["hunted"]}
+}
+```
+
+| Part | Renames |
+|---|---|
+| `flags`, `rewards` | a flag or a survey reward of `mod.json` |
+| `values` | a value of the rules with `"keep": "save"` ([mod-logic.md](mod-logic.md)) |
+| `store` | a key of a WebAssembly mod's store ([wasm-mods.md](wasm-mods.md)) |
+| `feats` | a feat, with its tier and dates ([mod-logic.md](mod-logic.md), "Feats") |
+
+- The newest old name comes first: `camp-built` was `camp`, and before that `tent`. At most eight for each value and 512 in
+  all. Keep the old ones in every later version, so a player who skips versions keeps the value too.
+- A value that moved between the rules and the store names its old place: `{"values": "record"}` or `{"store": "best"}`.
+- **Nothing in the save is moved.** The value stays under the name the save has, and each version finds it there. So the
+  version before the rename goes on with what the new one counted, and forward again, in each save slot, also when the mod
+  was off during the update. A value a save doesn't have yet is kept under its oldest name, which every version knows.
+- When a save has a value under more than one of its names (a version came out without the `"was"`), the newest name counts.
+  The others stay in the save as they are.
+- A name in use can't be an old name too, and an old name belongs to one value. One exception: a value may list its own name.
+  Do that when you rename a value back: `"kills": ["defeats", "kills"]`.
+- An update that renames a flag, a reward, a value of the rules or their feats waits for the player: it is not one the game
+  installs by itself.
+- Only the name changes. A flag keeps its value when its type changes, and a value of the rules above a lower `max` is read as
+  that `max`, while the save keeps the number until the value changes.
+- A mistake costs only that entry, and the log names it. A misspelled new name under `store` or `feats` is the exception: a
+  script can have any, so nothing tells it from a right one. `xcx --check-mod` names it too, and says when `requires` lacks
+  `saved-names`: a game without this would start the value at 0 and count under the new name.
+- Not covered: the names of rows, regions and sites, and the mod's own id.
 
 ## The file
 
@@ -220,11 +263,13 @@ that a player turns off like any other:
 
 - **Features.** A mod's `mod.json` may name features, for example `"features": ["example.extra-rules"]` (ids follow
   the mod id rule, up to 8). A feature is on while an enabled mod names it. If several do, the one highest in the
-  priority list owns it (`mod_state_feature` in `runtime/mod_state.h`). The mod needs no game files. To tune the
-  feature, it can change the game tables the feature reads, which the bdat merge combines like any other change
-  ([bdat-merge.md](bdat-merge.md)). The runtime's are `enemy-index-stages`
-  ([enemy-index-stages.md](enemy-index-stages.md)), `creator-hairstyles` ([character-creator.md](character-creator.md))
-  and `creator-facial-hair` ([character-creator-beards.md](character-creator-beards.md)).
+  priority list owns it (`mod_state_feature` in `runtime/mod_state.h`). The mod needs no game files, and without any it switches while the
+  game runs, whoever made it; one whose files the game makes ([mod-builds.md](mod-builds.md)) is used from the next start after they are made. A
+  feature's choices come from that mod's settings page. To tune the feature, it can change the game tables the feature reads, which the bdat merge combines like any other change
+  ([bdat-merge.md](bdat-merge.md)). The runtime's are in `runtime/mod_features.h`, each with whether it follows the switch at once; among
+  them are `enemy-index-stages` ([enemy-index-stages.md](enemy-index-stages.md)), `creator-hairstyles`
+  ([character-creator.md](character-creator.md)) and `creator-facial-hair` ([character-creator-beards.md](character-creator-beards.md)).
+  A mod that names one the game doesn't have waits for the next start, and the log says so; `requires` is what keeps it off.
 - **Options and answered flags.** A mod can give the features it names numbers in `mod.json` (`"options"`), and the
   feature can answer the mod's flags and hear them being set, so the mod's tables and scripts talk with it through the
   game's own flag calls ([mod-flag-answers.md](mod-flag-answers.md)).
@@ -257,10 +302,11 @@ may lack, or has switched off. Such a mod says so in its `mod.json`:
   the place). The mod loader keeps no list of its own. This build registers these, always on: `row-keys`
   ([mod-ids.md](mod-ids.md), "Row keys"), `row-like` ([bdat-merge.md](bdat-merge.md), "Tables of only some rows"),
   `row-remove` (the same, "Removed rows"), `flag-answers` ([mod-flag-answers.md](mod-flag-answers.md)),
-  `settings-pages`, `setting-flags` and `setting-variants` ([mod-settings.md](mod-settings.md)), `patch-names`
+  `settings-pages`, `setting-flags` and `setting-variants` ([mod-settings.md](mod-settings.md)), `saved-names`
+  ("Renaming a saved value" above), `patch-names`
   ([file-patches.md](file-patches.md), "Numbers of the mod's own flags"), and `wasm-mods` and `wasm-draw` ([wasm-mods.md](wasm-mods.md));
   and `mod-tutorials` ([tutorials.md](tutorials.md#from-any-mod)), `game-events`, `chest-events`, `mod-rules`, `answer-chest-bonus`
-  and `ask-chest-bonus` ([mod-logic.md](mod-logic.md)), `mod-screens` ([mod-screens.md](mod-screens.md)),
+  and `ask-chest-bonus` ([mod-logic.md](mod-logic.md)), `mod-screens` and `page-closed` ([mod-screens.md](mod-screens.md)), `mod-choices` ([mod-choices.md](mod-choices.md)),
   `creator-hairstyles` ([character-creator.md](character-creator.md)) and `creator-facial-hair`
   ([character-creator-beards.md](character-creator-beards.md)), on for the 2.0.0 game only. Capabilities are not other mods:
   `requires` here names no mod (unlike `requires=` in a Lua mod's `mod.ini`, which lists the mods it needs), and a mod
@@ -389,6 +435,7 @@ when the in-game menu's Data > Load loads a save. `runtime/boot.c` calls it once
 - A flag test or set of the game's own flags: one comparison and one bit test (flags the runtime hooks,
   [mod-flag-answers.md](mod-flag-answers.md)). A mod flag: a lock and a search of the enabled mods'
   declarations (a few microseconds with a few hundred of them), and a look-up of the stored value by its hash, whatever their number.
+  While a mod gives old names of saved values, each of these look-ups also goes through the list of them.
 - Collectibles, while a mod names some: once a frame a lock, a pass over the box's list (up to 300 + the mods' entries
   of 12 bytes) and two compares of the save's 3.6 KB block; a value is written to the mod state only when a mod's
   entry changes. At a load: one pass over the mod state's values for the mods' entries. With no mod naming

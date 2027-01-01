@@ -39,7 +39,7 @@ TABLE = json.loads((ROOT / 'tools' / 'data' / 'mod_calls.json').read_text(encodi
 OK, OUT_OF_STEPS, BAD_POINTER, NO_STACK, NOT_LIVE, REFUSED, NO_MEMORY, WRONG_PLACE, TOO_MANY_SHAPES, SHOWS_TOO_MUCH = 0, 100, 101, 102, 103, 104, 105, 106, 107, 108   # runtime/wasm_mod.h's
 LOG, HAS_, LIMIT, FLAG, VALUE, SETTING, SET_FLAG, GIVE, TOAST, SHOW = range(1, 11)
 U, ptr = ctypes.c_uint32, ctypes.POINTER
-SCRIPT, DRAWS, SCREEN = 0, 1, 2
+SCRIPT, DRAWS, SCREEN, DECIDES = 0, 1, 2, 3
 STORE_GET, STORE_SET, SHARE, SHARED = range(16, 20)
 
 
@@ -99,6 +99,14 @@ class Page(ctypes.Structure):
 MEASURE = ctypes.CFUNCTYPE(ctypes.c_float, ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, U, ctypes.c_float, ctypes.c_float, ctypes.c_float)
 
 
+class Block(ctypes.Structure):
+    _fields_ = [('p', ctypes.c_void_p), ('n', U)]
+
+
+class Question(ctypes.Structure):
+    _fields_ = [('key', U), ('nblocks', U), ('block', Block * 4), ('answer', ctypes.c_void_p), ('cap', U), ('n', U)]
+
+
 class Api(ctypes.Structure):
     _fields_ = [('abi', U), ('size', U), ('handlers', ptr(ctypes.c_char_p)), ('host', ctypes.CFUNCTYPE(None, ANSWER, ctypes.c_void_p)),
                 ('start_side', ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int, U)), ('call', ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int, ptr(U), U)),
@@ -106,7 +114,8 @@ class Api(ctypes.Structure):
                 ('draw', ctypes.CFUNCTYPE(ctypes.c_int, U, ptr(Feed), ctypes.c_char_p, U, U, ptr(ctypes.c_int))),
                 ('shapes', ctypes.CFUNCTYPE(ctypes.c_int, ptr(ptr(Box)), ptr(ptr(Shape)))), ('missed', ctypes.CFUNCTYPE(ctypes.c_char_p, ctypes.c_int)),
                 ('screen', ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int, U, U, ptr(Feed), U, ptr(Page))), ('screen_host', ctypes.CFUNCTYPE(None, MEASURE, ctypes.c_void_p)),
-                ('keep_host', ctypes.CFUNCTYPE(None, ctypes.c_int, KEEP, ctypes.c_void_p))]
+                ('keep_host', ctypes.CFUNCTYPE(None, ctypes.c_int, KEEP, ctypes.c_void_p)),
+                ('questions', ptr(ctypes.c_char_p)), ('decide', ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int, ptr(Question), U))]
 
     # the script's side, which most tests are about
     def start(self, steps):
@@ -333,7 +342,7 @@ class Check(unittest.TestCase):
 
         def limited(c):
             n, why, c = ctypes.c_size_t(), ctypes.create_string_buffer(300), c.encode()
-            made = lib.wasm_step_pass(c, ctypes.c_size_t(len(c)), ctypes.byref(n), why, ctypes.c_size_t(300))
+            made = lib.wasm_step_pass(c, ctypes.c_size_t(len(c)), 0, ctypes.byref(n), why, ctypes.c_size_t(300))
             return ctypes.string_at(made, n.value).decode() if made else why.value.decode()
         turn = '  var_L1: \n  var_i0 = 1;\n  if (var_i0) {goto var_L1;}\n'
         for loops in (0, 1, 3):
@@ -535,7 +544,7 @@ class Build(unittest.TestCase):
             out[0] = answer
             return says
         self.host = ANSWER(host)   # kept: the library has only its address
-        self.assertEqual((api.abi, api.size), (7, ctypes.sizeof(Api)))
+        self.assertEqual((api.abi, api.size), (8, ctypes.sizeof(Api)))
         api.host(self.host, 77)
         return api
 
@@ -797,6 +806,27 @@ class Build(unittest.TestCase):
         self.assertEqual((api.start(1000), api.call(0, None, 1000)), (OK, OK))
         self.assertTrue(97 <= api.steps_used() <= 100, api.steps_used())
 
+    def test_what_only_a_decision_may_ask(self):
+        own = ('ask_key', 'ask_block', 'answer_block', 'pass')
+        others = [c for c in TABLE['calls'] if c['name'] not in own]
+        body = b''   # choose_squad makes the call the question's key names
+        for k, c in enumerate(others):
+            args = [z for x in c.get('in', []) for z in {'i32': [0], 'f32': [0.0]}.get(x.split()[0], [0, 0])]
+            call = self.shape_calls((c['name'], *args)) + b'\x1a' * ('out' in c)
+            body += self.shape_calls(('ask_key',)) + i32(k) + b'\x46\x04\x40' + call + b'\x0b'
+        api = self.load(module(None, more_handlers=[('choose_squad', body)], imports=self.EVERY))
+        self.assertEqual((api.questions[0], api.questions[1]), (b'choose_squad', None))
+        for k, c in enumerate(others):
+            self.assertEqual(api.start_side(DECIDES, 1000), OK)
+            self.assertEqual(api.decide(0, Question(key=k), 10000), WRONG_PLACE, c['name'])
+        self.assertEqual(self.asked, [])
+        for name in own:
+            args = {'ask_block': (0, 0, 0), 'answer_block': (0, 0)}.get(name, ())
+            call = self.shape_calls((name, *args)) + b'\x1a' * (name != 'pass')
+            api = self.load(module(call, imports=self.EVERY, draw=call + i32(1)))
+            self.assertEqual((api.start(1000), api.call(0, None, 1000)), (OK, WRONG_PLACE), name)
+            self.assertEqual((api.start_side(DRAWS, 1000), self.one(api)[0]), (OK, WRONG_PLACE), name)
+
     def test_the_two_sides_have_a_memory_each(self):
         count = WORK + self.shape_calls(('panel', COUNT, 0.0, 0.0, 0.0, 0.0, 0.0)) + i32(1)
         api = self.load(module(WORK * 2 + give(COUNT, self.CALLS['action_give']), imports=self.EVERY, draw=count))
@@ -1020,6 +1050,17 @@ class Build(unittest.TestCase):
         self.assertEqual((api.call(1, None, 2000), api.call(1, None, 500)), (OK, OUT_OF_STEPS))
         api.start(1000)
         self.assertNotIn(api.call(2, None, 1000), (OK, OUT_OF_STEPS))   # an entry with nothing in it
+
+    def test_a_module_that_decides_keeps_its_table(self):
+        # a table's init and copy are the two ways to change one that need no reference: it would be kept from question to question
+        n = lambda *v: b''.join(b'\x41' + leb(x) for x in v)
+        for name, op in (('init', b'\xfc\x0c\0\0'), ('copy', b'\xfc\x0e\0\0')):
+            made = lambda more: module(n(0, 0, 1) + op, more, imports=GIVES, more=[func(WORK)], table=sec(4, vec([b'\x70\1\4\4'])),
+                                       before=sec(9, vec([b'\1\0' + vec([leb(2 + len(more))])])))
+            with self.subTest(name):
+                self.build(made([]))
+                with self.assertRaisesRegex(B.Refused, 'changes its table'):
+                    self.build(made([('choose_squad', b'')]))
 
     def test_references_are_refused(self):
         table = sec(4, vec([b'\x70\0\1']))   # without a largest size

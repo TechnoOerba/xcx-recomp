@@ -24,6 +24,7 @@ import dev_warp  # noqa: E402
 import field  # noqa: E402
 import battle_music  # noqa: E402
 import stack_size  # noqa: E402
+import squad_ai  # noqa: E402
 import squad_position  # noqa: E402
 import cloth_step  # noqa: E402
 import file_cancel  # noqa: E402
@@ -212,6 +213,10 @@ class HookSites(unittest.TestCase):
         self.check(battle_music)
         self.mismatch(battle_music)
 
+    def test_squad_ai(self):
+        self.check(squad_ai)
+        self.mismatch(squad_ai)
+
     def test_squad_position(self):
         self.check(squad_position)
         self.mismatch(squad_position)
@@ -282,6 +287,15 @@ class HookSites(unittest.TestCase):
         to = mod.base + coop_hooks.TO_TARGET
         self.assertEqual(coop_hooks.call(mod, mod.base + coop_hooks.TO_CALL, to),
                          f'f_{to:x}(c); rt_coop_record_station(c);')
+        self.assertEqual(coop_hooks.call(mod, mod.base + coop_hooks.CUE_TO_CALL, to),
+                         f'f_{to:x}(c); rt_coop_record_station(c);')
+        send = mod.base + coop_hooks.SEND_TARGET
+        for off in coop_hooks.VOICE_SENDS:
+            self.assertEqual(coop_hooks.call(mod, mod.base + off, send),
+                             f'if (!rt_coop_voice_send(c)) f_{send:x}(c);')
+        for off, taker in coop_hooks.VOICE_TAKEN.items():
+            self.assertEqual(coop_hooks.call(mod, mod.base + off, mod.base + taker),
+                             f'rt_coop_voice_taken(c); f_{mod.base + taker:x}(c);')
         answer = mod.base + coop_hooks.ANSWER_TARGET
         self.assertEqual(coop_hooks.call(mod, mod.base + coop_hooks.ANSWER_CALL, answer),
                          f'rt_coop_order_answer(c); f_{answer:x}(c);')

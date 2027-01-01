@@ -110,7 +110,7 @@ in order. A rule has no loop and runs no other rule, so an event costs at most i
 
 - **Values** are whole numbers from 0 up to `max` (default 4294967295); `add` stops at `max`, `sub` at 0. A value
   starts at 0 with each save load (`"keep": "load"`, the default), or, with `"keep": "save"`, is kept with the save (in
-  the mod state, as `logic/<name>`). `set`, `add` and `sub` apply at once, so the rules below see the new value in the
+  the mod state, as `logic/<name>`; to rename one, see `docs/mod-state.md`, "Renaming a saved value"). `set`, `add` and `sub` apply at once, so the rules below see the new value in the
   same event. A value's or text's name starts with a lower case letter, then lower case letters, digits, `-`, `_` and
   `.`, 47 bytes at most, and doesn't start with `event.`.
 - **Conditions**: `A == B` (also `!=`, `<`, `<=`, `>`, `>=`), a single operand (true when not 0), `not ...` and
@@ -202,7 +202,7 @@ Rules declare them in `"logic"`; a script uses `host.feats` ([lua-mods.md](lua-m
 - **Goals** are four whole numbers, each higher than the last, from 1.
 - **Ids are the mod's own** (lower case letters, digits, `-`, `_`, `.`, a letter first, 24 at most), and no other
   mod's can clash with them. A record is kept with each save as `<mod id>/<feat id>`, so **never change a released
-  id**: a new one starts from nothing.
+  id** without giving the old one in `was` (`docs/mod-state.md`, "Renaming a saved value"): a new one starts from nothing.
 - **A mod that is removed or turned off** takes its section off the screen. Its records stay with each save that had
   them and are back when the mod is. A feat a new version no longer declares is treated the same way. Nothing is
   written to the game's own save.

@@ -55,6 +55,7 @@
 #include "mod_state.h"
 #include "mod_variants.h"
 #include "mod_ids.h"
+#include "mod_features.h"
 #include "mod_in_play.h"
 #include "mod_safestart.h"
 #include "mod_settings.h"
@@ -149,6 +150,9 @@ static Decl *decls;
 static int ndecls, capdecls;
 static Value *vals;
 static int nvals, capvals;
+typedef struct { char owner[64]; uint8_t runtime, feat; char now[96], old[96]; } Old;
+static Old *olds;               // the old names the enabled mods give their stored values ("was"): each value's together, the newest first
+static int nolds, capolds;
 static Raw *raws;               // sections of mods that are off, and parts this runtime doesn't know (owner "")
 static int nraws, capraws;
 static Site *sites;             // the mods' sites in the game's site table: those of the start (sites_known)
@@ -542,6 +546,14 @@ void mod_manifest_free(ModManifest *m) {
     free(m->places);
     m->places = NULL;
     m->nplaces = 0;
+    free(m->olds);
+    m->olds = NULL;
+    m->nolds = 0;
+}
+
+static void say_old_name(void *manifest, const char *where, const char *why) {
+    const ModManifest *m = manifest;
+    say(m, "mods: %s/mod.json: %s: %s", m->id, where, why);
 }
 
 static int page_id_ok(const char *s, int n);
@@ -840,7 +852,7 @@ static int manifest_read(const char *folder, ModManifest *m, int quiet) {
     int folder_long = strlen(folder) >= sizeof m->id, renamed = 0;   // romfs_mods.c allows one byte more
     J j = {(const char *)text, (const char *)text + size, 0, 0};
     if (size >= 3 && !memcmp(text, "\xEF\xBB\xBF", 3)) j.p += 3;   // a byte order mark, as Notepad writes
-    const char *k, *s; int kn, n, first = 1, long_name = 0, bad_name = 0, cap = 0, nregions = 0;
+    const char *k, *s; int kn, n, first = 1, long_name = 0, bad_name = 0, cap = 0, nregions = 0, was = 0;
     if (!jlit(&j, '{')) j.bad = 1;
     while (!j.bad && jmember(&j, &first, &k, &kn)) {
         int kind = jeq(k, kn, "regions") ? BDAT_ID_REGION : jeq(k, kn, "flags") ? BDAT_ID_FLAG
@@ -865,6 +877,9 @@ static int manifest_read(const char *folder, ModManifest *m, int quiet) {
             if (!j.bad && !jlit(&j, ']')) j.bad = 1;
         } else if (jeq(k, kn, "options")) {
             read_options(&j, m, folder);
+        } else if (jeq(k, kn, "was")) {   // read below: it speaks of the names of the whole file
+            was = 1;
+            jskip(&j);
         } else if (jeq(k, kn, "variants")) {
             read_variants(&j, m);
         } else if (jeq(k, kn, "saves_need")) {
@@ -1080,6 +1095,10 @@ static int manifest_read(const char *folder, ModManifest *m, int quiet) {
             jskip(&j);
         }
     }
+    if (was && !j.bad) {
+        m->nolds = mod_saved_names((const char *)text, (size_t)size, &m->olds, say_old_name, m);
+        if (m->nolds < 0) m->nolds = 0, say_old_name(m, "was", "mod.json isn't strict JSON, so its old names of saved values are not used");
+    }
     free(text);
     if (m->n > MOD_ID_DECLS) m->n = MOD_ID_DECLS;
     long_name |= folder_long && !renamed;   // its id cut short: only when mod.json's "id" names it otherwise
@@ -1147,8 +1166,11 @@ static void read_manifest(const char *folder) {
         mod_manifest_free(&mf);
         return;
     }
-    for (int i = 0; i < mf.nfeatures && m.nfeatures < MAX_FEATURES; i++)
+    for (int i = 0; i < mf.nfeatures && m.nfeatures < MAX_FEATURES; i++) {
+        if (mod_feature_live(mf.features[i], strlen(mf.features[i])) < 0)
+            rt_log("mods: %s/mod.json: this version of the game has no feature %s", folder, mf.features[i]);
         snprintf(m.features[m.nfeatures++], sizeof m.features[0], "%s", mf.features[i]);
+    }
     for (int i = 0; i < mf.noptions; i++) {
         int named = 0;
         for (int k = 0; k < m.nfeatures && !named; k++) named = !strcmp(m.features[k], mf.options[i].feature);
@@ -1159,6 +1181,16 @@ static void read_manifest(const char *folder) {
         }
         m.options = grow(m.options, &m.capoptions, m.noptions + 1, sizeof *m.options);
         m.options[m.noptions++] = mf.options[i];
+    }
+    for (int i = 0; i < mf.nolds; i++) {
+        const ModOldName *o = &mf.olds[i];
+        Old e = {.runtime = o->where != MOD_OLD_FLAG, .feat = o->where == MOD_OLD_FEAT};
+        // a feat's records are kept under <mod id>/<feat id> of the owner "feats" (runtime/feats.c)
+        snprintf(e.owner, sizeof e.owner, "%s", e.feat ? "feats" : m.id);
+        if (snprintf(e.now, sizeof e.now, "%s%s%s", e.feat ? m.id : "", e.feat ? "/" : "", o->now) >= (int)sizeof e.now ||
+            snprintf(e.old, sizeof e.old, "%s%s%s", e.feat ? m.id : "", e.feat ? "/" : "", o->old) >= (int)sizeof e.old) continue;
+        olds = grow(olds, &capolds, nolds + 1, sizeof *olds);
+        olds[nolds++] = e;
     }
     int before = ndecls, found = 0;
     for (int i = 0; i < mf.nfixed && m.nregions < MAX_REGIONS; i++) m.regions[m.nregions++] = mf.fixed[i];
@@ -1281,7 +1313,7 @@ static char *read_enabled_list(void) {
 static uint32_t features_version;   // mod_state_features_version
 static void read_manifests(const char *list) {
     for (int i = 0; i < nmods; i++) free(mods[i].options);
-    nmods = ndecls = nanswer_names = 0;
+    nmods = ndecls = nanswer_names = nolds = 0;
     __atomic_store_n(&manifests_ids, mod_ids_generation(), __ATOMIC_RELAXED);
     if (!list) return;
     char *copy = strdup(list), *save = NULL;
@@ -1359,8 +1391,62 @@ static void val_put(const char *owner, const char *name, int runtime, uint32_t v
     e->value = v;
     e->gen = g;
 }
+
+// The name the save keeps a value under. A value whose mod gives it old names ("was") has one stored name for good, whatever
+// versions of the mod come and go: a second one would be left behind by a version that doesn't know it. That name is today's when
+// the save has it, else the newest old one it has; a value the save has none of gets the oldest, which every version knows.
+// A feat keeps several values, <feat> and <feat>.<what>: all go by the first, which is always there.
+static int of_a_feat(const char *rest) {   // what runtime/feats.c keeps beside a count. ".attack" is another feat's id
+    return !strcmp(rest, ".tier") || !strcmp(rest, ".seen") || !strcmp(rest, ".at") ||
+           (!strncmp(rest, ".at", 3) && rest[3] >= '1' && rest[3] <= '4' && !rest[4]);
+}
+static const char *kept_as(const char *owner, const char *name, int runtime, char out[96]) {
+    for (int i = 0; i < nolds; i++) {
+        const Old *o = &olds[i];
+        if (o->runtime != runtime) continue;
+        const size_t n = strlen(o->now);
+        if (strncmp(o->now, name, n) || strcmp(o->owner, owner)) continue;
+        const char *rest = name + n;
+        if (*rest && !(o->feat && of_a_feat(rest))) continue;
+        const char *at = o->now;
+        if (!val_of(owner, at, runtime))
+            for (int k = i; k < nolds && o->runtime == olds[k].runtime && !strcmp(olds[k].now, o->now) && !strcmp(olds[k].owner, owner); k++) {
+                at = olds[k].old;
+                if (val_of(owner, at, runtime)) break;
+            }
+        snprintf(out, 96, "%s%s", at, rest);
+        return out;
+    }
+    return name;
+}
+// What the mod calls a stored name now (itself when it is no old name).
+static const char *called_now(const char *owner, const char *stored, int runtime) {
+    for (int i = 0; i < nolds; i++)
+        if (olds[i].runtime == runtime && !strcmp(olds[i].old, stored) && !strcmp(olds[i].owner, owner)) return olds[i].now;
+    return stored;
+}
+// An old name asked for: a script of the version before runs on for a while after an update in play, by the new mod.json. What the
+// save has under that name is the answer, and else what it has under the value's other names.
+static const char *kept_for(const char *owner, const char *name, int runtime, char out[96]) {
+    if (nolds && !val_of(owner, name, runtime)) name = called_now(owner, name, runtime);
+    return kept_as(owner, name, runtime, out);
+}
+static Value *val_now(const char *owner, const char *name, int runtime) {
+    char at[96];
+    return val_of(owner, kept_for(owner, name, runtime, at), runtime);
+}
 static void val_set(const char *owner, const char *name, int runtime, uint32_t v) {
-    val_put(owner, name, runtime, v, gen);
+    char at[96];
+    val_put(owner, kept_for(owner, name, runtime, at), runtime, v, gen);
+}
+// A state file was read over the first n values, which the game set since the load began: such a value counts, also when the
+// file has it under another of its names. When the save before the load had the newer name and the file only an older one, the file's
+// entry keeps its number, which a version from before the rename would read: the one case where a value has two names here.
+static void keep_set_since(int n) {
+    for (int i = 0; i < n && nolds; i++) {
+        Value *e = val_now(vals[i].owner, called_now(vals[i].owner, vals[i].name, vals[i].runtime), vals[i].runtime);
+        if (e && e != &vals[i]) e->value = vals[i].value, e->gen = vals[i].gen;
+    }
 }
 
 // The (owner, name) of a mod id: its declaration (returned), or "_undeclared" with the number, so nothing a mod sets is
@@ -1545,7 +1631,7 @@ static void read_lua_needs(void) {
 // The flag that marks a save as this mod's is set now.
 static int marked_now(const Mod *m) {
     if (m->saves_which != MOD_SAVES_MARKED) return 0;
-    const Value *v = val_of(m->id, m->saves_flag, 0);
+    const Value *v = val_now(m->id, m->saves_flag, 0);
     return v && v->value;
 }
 
@@ -1778,7 +1864,7 @@ int mod_flag_get(Cpu *c) {
     init_once();
     answer_of_decl(name_of(K_FLAG, type, id, owner, name), answer, &say);
     if (!answer[0] && !__atomic_load_n(&nflag_hooks, __ATOMIC_ACQUIRE)) {   // a stored flag and no hooks: one lock
-        Value *e = val_of(owner, name, 0);
+        Value *e = val_now(owner, name, 0);
         c->x[0] = e ? e->value : 0;
         plat_mutex_unlock(&lock);
         return 1;
@@ -1788,7 +1874,7 @@ int mod_flag_get(Cpu *c) {
     // from the new one: the same as a test made just after it
     if (!flag_answer(owner, name, answer, &v, &nobody)) {
         plat_mutex_lock(&lock);
-        Value *e = val_of(owner, name, 0);
+        Value *e = val_now(owner, name, 0);
         v = e ? e->value : 0;
         plat_mutex_unlock(&lock);
     } else if (nobody && say) {
@@ -1812,7 +1898,7 @@ int mod_flag_set(Cpu *c) {
     plat_mutex_lock(&lock);
     init_once();
     answer_of_decl(name_of(K_FLAG, type, id, owner, name), answer, &say);
-    Value *e = val_of(owner, name, 0);
+    Value *e = val_now(owner, name, 0);
     old = e ? e->value : 0;
     int plain_flag = !answer[0] && !__atomic_load_n(&nflag_hooks, __ATOMIC_ACQUIRE);
     if (plain_flag) val_set(owner, name, 0, v);   // a stored flag and no hooks: one lock
@@ -1911,7 +1997,7 @@ uint64_t mod_reward_test(uint64_t index, uint64_t word, uint64_t mask) {
     plat_mutex_lock(&lock);
     init_once();
     name_of(K_REWARD, 0, cur_reward, owner, name);
-    Value *v = val_of(owner, name, 0);
+    Value *v = val_now(owner, name, 0);
     uint64_t r = v && v->value ? mask : 0;
     plat_mutex_unlock(&lock);
     return r;
@@ -1932,6 +2018,7 @@ uint64_t mod_reward_claim(uint64_t word, uint64_t at) {
 
 // ---- writing a state file
 static int is_reward_value(const char *owner, const char *name) {
+    name = called_now(owner, name, 0);
     for (int d = 0; d < ndecls; d++)
         if (!strcmp(decls[d].owner, owner) && !strcmp(decls[d].name, name)) return decls[d].kind == K_REWARD;
     return !strcmp(owner, "_undeclared") && !strncmp(name, "reward/", 7);
@@ -2665,6 +2752,7 @@ static int read_state(const char *path, const char *slot, uint32_t g) {
     char *text = patient_text(path, &size, &t);
     if (!text) return 0;
     clear_state(g);
+    const int since = nvals;
     J j = {text, text + size, 0, 0};   // the checksum covers what comes before its own line
     const char *k; int kn, first = 1;
     if (!jlit(&j, '{')) j.bad = 1;
@@ -2729,6 +2817,7 @@ static int read_state(const char *path, const char *slot, uint32_t g) {
         clear_state(g);
         return 0;
     }
+    keep_set_since(since);
     return 1;
 }
 
@@ -3253,6 +3342,7 @@ void mod_capabilities_builtin(void) {
     mod_capability_set("row-like", 1);      // "$like" in tables of only some rows (docs/bdat-merge.md)
     mod_capability_set("row-remove", 1);    // "$remove" in tables of only some rows (docs/bdat-merge.md, "Removed rows")
     mod_capability_set("setting-variants", 1);   // variants and "@setting:" table values (docs/mod-settings.md)
+    mod_capability_set("saved-names", 1);   // "was" for what a save keeps (docs/mod-state.md, "Renaming a saved value")
     mod_capability_set("patch-names", 1);   // file patches that ask for a name's number (docs/file-patches.md)
     mod_capability_set("wasm-mods", 1);   // "script": "main.wasm" (docs/wasm-mods.md)
     mod_capability_set("mod-builds", 1);  // "build": files the game makes for a mod (docs/mod-builds.md)
@@ -3309,7 +3399,7 @@ int mod_capability_state(const char *name) {
         if (!strcmp(caps[i], name)) state = caps_on[i] ? MOD_CAP_ON : MOD_CAP_OFF;
     plat_mutex_unlock(&caps_lock);
     // what runs with the game's own code: no setting turns it on
-    if (state != MOD_CAP_ON && (!strcmp(name, "wasm-mods") || !strcmp(name, "mod-rules") || !strcmp(name, "game-events") || !strcmp(name, "chest-events") || !strcmp(name, "mod-tutorials") || !strcmp(name, "mod-screens") || !strncmp(name, "answer-", 7)))
+    if (state != MOD_CAP_ON && (!strcmp(name, "wasm-mods") || !strcmp(name, "mod-rules") || !strcmp(name, "game-events") || !strcmp(name, "chest-events") || !strcmp(name, "mod-tutorials") || !strcmp(name, "mod-screens") || !strcmp(name, "page-closed") || !strcmp(name, "mod-choices") || !strncmp(name, "answer-", 7)))
         state = MOD_CAP_LACKS;
     return state;
 }
@@ -3385,15 +3475,17 @@ static const Mod *feature_mod(const char *feature) {
     return NULL;
 }
 
-int mod_state_feature(const char *feature, char *owner, size_t cap) {
+static int ask_feature(const char *feature, char *owner, size_t cap, int folder) {
     if (!enabled() || !feature) return 0;
     plat_mutex_lock(&lock);
     init_once();
     const Mod *m = feature_mod(feature);
-    if (m && owner && cap) snprintf(owner, cap, "%s", m->id);
+    if (m && owner && cap) snprintf(owner, cap, "%s", folder ? m->folder : m->id);
     plat_mutex_unlock(&lock);
     return m != NULL;
 }
+int mod_state_feature(const char *feature, char *owner, size_t cap) { return ask_feature(feature, owner, cap, 0); }
+int mod_state_feature_folder(const char *feature, char *folder, size_t cap) { return ask_feature(feature, folder, cap, 1); }
 
 // An option naming a setting ("@setting:<field>[=<option>]"): its value now. A field alone gives a bool's 0 or 1, an
 // integer's value or an enum's option index; "=<option>" gives 1 when the field holds that option (true or false for a
@@ -3626,7 +3718,7 @@ int mod_state_option(const char *feature, const char *key, double *v, int cap) {
 int mod_state_value(const char *owner, const char *name, uint32_t *v) {
     if (!enabled()) return 0;
     plat_mutex_lock(&lock);
-    const Value *e = owner && name ? val_of(owner, name, 1) : NULL;
+    const Value *e = owner && name ? val_now(owner, name, 1) : NULL;
     int ok = e != NULL;
     if (ok && v) *v = e->value;
     plat_mutex_unlock(&lock);
@@ -3638,7 +3730,7 @@ void mod_state_set_value(const char *owner, const char *name, uint32_t v) {
     plat_mutex_lock(&lock);
     init_once();
     if (owner_on(owner)) {
-        Value *e = val_of(owner, name, 1);
+        Value *e = val_now(owner, name, 1);
         if (!e || e->value != v) val_set(owner, name, 1, v);
     }
     plat_mutex_unlock(&lock);
@@ -3846,7 +3938,7 @@ int mod_state_flag_value(const char *owner, const char *name, uint32_t *v) {
         if (nobody && say) answer_said(owner, name, answer);
     } else {
         plat_mutex_lock(&lock);
-        const Value *e = val_of(owner, name, 0);
+        const Value *e = val_now(owner, name, 0);
         got = e ? e->value : 0;
         plat_mutex_unlock(&lock);
     }

@@ -102,7 +102,7 @@ static int right_wasm2c(Bench *b, char *why, size_t cap) {
 static int make_c(const Bench *b, const WasmChecked *m, char *why, size_t cap) {
     static const char *const args[] = {"mod.wasm", "-n", "mod", "-o", "mod.w.c", "--disable-exceptions", "--disable-simd", "--disable-tail-call",
         "--disable-memory64", "--disable-multi-memory", "--disable-relaxed-simd", "--disable-extended-const", "--disable-annotations", NULL};
-    char text[4096], no[200], heard[4096] = "";   // room for the 64 handlers wasm_check.c can count
+    char text[4096], no[200], heard[4096] = "", asked[1024] = "";   // room for the 64 handlers wasm_check.c can count
     const int code = tool(b, b->tools->wasm2c, args, text, sizeof text);
     uint64_t n = 0;
     if (code < 0) return mine(why, cap, "%s", code == TOOL_TOO_LONG ? "This mod's code took too long to translate." : "wasm2c does not start.");
@@ -111,18 +111,22 @@ static int make_c(const Bench *b, const WasmChecked *m, char *why, size_t cap) {
     char *c = read_in(b, "mod.w.c", C_MAX, &n, why, cap);
     if (!c) return 0;
     size_t made = 0;
-    char *limited = wasm_step_pass(c, n, &made, no, sizeof no);
+    int decides = 0;
+    for (int i = 0; wasm_export_names[i]; i++) decides |= (m->exports >> i & 1) && wasm_export_asks[i];
+    char *limited = wasm_step_pass(c, n, decides, &made, no, sizeof no);
     free(c);
     if (!limited) return mine(why, cap, "This mod's code can't be used: %s.", no);
-    size_t at = 0;
+    size_t at = 0, to = 0;
     int draws = 0, screen = 0;
     at += (size_t)snprintf(heard, sizeof heard, "#define MOD_HANDLERS");
     for (int i = 0; wasm_export_names[i]; i++)
         if (!(m->exports >> i & 1)) continue;
         else if (!strcmp(wasm_export_names[i], "draw")) draws = 1;
         else if (!strncmp(wasm_export_names[i], "screen_", 7)) screen = 1;
+        else if (wasm_export_asks[i]) to += (size_t)snprintf(asked + to, sizeof asked - to, " X(%s)", wasm_export_names[i]);
         else at += (size_t)snprintf(heard + at, sizeof heard - at, " X(%s)", wasm_export_names[i]);
     at += (size_t)snprintf(heard + at, sizeof heard - at, "%s%s\n", draws ? "\n#define MOD_DRAWS" : "", screen ? "\n#define MOD_SCREEN" : "");
+    if (to) at += (size_t)snprintf(heard + at, sizeof heard - at, "#define MOD_QUESTIONS%s\n", asked);
     const int ok = write_in(b, "mod.c", limited, made) && write_in(b, "handlers.h", heard, at);
     free(limited);
     return ok ? 1 : cannot_write(b, why, cap);

@@ -229,7 +229,7 @@ TESTS = [
     (['tests/game_party_test.py', '-v'], BOTH, [], "runtime/game_party.c: the characters of a made-up save, and that no save, or a row there is none of, reads nothing"),
     (['tests/game_tables_test.py', '-v'], BOTH, [], "runtime/game_tables.c: arts, classes, characters and hair from made-up tables, in the game's language, and from damaged ones"),
     (['tests/wasm_page_test.py', '-v'], BOTH, [], "runtime/wasm_page.c: what a mod's page may hold, names and their parts, with wild numbers and random bytes"),
-    (['tests/screen_page_test.py', '-v'], BOTH, [], "runtime/ui/screen_page.cpp: a mod's page as painted, with Dear ImGui and no window"),
+    (['tests/screen_page_test.py', '-v'], BOTH, [], "runtime/ui/screen_page.cpp: a mod's page as painted, the game's pictures in it too, with Dear ImGui and no window"),
     (['tests/bc7_dec_test.py', '-v'], BOTH, [], "runtime/bc7_dec.c: random blocks of every mode, against a second decoder written from the format"),
     (['tests/mod_screen_test.py', '-v'], BOTH, [], "runtime/mod_screen.c: which mods get a row in the game's menu, what of the pad a page hears, a page that is stopped"),
     (['tests/mod_box_test.py', '-v'], BOTH, [], "runtime/ui/mod_box.cpp: a mod's box as painted, with Dear ImGui and no window"),

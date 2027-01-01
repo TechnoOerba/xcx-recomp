@@ -15,7 +15,7 @@
 // tier and what each gives. The numerals, the icons and the frame's pieces are loaded once Battle spoils is
 // Streamlined (ui/game_font.cpp, ui/ui_pieces.cpp), the numerals also once a mod that draws a box is on: with neither
 // nothing is read or loaded here but the button sheet, once a hint needs it (spoils_panel_icons), and, with the first page of a
-// mod, the same as for the panel and the pictures the page shows (spoils_panel_tiles). An overlay because, with the window gone,
+// mod, the same icons and pieces and the pictures the page shows (spoils_panel_tiles). An overlay because, with the window gone,
 // the game has no screen of its own that lists what a fight gave.
 #include "ui/spoils_panel.h"
 #include "ui/menu.h"

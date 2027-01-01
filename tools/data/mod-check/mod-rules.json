@@ -342,6 +342,7 @@
       "script": {"takes": "script"},
       "tutorial": {"takes": "any"},
       "draw": {"takes": "any"},
+      "decide": {"takes": "any"},
       "menu": {"takes": "any"},
       "positions": {"takes": "positions"},
       "api": {"takes": "api"},

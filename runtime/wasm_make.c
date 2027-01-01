@@ -338,10 +338,10 @@ static Module *known(const char *path) {
 }
 
 // The .wasm files a mod.json names, plain file names (mod_package.c and mod_draw.c say what is wrong with any other): its script's and the one
-// that draws, and its page's ("menu"); any may be the same. How many.
-enum { WASM_FILES = 3 };
+// that draws, the one that decides, and its page's ("menu"); any may be the same. How many.
+enum { WASM_FILES = 4 };
 static int files_of(const char *dir, char paths[WASM_FILES][1300]) {
-    static const char *const keys[] = {"script", "draw", "screen"};
+    static const char *const keys[] = {"script", "draw", "decide", "screen"};
     char name[64], json[1300];
     uint64_t n = 0;
     int files = 0;

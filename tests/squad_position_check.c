@@ -11,6 +11,7 @@ static int failures, checks;
 #define CHECK(cond, ...) \
     do { checks++; if (!(cond)) failures++, printf("FAIL %d: ", __LINE__), printf(__VA_ARGS__), puts(""); } while (0)
 
+static int refused;   // 1 a mod that decides for the member drops what is sent, 2 it becomes the current act at once
 static uint64_t clock_ns = 1000000000000ull;
 static uint8_t me_[0x400], foe_[0x400], ai_[0x200], other_[0x400], holder_[0x1300], arts_[0x6000];
 static uint64_t at(void *p) { return (uint64_t)(uintptr_t)p; }
@@ -56,6 +57,8 @@ uint64_t rt_call(Cpu *c, uint64_t fn, int n, ...) {
     if (fn == MAIN + IS_CLASS) return 1;
     if (fn == MAIN + ART_OF_SLOT) return (uint64_t)palette[v[1]];
     if (fn == MAIN + QUEUE) queued++, queued_slot = (int)v[2];
+    if (fn == MAIN + QUEUE && refused == 2) PUT(uint32_t, ai_, ACT_NOW, (uint32_t)v[1]), PUT(uint32_t, ai_, ACT_NOW_SLOT, (uint32_t)v[2]);
+    if (fn == MAIN + QUEUE && !refused) PUT(uint32_t, ai_, Q_ACT, (uint32_t)v[1]), PUT(uint32_t, ai_, Q_SLOT, (uint32_t)v[2]);
     return 0;
 }
 
@@ -178,6 +181,17 @@ static void holds(void) {
     CHECK(queued == 1, "not sent after 5 s");
     later(4.1), tick();
     CHECK(!places[0].state && places[0].lost == 1, "never started, and not given up");
+    fresh(), stand(0, 5), request(ACT_ART, 0), refused = 1, stand(180, 5), later(1), tick(), refused = 0;
+    CHECK(queued == 1 && !places[0].state && !now_wanted(), "the art was dropped as it was sent, and the member still waits for it");
+    for (int k = 0; k < 2; k++) {   // the same, with an art before it still the current act, or the mod's own art in the queue
+        fresh(), stand(0, 5), request(ACT_ART, 0), refused = 1, stand(180, 5), later(1);
+        if (k) PUT(uint32_t, ai_, Q_ACT, ACT_ART), PUT(uint32_t, ai_, Q_SLOT, 3);
+        else PUT(uint32_t, ai_, ACT_NOW, ACT_ART), PUT(uint32_t, ai_, ACT_NOW_SLOT, 0);
+        tick(), refused = 0;
+        CHECK(queued == 1 && !places[0].state && !now_wanted(), "dropped, and still waited for (%d)", k);
+    }
+    fresh(), stand(0, 5), request(ACT_ART, 0), refused = 2, stand(180, 5), later(1), tick(), refused = 0;
+    CHECK(queued == 1 && places[0].state == 2, "it became the current act at once, and the hold is over");
 
     fresh(), stand(0, 5), request(ACT_ART, 0), stand(180, 12), later(1), tick(), later(3), tick();
     CHECK(now_wanted() == 0, "still steered 3 s after it was sent, though the script does something else");

@@ -89,6 +89,8 @@ typedef enum {
     MOD_NOTE_DRAW_REQUIRES,     // "requires" doesn't have the "wasm-draw" a mod with "draw" needs
     MOD_NOTE_DRAW_NONE,         // the .wasm file "draw" names exports no draw
     MOD_NOTE_MENU,              // the reader of "menu" refused it; a: its reason (English), cut
+    MOD_NOTE_DECIDE_NAME,       // "decide", as "draw"
+    MOD_NOTE_DECIDE_REQUIRES,   // "requires" doesn't have the "mod-choices" a mod with "decide" needs
     MOD_NOTE_INI_LINE,          // a line of mod.ini without "="
     MOD_NOTE_CODES
 } ModNoteCode;

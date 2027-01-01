@@ -105,7 +105,7 @@ becomes `"coop"`, and the author goes in `info.ini`. Two things change:
    A folder with a name the game doesn't know is left behind when a player installs the zip, so keep your pictures in `card`
    and `pictures`. In a zip without `romfs`, such a folder makes the game refuse the whole zip.
    [Which files and folders are taken along](https://github.com/jmars125/xcx-recomp/blob/master/docs/mod-json.md#other-files-and-folders).
-   A linked mod can't bring a script, a drawing or a page in the game's menu. Leave them out of the zip: the library's check
+   A linked mod can't bring a script, a drawing, a choice or a page in the game's menu. Leave them out of the zip: the library's check
    doesn't notice them.
 2. Upload the zip to your page. Then download it from there, install that file with
    [Install from a file](https://github.com/jmars125/xcx-recomp/blob/master/docs/mod-catalog/installing.md#install-from-a-file) in

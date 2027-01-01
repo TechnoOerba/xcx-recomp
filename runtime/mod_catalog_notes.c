@@ -194,7 +194,7 @@ static int script_state(const char *dir, const ModNotesFiles *f) {
 }
 
 // A mod whose mod.json names a .wasm the game can't use is left out whole, also with a mod.ini beside it or a mistake in mod.json:
-// the name is looked for as wasm_make.c files_of does. at: "script", "draw" or "menu.screen".
+// the name is looked for as wasm_make.c files_of does. at: "script", "draw", "decide" or "menu.screen".
 static void wasm_too(const char *dir, const char *json, size_t n, const char *at, ModNotes *out) {
     char name[64], path[4400], why[200];
     size_t in = n;
@@ -237,6 +237,25 @@ static void menu_too(const char *dir, const char *json, size_t n, ModNotes *out)
         refused(json, n, out, MOD_NOTE_MENU, MOD_EFFECT_VALUE, "menu.screen", "its module has no page (screen_open, screen_input and screen_draw)");   // mod_screen.c load
     json_copy(json, n, "script", script, sizeof script), json_copy(json, n, "draw", draw, sizeof draw);
     if (strcmp(r.file, script) && strcmp(r.file, draw)) wasm_too(dir, json, n, "menu.screen", out);   // one file for more than one: said once
+}
+
+// "decide", as mod_choice.c module_of reads it: with another name, or without "mod-choices", nothing is decided and the rest of the mod loads.
+static void decide_too(const char *dir, const char *json, size_t n, ModNotes *out) {
+    static const char *const others[] = {"script", "draw", "screen"};
+    char name[64] = "", other[64] = "";
+    if (!json_has(json, n, "decide")) return;
+    const size_t len = json_copy(json, n, "decide", name, sizeof name) ? strlen(name) : 0;
+    if (len <= 5 || strcmp(name + len - 5, ".wasm") || strspn(name, "abcdefghijklmnopqrstuvwxyz0123456789_-") != len - 5) {
+        refused(json, n, out, MOD_NOTE_DECIDE_NAME, MOD_EFFECT_VALUE, "decide", name);
+        return;
+    }
+    if (!json_lists(json, json + n, "requires", "mod-choices")) refused(json, n, out, MOD_NOTE_DECIDE_REQUIRES, MOD_EFFECT_VALUE, "decide", "");
+    for (int i = 0; i < 3; i++) {   // one file for more than one: said once
+        size_t in = n;
+        const char *from = i < 2 ? json : json_object(json, n, "menu", &in);
+        if (from && json_copy(from, in, others[i], other, sizeof other) && !strcmp(other, name)) return;
+    }
+    wasm_too(dir, json, n, "decide", out);
 }
 
 // The Lua host opens nothing through a link (mod_package.c snapshot), though the game's other readers do. A mod of one script is
@@ -303,6 +322,7 @@ int cat_notes_read_disk(const char *id, ModNotes *out) {
         wasm_too(dir, json, f.json_n, "script", out);
         draw_too(dir, json, f.json_n, out);
         menu_too(dir, json, f.json_n, out);
+        decide_too(dir, json, f.json_n, out);
     }
     const int linked = links_too(dir, &f, out);
     for (int i = 0; i < out->count && !linked; i++)
@@ -334,7 +354,8 @@ void cat_note_text(const ModNote *n, char *out, size_t cap) {
         T(FORM), T(NUMBERED), T(SETTINGS), [MOD_NOTE_WAS] = UI_CAT_CHECK_WAS,
         [MOD_NOTE_RULES] = UI_CAT_CHECK_RULES, [MOD_NOTE_REQUIRES] = UI_CAT_CHECK_REQUIRES, T(FOLDER_ID), T(SCRIPT_NAME), T(SCRIPT_MISSING), T(SCRIPT_BIG), T(SCRIPT_COMPILED), [MOD_NOTE_SCRIPT_LINK] = UI_CAT_CHECK_SCRIPT_LINK,
         [MOD_NOTE_WASM_REQUIRES] = UI_CAT_CHECK_WASM_REQUIRES, [MOD_NOTE_WASM_API] = UI_CAT_CHECK_WASM_API,
-        [MOD_NOTE_WASM_FILE] = UI_CAT_CHECK_WASM_FILE, [MOD_NOTE_DRAW_NAME] = UI_CAT_CHECK_DRAW_NAME, [MOD_NOTE_DRAW_REQUIRES] = UI_CAT_CHECK_DRAW_REQUIRES, [MOD_NOTE_DRAW_NONE] = UI_CAT_CHECK_DRAW_NONE, [MOD_NOTE_MENU] = UI_CAT_CHECK_MENU, T(INI_LINE)};
+        [MOD_NOTE_WASM_FILE] = UI_CAT_CHECK_WASM_FILE, [MOD_NOTE_DRAW_NAME] = UI_CAT_CHECK_DRAW_NAME, [MOD_NOTE_DRAW_REQUIRES] = UI_CAT_CHECK_DRAW_REQUIRES, [MOD_NOTE_DRAW_NONE] = UI_CAT_CHECK_DRAW_NONE, [MOD_NOTE_MENU] = UI_CAT_CHECK_MENU,
+        [MOD_NOTE_DECIDE_NAME] = UI_CAT_CHECK_DECIDE_NAME, [MOD_NOTE_DECIDE_REQUIRES] = UI_CAT_CHECK_DECIDE_REQUIRES, T(INI_LINE)};
 #undef T
     static const UiTextId does[MOD_EFFECTS] = {
         UI_CAT_NOTE_DOES_NONE, UI_CAT_NOTE_DOES_CUT, UI_CAT_NOTE_DOES_DEFAULT, UI_CAT_NOTE_DOES_VALUE, UI_CAT_NOTE_DOES_ENTRY,

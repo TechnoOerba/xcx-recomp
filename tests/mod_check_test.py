@@ -236,6 +236,21 @@ class GameTest(Laid, unittest.TestCase):
                 self.assertEqual([x.split(' ')[:3] for x in notes], want)
                 self.assertEqual(game['whole'], 'lost' if any(w[2] == 'mod' for w in want) else 'used')
 
+    def test_a_mod_that_decides(self):
+        """"decide" (mod_choice.c): a file the game can't use costs the whole mod (wasm_make.c), said once when it is the script's too."""
+        need = {'requires': ['mod-choices', 'wasm-mods']}
+        for n, (data, body, want) in enumerate((
+                ({'decide': 'pick.wasm', **need}, WASM, []), ({'decide': 'pick.wasm'}, WASM, [['error', 'decide-requires', 'value']]),
+                *(({'decide': bad, **need}, WASM, [['error', 'bad-decide-name', 'value']]) for bad in ('Pick.wasm', 'pick.lua', '.wasm', '../pick.wasm', 'b' * 70 + '.wasm', 5)),
+                ({'decide': 'pick.wasm', **need}, None, [['error', 'script-missing', 'mod']]),
+                ({'decide': 'pick.wasm', **need}, b'hello', [['error', 'wasm-file', 'mod']]),
+                ({'script': 'pick.wasm', 'decide': 'pick.wasm', **need}, b'hello', [['error', 'wasm-file', 'mod']]))):
+            with self.subTest(data, n=n):
+                folder = self.made(f'decide-{n}', data, 'pick.wasm' if body is not None else None, body)
+                game, notes = self.ask(self.exe, self.env, folder)
+                self.assertEqual([x.split(' ')[:3] for x in notes], want)
+                self.assertEqual(game['whole'], 'lost' if any(w[2] == 'mod' for w in want) else 'used')
+
     def test_a_mod_with_a_page(self):
         """"menu" (mod_screen_row.h): what is wrong in it costs the row, a file the game can't use the whole mod (wasm_make.c)."""
         def menu(**more):

@@ -40,9 +40,9 @@ EVENTS = 100000
 WIN = os.name == 'nt'
 
 
-def to_wasm(source, out, env, *defines):
+def to_wasm(source, out, env, *defines, memory=65536):
     flags = ['-O2', '-Wall', '-Wno-infinite-recursion', '-nostdlib', *defines, '-I', ROOT / 'tools' / 'wasm_mod']
-    link = ['--no-entry', '-z', 'stack-size=16384', '--initial-memory=65536', '--max-memory=131072', '--strip-all']
+    link = ['--no-entry', '-z', 'stack-size=16384', f'--initial-memory={memory}', f'--max-memory={memory + 65536}', '--strip-all']
     if Path(WASM_CC).stem == 'zig':
         subprocess.run([WASM_CC, 'cc', '-target', 'wasm32-freestanding', '-fno-sanitize=all', *flags, *('-Wl,' + x for x in ('--no-entry', '-z,stack-size=16384', *link[3:])),
                         source, '-o', out], check=True)
@@ -276,7 +276,7 @@ class ModWasm(unittest.TestCase):
         lua = set(re.findall(r'"host\.([\w.]+)"', (ROOT / 'runtime' / 'mod_runtime.c').read_text(encoding='utf-8')))
         alone = {'started', 'answer.set', 'feats.add', 'feats.raise', 'feats.register', 'api', 'id', 'limits', 'settings.register', 'settings.get', 'provider.status', 'provider.submit', 'ui.status', 'ui.enable', 'menu.register',
                  'native_ui.report', 'native_ui.details_status', 'native_ui.toast', 'online.register_addon'}
-        self.assertEqual({x.replace('.', '_') for x in lua - alone}, {c['name'] for c in listed['calls'] if not c['say'].startswith(('draw', 'screen:'))} - {'show', 'limit', 'setting', 'event_get', 'store_get', 'store_set', 'share', 'shared'})
+        self.assertEqual({x.replace('.', '_') for x in lua - alone}, {c['name'] for c in listed['calls'] if not c['say'].startswith(('draw', 'screen:', 'decide:'))} - {'show', 'limit', 'setting', 'event_get', 'store_get', 'store_set', 'share', 'shared'})
 
     def test_author_mode(self):
         self.three()

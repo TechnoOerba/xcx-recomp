@@ -94,6 +94,7 @@ extern "C" {
 #include "shader_prepare.h"
 #include "mod_events.h"
 #include "game_field.h"
+#include "mod_choice.h"
 #include "mod_draw.h"
 #include "mod_screen.h"
 #include "mod_texts.h"
@@ -5680,6 +5681,7 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     if (!early) {
     registered_route(open,text);
     mod_screen_watch();
+    mod_choice_update();   // the mods that decide are loaded here, never on the game's thread
     upd_ui_tick(open);   // the title screen starts the day's update check; the title card's clock
     if (!open && !text && !g_failed_flag() && upd_ui_take_open()) {   // the first start on a new version: What's new
         set_open(1);                                                   // opens F1 for itself at the title screen

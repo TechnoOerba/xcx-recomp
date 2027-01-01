@@ -360,6 +360,7 @@ static const Key TOP_KEYS[] = {
     {"script", &SCRIPT, 0},
     {"tutorial", &ANY, 0},
     {"draw", &ANY, 0},
+    {"decide", &ANY, 0},
     {"menu", &ANY, 0},
     {"positions", &POSITIONS, 0},
     {"api", &API, 0},

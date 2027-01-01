@@ -650,9 +650,9 @@ class ModCatalogCardTest(unittest.TestCase):
         self.assertEqual(self.rows(self.run_check('en', 'rows'))['json-lua']['applies'], '3')
 
     def test_when_a_mod_without_a_script_switches(self):
-        """One that only draws, has a page or has rules comes and goes at once; with a part that only a start reads it waits."""
+        """One that only draws, only decides, has a page or has rules comes and goes at once; with a part that only a start reads it waits."""
         (self.mods / 'pose-kit/romfs').rmdir()
-        for more, want in (({'draw': 'main.wasm', 'requires': ['wasm-draw']}, '0'), ({'menu': {'screen': 'main.wasm'}, 'requires': ['mod-screens']}, '0'),
+        for more, want in (({'draw': 'main.wasm', 'requires': ['wasm-draw']}, '0'), ({'decide': 'main.wasm', 'requires': ['mod-choices']}, '0'), ({'menu': {'screen': 'main.wasm'}, 'requires': ['mod-screens']}, '0'),
                            ({'logic': {}}, '0'), ({'draw': 'main.wasm', 'regions': []}, '3')):
             with self.subTest(more=more):
                 self.write('pose-kit/mod.json', json.dumps(more))

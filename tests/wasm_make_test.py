@@ -360,9 +360,13 @@ class Game(unittest.TestCase):
         got, said = self.run_game('ask:m', 'done:m')
         self.assertEqual(got['m'], READY, said)          # though its script's was there from the start
         self.whole(2)
-        self.mod('m', module(), {'draw': 'main.wasm', 'requires': ['wasm-mods']})   # only one that draws, made already
+        for only in ('draw', 'decide'):   # no script, made already
+            self.mod('m', module(), {only: 'main.wasm', 'requires': ['wasm-mods']})
+            got, said = self.run_game('ask:m')
+            self.assertEqual(got['m'], (0, ''), said)
+        d = self.mod('m', module(), {'script': 'main.wasm', 'draw': 'main.wasm', 'decide': 'third.wasm', 'requires': ['wasm-mods']})
         got, said = self.run_game('ask:m')
-        self.assertEqual(got['m'], (0, ''), said)
+        self.assertEqual(got['m'], (2, "The mod's .wasm file is missing."), said)
 
     def test_a_mod_with_a_page(self):
         """The file of "menu" is made like the others, beside them or alone (docs/mod-screens.md)."""
@@ -380,7 +384,7 @@ class Game(unittest.TestCase):
 
     def test_what_can_be_switched_in_play(self):
         yes = [{}, {'card': {'tagline': 'x', 'romfs': 1}, 'applies': 'restart', 'depends': ['other'], 'conflicts': [{'id': 'b', 'version': '1.x'}]},
-               {'was': {'settings': {'a': ['b']}}, 'settings': {'title': 'x'}, 'logic': {}, 'api': 2},
+               {'was': {'settings': {'a': ['b']}}, 'settings': {'title': 'x'}, 'logic': {}, 'api': 2}, {'decide': 'main.wasm'},
                {'tutorial': {'tab': 'field', 'title': 'title', 'pages': [{'picture': 'tutorial/1.jpg', 'text': 'one'}]}},
                {'credits': [{'names': ['Ann']}], 'saves_need': {'which': 'none'}, 'positions': {'back': [1]}}]
         no = [{'api': 1}, {'features': ['x']}, {'build': 'facial-hair'}, {'rows': {}}, {'a-later-key': 1}]

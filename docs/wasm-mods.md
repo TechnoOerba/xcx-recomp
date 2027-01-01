@@ -1,6 +1,6 @@
 # WebAssembly mods
 
-A mod's script, a box it draws on the field and [a page in the game's menu](mod-screens.md) can be written in C, or another language that compiles to plain WebAssembly (`wasm32`). It hears the
+A mod's script, a box it draws on the field, a [choice it makes for the game](mod-choices.md) and [a page in the game's menu](mod-screens.md) can be written in C, or another language that compiles to plain WebAssembly (`wasm32`). It hears the
 [game events](mod-logic.md#events) a Lua mod hears and asks the game for the same things. A mod ships only its `.wasm`, never native code: the game
 makes a library of it on the PC it runs on ([how](#on-the-players-pc)).
 
@@ -122,6 +122,11 @@ uint32_t MOD_EXPORT(draw)(uint32_t ms) {
 - The box goes where the game's own HUD goes: on the title screen, while a save loads, in menus, shops, scenes, talks and while the Battle Spoils window is up it is away. With "Fit interface
   to widescreen" it follows the mini-map to the edge of a wide picture.
 
+## Deciding
+
+A module that exports `choose_squad` decides which art a squad member uses next: [mod-choices.md](mod-choices.md). `mod.json` names it with
+`"decide"`, and it has a memory of its own too.
+
 ## The builder
 
 ```sh
@@ -179,7 +184,7 @@ Whoever can change the game's files, or run a program on the PC, needs no librar
 |---|---|
 | The file | 1 MB |
 | Code | 256 KB, 32 KB a function |
-| Memory | 1 MB, with a largest size declared (`--max-memory`) |
+| Memory | 1 MB, with a largest size declared (`--max-memory`); 256 KB for one that [decides](mod-choices.md) |
 | Functions | 1,000, with 1,000 local variables each |
 | Function pointers | 1,024 |
 | Global variables | 256 |

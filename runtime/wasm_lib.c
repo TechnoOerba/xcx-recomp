@@ -66,7 +66,7 @@ int wasm_lib_there(const char *sha) {
     return library(sha, path, &why);
 }
 
-// Whose each open library is: one a script, a box or a page. base is written last and taken away first.
+// Whose each open library is: one a script, a box, a page or what decides. base is written last and taken away first.
 static struct { uintptr_t base; void *lib; char mod[65]; } loaded[2 * MOD_LIMIT];
 static PlatMutex loaded_lock = PLAT_MUTEX_INIT;
 
@@ -123,6 +123,7 @@ const char *wasm_stop_text(int code, char *buf, size_t cap) {
     case WASM_MOD_TOO_MANY_SHAPES: return "drew more than 64 shapes";
     case WASM_MOD_SHOWS_TOO_MUCH: return "gave show more than 256 bytes";
     case WASM_MOD_NO_MEMORY: return "had no memory left on this PC";
+    case WASM_MOD_TOO_LARGE: return "has more memory than the 256 KB one that decides may have";
     case WASM_MOD_NO_STACK: return "was called with too little stack left";
     }
     if (code > 0 && code < (int)(sizeof traps / sizeof *traps) && traps[code]) return traps[code];

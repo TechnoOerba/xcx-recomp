@@ -60,14 +60,18 @@ static inline int json_names_script(const char *text, size_t size) {
     return v && str && json_script_stem(v, n);
 }
 
-// 1 when the top-level "draw" names a .wasm file (mod_draw.c) or there is a "menu" (a page, mod_screen.c): installer/mods.py,
-// card_has_program, looks at the same.
+// 1 when the top-level "draw" (mod_draw.c) or "decide" (mod_choice.c) names a .wasm file or there is a "menu" (a page, mod_screen.c):
+// installer/mods.py, card_has_program, looks at the same.
 static inline int json_names_module(const char *text, size_t size) {
-    int str = 0;
-    size_t n = 0;
+    static const char *const keys[] = {"draw", "decide"};
     if (json_has(text, size, "menu")) return 1;
-    const char *v = json_value(text, text + size, "draw", &str, &n);
-    return v && str && n > 5 && !memcmp(v + n - 5, ".wasm", 5);
+    for (int i = 0; i < 2; i++) {
+        int str = 0;
+        size_t n = 0;
+        const char *v = json_value(text, text + size, keys[i], &str, &n);
+        if (v && str && n > 5 && !memcmp(v + n - 5, ".wasm", 5)) return 1;
+    }
+    return 0;
 }
 
 // A string of the top level, copied; 0 when it isn't there or doesn't fit.

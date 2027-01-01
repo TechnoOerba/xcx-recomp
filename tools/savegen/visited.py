@@ -21,10 +21,9 @@ import math
 import struct
 
 import places
-from didyoumean import fail
-from enemies import HEADER, POINT
+from enemies import HEADER, POINT, placement
 from gameconst import BOX_OPENED, STEP_INDEX
-from missions import DAMAGED, OBJ_COLS, TEXT_COL
+from missions import OBJ_COLS, TEXT_COL
 from world import BOXES, CLEARED, HEX_TABLES, MISSION_CLEARS, finished
 
 # FLD_TargetList zone -> its map: the one of its hexes, and two zones without any (an interior and Volitaris)
@@ -79,13 +78,7 @@ class Visited:
             self.boxes.update({box[name]: (m, at) for name, at, _, _ in self._file(m, 'tboxpop') if name in box})
 
     def _file(self, m, kind):
-        path = 'gimmick/%d/arrangement_%sdata.gimk' % (m, kind)
-        if not self.ms.archive.has(path):
-            return []
-        try:
-            return placed(self.ms.archive.read(path))
-        except DAMAGED as e:
-            fail('%s in the game files is damaged: %s' % (path, e))
+        return placement(self.ms.archive, m, kind, placed) or []
 
     def at(self, m, spot):
         """The flags of the places a spot of a map lies in."""

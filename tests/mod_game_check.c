@@ -133,6 +133,18 @@ int main(void) {
     while (mod_game_take(&g)) n++, loads += g.kind == MOD_EV_SAVE_LOADED;
     WANT(n == 65 && loads == 1 && g.kind == MOD_EV_SAVE_LOADED, "full queue: %d taken, %d save.loaded, last %d", n, loads, g.kind);
 
+    // a page that closed: for its mod alone, once a script asks for it, and no event of the game's
+    const int woken = wakes;
+    mod_game_page_closed("spawner");
+    WANT(!mod_game_take(&g) && wakes == woken, "nobody listens for a page");
+    mod_game_want(MOD_GAME_PAGE_CLOSED);
+    mod_game_page_closed("spawner");
+    WANT(mod_game_take(&g) && g.kind == MOD_GAME_PAGE_CLOSED && !strcmp(g.to, "spawner") && !strcmp(g.name, "page.closed") && !g.n && g.fired_ns && wakes == woken + 1, "a page that closed");
+    mod_game_page_closed("");
+    WANT(!mod_game_take(&g) && wakes == woken + 1, "a page of a mod without an id is not every mod's");
+    fire(MOD_EV_ENEMY_DEFEATED, 1, 0, 0);
+    WANT(mod_game_take(&g) && !g.to[0] && !mod_game_kind("page.closed"), "a game event is for every mod, and a page's has no name there");
+
     // a listener table that was full: the next want tries again
     listen_full = 1, mod_game_want(mod_game_kind("party.wiped")), listen_full = 0;
     WANT(!listens[MOD_EV_PARTY_WIPED], "not listened while full");

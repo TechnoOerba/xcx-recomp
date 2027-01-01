@@ -50,6 +50,17 @@ def placed(data):
     return out
 
 
+def placement(archive, m, kind, parse):
+    """A map's placement file of a kind (enemypop, location, tboxpop) as `parse` reads it; None: the map has none."""
+    path = 'gimmick/%d/arrangement_%sdata.gimk' % (m, kind)
+    if not archive.has(path):
+        return None
+    try:
+        return parse(archive.read(path))
+    except DAMAGED as e:
+        fail('%s in the game files is damaged: %s' % (path, e))
+
+
 class Enemies:
     def __init__(self, tables, game_dir, lang=None):
         self.archive = tables.archive
@@ -60,14 +71,8 @@ class Enemies:
         self.surveyed = {s['evt_clear_value1'] for s in segments if s['evt_clear_type'] == TYRANT_CLEARS}
         self.spawns = {}        # row -> [(map, position, whether other enemies can stand there)]
         for m in MAPS:
-            path = 'gimmick/%d/arrangement_enemypopdata.gimk' % m
-            if not self.archive.has(path):
-                continue
-            try:
-                for row, points in placed(self.archive.read(path)).items():
-                    self.spawns.setdefault(row, []).extend((m, at, shared) for at, shared in points.items())
-            except DAMAGED as e:
-                fail('%s in the game files is damaged: %s' % (path, e))
+            for row, points in (placement(self.archive, m, 'enemypop', placed) or {}).items():
+                self.spawns.setdefault(row, []).extend((m, at, shared) for at, shared in points.items())
 
     def name(self, row):
         # some names carry the game's text tags

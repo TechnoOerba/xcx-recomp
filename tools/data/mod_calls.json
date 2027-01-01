@@ -42,7 +42,7 @@
   {"name": "answer_block", "in": ["bytes from"], "out": "i32", "say": "decide: the answer, in the form the question's header gives; the last one counts: 1, or 0 when it is empty or longer than the game takes"},
   {"name": "pass", "say": "decide: no answer: the next mod is asked, then the game decides. A question left without an answer is the same"}
  ],
- "handlers": ["init", "on_started", "on_settings_changed", "on_enemy_defeated", "on_save_loaded", "on_zone_entered", "on_fast_traveled", "on_party_wiped", "on_zone_moved", "on_city_entered", "on_chest_dropped", "on_minus_held"],
+ "handlers": ["init", "on_started", "on_settings_changed", "on_page_closed", "on_enemy_defeated", "on_save_loaded", "on_zone_entered", "on_fast_traveled", "on_party_wiped", "on_zone_moved", "on_city_entered", "on_chest_dropped", "on_minus_held"],
  "questions": ["choose_squad", "choose_player"],
  "constants": [
   ["event_get's fields: which event of its kind this is, when it happened (ms, compare by subtracting); a defeat's row, family and kind; a zone and the one before; a chest's rank (1 gold, 2 silver, 3 bronze), with the row of the enemy that left it; own: 1, or 0 for a defeat the game doesn't count for this player in co-op (another player's, or nobody's), and on a game without the capability chest-events: name it in requires", {"EVENT_SEQ": 0, "EVENT_TIME": 1, "EVENT_ROW": 2, "EVENT_FAMILY": 3, "EVENT_KIND": 4, "EVENT_ZONE": 5, "EVENT_FROM": 6, "EVENT_RANK": 7, "EVENT_OWN": 8}],

@@ -24,7 +24,13 @@ typedef struct {
     uint32_t value[MOD_GAME_FIELDS];
     uint64_t fired_ns;             // kern_now_ns when it fired (e.time, in ms: a steady clock, only differences mean anything)
     uint32_t seq;                  // the how-many-th event of its kind since the game started, dropped ones counted (e.seq)
+    char to[65];                   // the one package that hears it; empty: every one that listens
 } ModGameEvent;
+
+// The page of a package closed (mod_screen.c). No event of the game's, so it has no name for mod_game_kind: rules and Lua don't hear it.
+// A module that exports on_page_closed does, for its own page alone.
+enum { MOD_GAME_PAGE_CLOSED = MOD_GAME_KINDS - 1 };
+void mod_game_page_closed(const char *owner);   // any thread; never waits for a mod
 
 int mod_game_kind(const char *name);   // an event's kind (1 ..< MOD_GAME_KINDS) by its name without "game."; 0 none
 void mod_game_want(int kind);          // a package listens for it: queue it from now on

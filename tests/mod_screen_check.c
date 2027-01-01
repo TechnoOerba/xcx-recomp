@@ -23,6 +23,8 @@ const char *ui_text(UiTextId id) { (void)id; return "%s stopped"; }
 int mod_action_toast(const char *owner, const char *text) { (void)owner; snprintf(toast, sizeof toast, "%s", text); return 1; }
 const char *romfs_mods_dir(void) { return root; }
 int romfs_mods_enabled(char (*ids)[65], int cap) { int n = 0; for (int i = 0; i < 8 && n < cap; i++) if (on[i]) snprintf(ids[n++], 65, "%s", on[i]); return n; }
+int romfs_mods_settled(void) { return 1; }
+int romfs_mods_numbered(char (*ids)[65], int cap) { return romfs_mods_enabled(ids, cap); }
 uint32_t romfs_mods_generation(void) { return gen; }
 uint32_t mod_state_switches(void) { return switches_; }
 uint32_t mod_state_save_loads(void) { return save_loads; }
@@ -124,7 +126,7 @@ int main(int argc, char **argv) {
     mod_screen_rows_update();
     WANT(!mod_screen_rows(MOD_LIST_INTEL) && !mod_screen_live() && !frame(), "a row out of nothing");
     // rows, and why the others have none
-    static const struct { const char *mod, *why; } bad[] = {{"bad-list", "its \"list\" has to be"}, {"bad-label", "it has no \"label\""}, {"bad-file", "its \"screen\" has to be the name"}, {"no-needs", "the mod needs \"mod-screens\""}, {"bad-kind", "it has to be an object"}};
+    static const struct { const char *mod, *why; } bad[] = {{"bad-list", "its \"list\" has to be"}, {"no-list", "needs \"party-list\""}, {"bad-label", "it has no \"label\""}, {"bad-file", "its \"screen\" has to be the name"}, {"no-needs", "the mod needs \"mod-screens\""}, {"bad-kind", "it has to be an object"}};
     for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
         on[0] = bad[i].mod, gen++, no_row = 0;
         mod_screen_rows_update(), mod_screen_watch();
@@ -136,6 +138,16 @@ int main(int argc, char **argv) {
     mod_screen_rows_update(), mod_screen_watch();
     WANT(mod_screen_rows(MOD_LIST_INTEL) == 2 && no_row == 1 && heard("that list has no room"), "%d rows", nrows);
     WANT(!strcmp(mod_screen_label(MOD_LIST_INTEL, 0), "A row") && !strcmp(mod_screen_label(MOD_LIST_INTEL, 1), "{gone}") && !*mod_screen_label(MOD_LIST_INTEL, 2), "labels");
+    // Party's list has room for one, whatever Intel's holds; at boot a row counts though its .wasm isn't there yet
+    WANT(mod_screen_wanted(MOD_LIST_INTEL) && !mod_screen_wanted(MOD_LIST_PARTY), "wanted");
+    on[1] = "p", on[2] = "q", on[3] = "b", gen++, no_row = 0;
+    WANT(mod_screen_wanted(MOD_LIST_PARTY), "not wanted");
+    mod_screen_rows_update(), mod_screen_watch();
+    WANT(mod_screen_rows(MOD_LIST_INTEL) == 2 && mod_screen_rows(MOD_LIST_PARTY) == 1 && no_row == 1 && !strcmp(mod_screen_label(MOD_LIST_PARTY, 0), "Ours"), "Party's row");
+    WANT(mod_screen_answer(MOD_LIST_PARTY, 0, 0) && !mod_screen_answer(MOD_LIST_PARTY, 1, 0), "Party's answers");
+    on[1] = "none", on[2] = "b", on[3] = "c", gen++, no_row = 0;
+    mod_screen_rows_update(), mod_screen_watch();
+    WANT(heard("that list has no room"), "c again");
     const int had = reads;
     mod_screen_rows_update(), mod_screen_watch();
     WANT(reads == had && no_row == 1, "read again");

@@ -105,6 +105,8 @@ class ModWhole(unittest.TestCase):
         self.assertIn('log mods: capability mod-screens off', self.run_check('check-all', XCX_TEST_NO_MENU_HOOKS='1'))
         self.assertIn('log mods: capability game-facts on', self.run_check('check-all'))
         self.assertIn('log mods: capability game-facts off', self.run_check('check-all', XCX_TEST_NO_MENU_HOOKS='1'))
+        self.assertIn('log mods: capability party-list on', self.run_check('check-all'))
+        self.assertIn('log mods: capability party-list off', self.run_check('check-all', XCX_TEST_NO_MENU_HOOKS='1'))
 
     # ---- game_versions
 

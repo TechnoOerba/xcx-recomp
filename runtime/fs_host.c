@@ -25,6 +25,7 @@
 #include "fs.h"
 #include "host.h"
 #include "creator_layout.h"
+#include "party_layout.h"
 #include "map_overlay.h"
 #include "mod_boot.h"
 #include "mod_state.h"
@@ -1099,6 +1100,7 @@ static uint32_t open_file(uint64_t *out, const char *path, int mode) {
             avatar_beard_icons_mod_opened(path);   // a mod's own icon sheet: the game has no cells of ours to draw
         }
         else if (mode == FS_OPEN_READ && creator_layout_file(path, p, sizeof p)) fs_trace("creator", path);
+        else if (mode == FS_OPEN_READ && party_layout_file(path, p, sizeof p)) fs_trace("party", path);
         else if (mode == FS_OPEN_READ && avatar_beard_icons_file(path, p, sizeof p)) fs_trace("creator", path);
         else return romfs_open(out, path, mode);
         if (!out) return FS_R_INVALID_ARGUMENT;
@@ -1287,7 +1289,7 @@ static uint32_t entry_type(int *out, const char *path) {
         // (runtime/collect_sheets.c), or a tutorial's picture (runtime/tutorials.c), or a creator icon sheet grown with
         // the facial hair pictures (runtime/avatar_beard_icons.c)
         if (out && (map_overlay_serves(path) || romfs_mod_file(path, NULL, 0) || region_layout_file(path, NULL, 0) ||
-                    minimap_tiles_file(path, NULL, 0) || creator_layout_file(path, NULL, 0) ||
+                    minimap_tiles_file(path, NULL, 0) || creator_layout_file(path, NULL, 0) || party_layout_file(path, NULL, 0) ||
                     collect_sheets_file(path, NULL, 0) || tutorials_file(path, NULL, 0) ||
                     avatar_beard_icons_file(path, NULL, 0))) {
             *out = FS_ENTRY_FILE;

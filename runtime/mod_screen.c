@@ -21,7 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { STEPS = 100000, START_STEPS = 1000000, FILE_MAX = 1 << 20, PRESSES = 32, ROWS = MOD_ROWS_INTEL };
+enum { STEPS = 100000, START_STEPS = 1000000, FILE_MAX = 1 << 20, PRESSES = 32, ROWS = MOD_ROWS_INTEL + MOD_ROWS_PARTY };
 #define LOG "mod screen: "
 
 typedef struct {
@@ -33,7 +33,7 @@ static int no_overlay;           // it could not be set up: nothing would show a
 static void let_go(void);
 
 // ---- The rows (the menu's thread)
-static const char *const lists[MOD_LISTS] = {[MOD_LIST_INTEL] = "intel"};
+static const char *const lists[MOD_LISTS] = {[MOD_LIST_INTEL] = "intel", [MOD_LIST_PARTY] = "party"};
 static Row rows[ROWS];
 static int nrows;
 
@@ -45,7 +45,7 @@ static int count_of(const Row *all, int n, int list) {
 
 // A folder's row, when the n rows before it leave room for one: 1. 0: it has none, and *why says why it can't have the one it asks for.
 static int read_row(const char *folder, const Row *all, int n, Row *r, const char **why) {
-    static const int room[MOD_LISTS] = {[MOD_LIST_INTEL] = MOD_ROWS_INTEL};
+    static const int room[MOD_LISTS] = {[MOD_LIST_INTEL] = MOD_ROWS_INTEL, [MOD_LIST_PARTY] = MOD_ROWS_PARTY};
     char path[1300];
     uint64_t size = 0;
     *why = NULL;
@@ -63,6 +63,24 @@ static int read_row(const char *folder, const Row *all, int n, Row *r, const cha
     snprintf(r->folder, sizeof r->folder, "%s", folder);
     mod_ids_id_of(folder, r->id);
     return 1;
+}
+
+int mod_screen_wanted(int list) {
+    char (*on)[65] = malloc(ROMFS_MODS_MAX * sizeof *on), path[1300];
+    int wanted = 0;
+    romfs_mods_settled();   // a look at the mods from before the capabilities were known left out every mod that requires one
+    const int n = on ? romfs_mods_numbered(on, ROMFS_MODS_MAX) : 0;
+    for (int i = 0; i < n && !wanted; i++) {
+        uint64_t size = 0;
+        ModScreenRow at;
+        const char *why;
+        if (snprintf(path, sizeof path, "%s/%s/mod.json", romfs_mods_dir(), on[i]) >= (int)sizeof path) continue;
+        char *text = (char *)plat_file_read(path, &size);
+        wanted = text && mod_screen_row_read(text, size, &at, &why) && at.list == list;
+        free(text);
+    }
+    free(on);
+    return wanted;
 }
 
 void mod_screen_rows_update(void) {

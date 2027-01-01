@@ -41,6 +41,7 @@ A script's functions have no arguments and no result, and it has at least one:
 | `init` | once when the mod starts, and again when it starts anew |
 | `on_started` | once, when every mod has started; not when this one starts anew later, so set up in `init` |
 | `on_settings_changed` | when a setting of the mod's page ([mod-settings.md](mod-settings.md)) has another value |
+| `on_page_closed` | when the mod's own [page](mod-screens.md#when-the-page-closes) in the game's menu has closed; needs `"page-closed"` in `"requires"` |
 | `on_enemy_defeated`, `on_save_loaded`, `on_zone_entered`, `on_fast_traveled`, `on_party_wiped`, `on_zone_moved`, `on_city_entered`, `on_chest_dropped` | for that [game event](mod-logic.md#events); a mod with `on_chest_dropped`, or one that reads `EVENT_OWN`, names `chest-events` in `"requires"` |
 
 They run on the mod thread, never on the game's. `event_get` reads the event's fields. Actions, flags, values and settings are those of Lua's

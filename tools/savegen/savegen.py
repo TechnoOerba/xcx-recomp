@@ -42,6 +42,7 @@ from didyoumean import close, fail, is_number, number, unknown  # noqa: E402
 import boxitems  # noqa: E402
 import cleared  # noqa: E402
 import conditions  # noqa: E402
+import difficulty  # noqa: E402
 import enemies  # noqa: E402
 import fields  # noqa: E402
 import grants  # noqa: E402
@@ -678,7 +679,7 @@ def make_state(game, a):
         asks = [*st.map_asks, *world.finished_asks(st, left.task)]
         met = {(why, COND_TYPES[ty]) for why, ty, _ in st.map_asks}         # what can't be met is reported again
         st.bypassed = [b for b in st.bypassed if b not in met]
-    st.map = world.apply(st, {k: getattr(a, k) for k in world.KEYS}, game.t, asks)
+    st.map = world.apply(st, {k: getattr(a, k) for k in world.KEYS}, game.t, asks, difficulty.sites)
     if a.learned != 'off' and a.game:
         visited.apply(st, missions.Missions(game, a.game))      # after the map options: they open boxes too
     for key in st.started:

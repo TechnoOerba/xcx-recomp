@@ -4,8 +4,7 @@
 //   mod_check_judge <mods folder> <folder>...
 //   mod_check_judge --check-mod <folder>             xcx.exe --check-mod itself (runtime/mod_check.c)
 //   mod_check_judge --names <folder> <builder>...    the same, which registers a start's capabilities; then capabilities.txt is written
-//                                                   and the features (mod_features.h) and the builders it knows are printed
-//                                                    beside the folder, as at a start, and "build <name>" printed for each builder the game has
+//                                                    beside the folder, as at a start, and "feature <name>" and "build <name>" printed for each the game has
 // For each folder: "mod <folder>", then
 //   "numbers <1: left out> <why>"          mod_strict.c      a number of its own where only a name goes
 //   "requires <0 met | 1 | 2 no list> <why>"  mod_state.c

@@ -10,6 +10,7 @@ A release fills in what is still null in the list: tools/gather_changelog.py --r
 """
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -196,19 +197,34 @@ def kept_problems(data, before):
     return out
 
 
+def git_env():
+    """Without the repository that git names to what it starts, a rebase's --exec or a hook: -C alone says which one is meant."""
+    return {k: v for k, v in os.environ.items() if not k.startswith('GIT_') or k.startswith('GIT_CONFIG')}
+
+
 def released(root=ROOT):
-    """The lists of the releases this branch contains, as (version, list). None without git or its tags."""
+    """The lists of the releases this branch contains, as (version, list). None without git or its tags; raises Wrong when git can't say."""
     def git(*args):
-        r = subprocess.run(['git', '-C', str(root), *args], capture_output=True)
-        return r.stdout.decode('utf-8') if r.returncode == 0 else ''
+        return subprocess.run(['git', '-C', str(root), *args], capture_output=True, encoding='utf-8', errors='replace', env=git_env())
+    if not (Path(root) / '.git').exists():   # the source on its own
+        return []
     out, path = [], SOURCE.relative_to(ROOT).as_posix()
     try:
-        for tag in git('tag', '--merged', 'HEAD', '--list', 'v*').split():
-            text = git('show', f'{tag}:{path}') if number(tag[1:]) else ''
-            if text:
-                out.append((tag[1:], parse(text)))
+        tags = git('tag', '--merged', 'HEAD', '--list', 'v*')
     except FileNotFoundError:
-        pass
+        return []
+    if tags.returncode:
+        raise Wrong(f'git can\'t say which releases there were: {tags.stderr.strip()}')
+    for tag in tags.stdout.split():
+        show = git('show', f'{tag}:{path}') if number(tag[1:]) else None
+        if show and not show.returncode:   # the older ones have no list
+            try:
+                old = parse(show.stdout)
+            except (Wrong, ValueError) as e:
+                raise Wrong(f'the list of {tag} can\'t be read: {e}')
+            if not isinstance(old, dict) or not isinstance(old.get('names'), list) or not all(isinstance(e, dict) for e in old['names']):
+                raise Wrong(f'the list of {tag} has no names')
+            out.append((tag[1:], old))
     return out
 
 

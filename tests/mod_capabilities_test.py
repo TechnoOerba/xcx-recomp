@@ -6,6 +6,7 @@ compiled program in tests/mod_check_test.py.
 """
 import copy
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -13,6 +14,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / 'tools')]
@@ -159,7 +161,7 @@ class TheLifeOfAName(unittest.TestCase):
     def test_released_reads_the_tags(self):
         with tempfile.TemporaryDirectory() as tmp:
             def git(*args):
-                subprocess.run(['git', '-C', tmp, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', *args], check=True, capture_output=True)
+                subprocess.run(['git', '-C', tmp, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', *args], check=True, capture_output=True, env=mc.git_env())
             self.assertEqual(mc.released(tmp), [])
             git('init', '-q', '-b', 'main')
             path = Path(tmp) / mc.SOURCE.relative_to(ROOT)
@@ -169,6 +171,16 @@ class TheLifeOfAName(unittest.TestCase):
             git('add', '.'), git('commit', '-q', '-m', '1'), git('tag', 'v0.3.0'), git('tag', 'test-0.3.0-rc1'), git('tag', 'v0.3.0-rc1')
             git('switch', '-q', '-c', 'other'), git('commit', '-q', '--allow-empty', '-m', '2'), git('tag', 'v0.4.0'), git('switch', '-q', 'main')
             self.assertEqual(mc.released(tmp), [('0.3.0', made(OLD))])
+            with mock.patch.dict(os.environ, {'GIT_DIR': str(Path(tmp) / 'none')}):   # as in a rebase's --exec
+                self.assertEqual(mc.released(tmp), [('0.3.0', made(OLD))])
+            for text in '{', '{"format": 1}':
+                path.write_text(text, encoding='utf-8')
+                git('commit', '-q', '-a', '-m', '3'), git('tag', '-f', 'v0.3.1')
+                with self.subTest(text), self.assertRaisesRegex(mc.Wrong, 'the list of v0.3.1'):
+                    mc.released(tmp)
+            (Path(tmp) / '.git' / 'HEAD').write_text('broken', encoding='utf-8')   # git refuses: that isn't "no releases yet"
+            with self.assertRaisesRegex(mc.Wrong, "git can't say"):
+                mc.released(tmp)
 
 
 class ARelease(unittest.TestCase):

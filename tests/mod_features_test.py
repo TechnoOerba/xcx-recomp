@@ -24,18 +24,20 @@ def features_asked(files):
     """The features the runtime's code asks for, read from the calls. files: {name: text}. An argument it
     can't read is an error, so that a new way to ask doesn't go unseen."""
     files = {name: without_comments(text) for name, text in files.items()}
-    words = dict(m for text in files.values() for m in re.findall(r'^[ \t]*#[ \t]*define[ \t]+(\w+)[ \t]+"([^"]*)"', text, re.M))
-    found = set()
+    words, found = {}, set()
+    for text in files.values():
+        for word, value in re.findall(r'^[ \t]*#[ \t]*define[ \t]+(\w+)[ \t]+"([^"]*)"', text, re.M):
+            words.setdefault(word, set()).add(value)
 
     def take(name, said):
         said = said.strip()
         word = re.fullmatch(r'"([^"]*)"', said)
-        if not word and said not in words:
-            raise AssertionError(f'{name}: which feature is {said}? Name it with a text or a #define of one')
-        found.add(word[1] if word else words[said])
+        if not word and len(words.get(said, ())) != 1:
+            raise AssertionError(f'{name}: which feature is {said}? Name it with a text or a #define of one, the same everywhere')
+        found.add(word[1] if word else next(iter(words[said])))
 
     for name, text in files.items():
-        for said in re.findall(r'(?<!int )\bmod_state_(?:feature(?!s)|option)\w*\(([^,)]*)', text):
+        for said in re.findall(r'(?<!int )\bmod_state_(?:feature(?!s)|option)\w*\s*\(([^,)]*)', text):
             if not (name == 'mod_switch.c' and said == 's->feature'):   # the features of the ModSwitch below
                 take(name, said)
         for m in re.finditer(r'\bModSwitch\s+\w+\s*(?:\[[^\]]*\])?\s*([=;][^;]*)', text):   # a variable, not a pointer
@@ -57,7 +59,8 @@ class ModFeaturesTest(unittest.TestCase):
             'a.c': '#define A_FEATURE "a"   // one\nint x(void) { return mod_state_feature(A_FEATURE, NULL, 0) /* mod_state_feature(gone) */; }',
             'b.c': 'static ModSwitch mod = {.feature = "b", .env = "X"};\nint y(ModSwitch *s);', 'mod_switch.c': 'mod_state_feature(s->feature, NULL, 0)',
             'c.c': 'mod_state_option("c", key, &v, 1); mod_state_features(all); mod_state_feature_folder("d", at, 9);', 'mod_state.h': 'int mod_state_feature(const char *feature, char *owner, size_t cap);'}), {'a', 'b', 'c', 'd'})
-        for text in ('mod_state_feature(which, NULL, 0)', 'static ModSwitch mod = {name};', 'static ModSwitch mod;', 'static ModSwitch m[2] = {{.feature = which}};'):
+        for text in ('mod_state_feature(which, NULL, 0)', 'static ModSwitch mod = {name};', 'static ModSwitch mod;', 'static ModSwitch m[2] = {{.feature = which}};',
+                     '#define F "a"\n#define F "b"\nmod_state_feature (F, NULL, 0)'):
             with self.subTest(text), self.assertRaises(AssertionError):
                 features_asked({'a.c': text})
 

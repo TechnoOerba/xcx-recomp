@@ -54,14 +54,14 @@ typedef struct {
 enum { SLOT_ANYWHERE, SLOT_BACK, SLOT_SIDE };
 
 enum { SQUAD_QUEUED, SQUAD_USED, SQUAD_THROWN /* by the game, or not begun after four seconds */, SQUAD_WALKED /* a walk to an art's reach, whatever came of it */ };
-typedef struct { uint8_t tag, outcome; uint16_t age_ms; } SquadRecent;   // tag 0: no entry
+typedef struct { uint8_t tag, outcome; uint16_t age_ms; } SquadRecent;   // tag 0: no entry. The age is real time, pauses and the time between fights too
 
 typedef struct {
     SquadSlot slot[SQUAD_SLOTS];
     SquadRecent recent[SQUAD_RECENT];   // the last orders carried out, the newest first; age since they were queued
     uint8_t weapon[2];                  // ranged, melee: the types worn, 0 unknown
     uint8_t me;                         // index into mates
-    int8_t revive;                      // a downed ally (mate) while the game would have the member revive one, -1 none
+    int8_t revive;                      // a downed ally (mate) while the game would have the member revive one (with several down maybe not the same), -1 none
     uint8_t hold_tag, walk_tag, steer_tag;   // the orders a hold on a foe, a walk to an art's reach and a longer way in belong to; 0 none
     int8_t hold_foe;                    // the foe it is kept on (index into foes), -1 none
 } SquadSelf;

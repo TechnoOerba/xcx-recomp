@@ -134,7 +134,7 @@ static void aim(Cpu *c, Drive *d, int part, uint64_t now) {
 static uint32_t on_part(uint64_t actor, uint32_t part) {
     for (int i = 1; i < PLACES; i++)
         if (drives[i].actor == actor && drives[i].aims)   // (a part's number means nothing on another foe)
-            return kern_now_ns() - drives[i].aim_ns < AIM_NS && (!drives[i].part || drives[i].aim_foe == target_of(&drives[i])) ? (uint32_t)drives[i].part : part;
+            return kern_now_ns() - drives[i].aim_ns < AIM_NS && (!drives[i].part || drives[i].aim_foe == rd32(actor + 0x138)) ? (uint32_t)drives[i].part : part;
     return part;
 }
 

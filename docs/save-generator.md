@@ -111,6 +111,7 @@ its `after` and `mission`, as they replace its `at`; `--no-flight` and `--no-all
 | `--gear` | `gear` | `<who>:<kind>:<id>`; `keep` leaves the recruits' gear as the base save has it; `shop` gives the party shop gear |
 | `--fuel` | `fuel` | `full` or a number; no more than the smallest maximum of the Skells granted |
 | `--landmarks` | `landmarks` | places found ([The map](#the-map)) |
+| `--map` | `map` | `typical`: the map an ordinary player has by then |
 | `--fn-sites` | `fn_sites` | FrontierNav probes |
 | `--tyrants` | `tyrants` | tyrants beaten, for the survey |
 | `--survey` | `survey` | survey rate per zone in percent |
@@ -294,6 +295,7 @@ takes a comma list.
 
 | option | what the list holds |
 |---|---|
+| `--map` | `typical`: [what an ordinary player has by then](#a-typical-map) |
 | `--landmarks` | `all`, zones, or kinds: `landmark`, `unexplored`, `viewpoint`, `area`. With both, those kinds in those zones |
 | `--fn-sites` | `all`, `<zone>` (every site), `<zone>=<count>` (its first sites), a site number, `<site>=<probe id>`, `<site>=0` (stays empty), `only`, or a whole layout: `balanced`, `mining`, `revenue` |
 | `--tyrants` | `all`, continents, or enemy rows (`CHR_EnList`, counted from 0) of tyrants with a segment on the map |
@@ -334,6 +336,37 @@ Sites have the numbers the FrontierNav screen shows (101 to 516), and a site wit
   New LA's districts. After the last chapter it is up to 24% there.
 - **Rewards** of the survey and the Collectopedia are marked claimed but not granted, and neither are the contents of
   the boxes. The report lists them under `bypassed`.
+
+### A typical map
+
+`--map typical` fills the continents the way an ordinary player has them at that point of the story, at the level of the
+party: the easy things first. `--after 7 --map typical` is a state like that. It needs `--game`.
+
+- **How a player gets around** decides how much of what is in reach they have done, at most. The shares are our own
+  choice:
+
+  | | probe sites | treasure boxes | tyrants |
+  |---|---|---|---|
+  | on foot, until chapter 6 is over | 50% | 15% | 10% |
+  | with a Skell | 75% | 50% | 25% |
+  | with a Skell that flies, once chapter 9 is over | all | 50% | 50% |
+
+  A state that has the Skell license or flight earlier counts as such from then on. A box or tyrant whose segment no
+  probe shows is left alone. On foot at the recommended levels so few tyrants are in reach that 10% of them is none.
+- **In reach** are tyrants up to the party's level, and sites and boxes up to ten levels above it, rated as
+  [below](#the-easiest-sites). Boxes have a skill level too, and those at level 5 stay closed. Sites 110 and 320 wait
+  until the state's Skells can fly: no save we compared has a probe there without that. `--level` moves all of this.
+- **A continent is empty** until the chapter that leads there is over (Primordia 2, Noctilum 4, Oblivia 5) or the player
+  has a Skell, which opens all five.
+- **What [the story asks for](#what-the-story-asks-of-the-map) is the least**: where the map has less, the easiest
+  sites left are added. A state that needs such a top-up can have more than a later one.
+- **Places** around a site with a probe are found, unless `--learned off` is given. The Collectopedia stays as it is.
+- **The other options win**: a continent that `--fn-sites`, `--tyrants` or `--survey` names is exactly as they say. The
+  typical ones are written whole, like those: boxes opened and survey rewards claimed are not granted, and a probe the
+  base save has elsewhere goes.
+
+With the recommended levels that makes 18% of Primordia after chapter 6 and 44% after chapter 12. Players who do a lot
+beside the story have more; `--level` or `--survey` gives a fuller map.
 
 ### The easiest sites
 
@@ -497,7 +530,7 @@ All are in `tools/savegen/`.
 - `shopgear.py`: the shop gear of `--gear shop`.
 - `fnlayouts.py`: the FrontierNav layouts of `--fn-sites`.
 - `boxitems.py`: the gear recruits join with, in the item box.
-- `difficulty.py`: how hard a FrontierNav site is to get to.
+- `difficulty.py`: how hard a FrontierNav site or a treasure box is to get to.
 - `visited.py`: the places, treasure boxes and segments the finished missions led to.
 - `world.py`: places found, probes, tyrants, the survey rate and the Collectopedia.
 - `enemies.py`: enemies by name, with their levels, hours and spawn points.

@@ -256,7 +256,15 @@ int main(int argc, char **argv) {
     memset(&fake, 0, sizeof fake), pad = 1, stick[0] = 20000, mod_screen_open(MOD_LIST_INTEL, 0), said[0] = 0;
     for (int i = 0; i < 170; i++) tick(2, 10), frame();
     WANT(!mod_screen_up() && !fake.inputs && heard("B was held"), "a stuck stick");
-    stick[0] = 0, open_a();
+    stick[0] = 0;
+    // a page in Party's list opens, closes itself and tells its mod's script like one in Intel's
+    on[0] = "q", gen++, mod_screen_rows_update(), memset(&fake, 0, sizeof fake), told = 0, pad = 1;
+    WANT(mod_screen_answer(MOD_LIST_PARTY, 0, 6) && mod_screen_up() && blocked && !told, "Party's page is not open");
+    tick(1, 16), tick(0, 16);
+    WANT(frame() && fake.open == 1 && fake.starts == 1 && fake.draws == 1, "its first frame");
+    fake.close_at = WASM_SCREEN_INPUT + 1, tick(2, 16);
+    WANT(!frame() && !mod_screen_up() && !blocked && !fake.open && told == 1 && !strcmp(told_id, "q"), "Party's page closed: heard %d times, for %s", told, told_id);
+    on[0] = "a", gen++, mod_screen_rows_update(), open_a();
     // names and what was left out
     WANT(!strcmp(mod_screen_text("row", NULL), "A row") && !mod_screen_text("no", NULL), "names");
     WANT(!strcmp(mod_screen_text("art.9", NULL), "Nine") && !strcmp(mod_screen_text("art.9.range", NULL), ""), "the game's names come first, an empty one too");

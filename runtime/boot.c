@@ -615,10 +615,10 @@ void rt_boot(void) {
     mod_capability_set(AVATAR_HAIR_FEATURE, avatar_beard_hooks_built());
     // and the one for Mustache and Beard styles (docs/character-creator-beards.md)
     mod_capability_set(AVATAR_BEARD_FEATURE, avatar_beard_hooks_built());
-    // after the capabilities: until they are known, a mod that requires one counts as left out
-    if (mod_screen_wanted(MOD_LIST_PARTY)) party_layout_init();   // room for its row in a Party list with the Skell rows
     // the capabilities registered so far (mod_capability_set), for XCX Setup's Mods window (mods/capabilities.txt)
     mod_capabilities_publish();
+    // after them: until they are known, a mod that requires one counts as left out
+    if (mod_screen_wanted(MOD_LIST_PARTY)) party_layout_init();   // room for its row in a Party list with the Skell rows
     if (TEST_HOOKS_ON()) { void cat_dump_start(void); cat_dump_start(); }   // XCX_CATALOG_DUMP, after the capabilities: mods need them
     dev_state_start();
     state_log_start();

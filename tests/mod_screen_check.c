@@ -23,8 +23,9 @@ const char *ui_text(UiTextId id) { (void)id; return "%s stopped"; }
 int mod_action_toast(const char *owner, const char *text) { (void)owner; snprintf(toast, sizeof toast, "%s", text); return 1; }
 const char *romfs_mods_dir(void) { return root; }
 int romfs_mods_enabled(char (*ids)[65], int cap) { int n = 0; for (int i = 0; i < 8 && n < cap; i++) if (on[i]) snprintf(ids[n++], 65, "%s", on[i]); return n; }
-int romfs_mods_settled(void) { return 1; }
-int romfs_mods_numbered(char (*ids)[65], int cap) { return romfs_mods_enabled(ids, cap); }
+static int busy, waited;   // busy: that many looks find another thread at the list, and the old one is what there is
+int romfs_mods_settled(void) { return !busy || !--busy; }
+int romfs_mods_numbered(char (*ids)[65], int cap) { return busy ? 0 : romfs_mods_enabled(ids, cap); }
 uint32_t romfs_mods_generation(void) { return gen; }
 uint32_t mod_state_switches(void) { return switches_; }
 uint32_t mod_state_save_loads(void) { return save_loads; }
@@ -54,6 +55,7 @@ void plat_mutex_lock(PlatMutex *m) { (void)m; WANT(!held_lock, "the lock twice")
 void plat_mutex_unlock(PlatMutex *m) { (void)m; held_lock = 0; }
 static uint64_t clock_ns = 5000000000ull;
 uint64_t plat_now_ns(void) { return clock_ns; }
+void plat_sleep_ms(uint32_t ms) { clock_ns += ms * 1000000ull, waited += (int)ms; }
 static uint64_t pad;
 static int32_t stick[2];
 static int blocked;
@@ -145,6 +147,12 @@ int main(int argc, char **argv) {
     WANT(mod_screen_wanted(MOD_LIST_INTEL) && !mod_screen_wanted(MOD_LIST_PARTY), "wanted");
     on[1] = "p", on[2] = "q", on[3] = "b", gen++, no_row = 0;
     WANT(mod_screen_wanted(MOD_LIST_PARTY), "not wanted");
+    // another thread is at the list: waited for, and not for ever
+    busy = 40, waited = 0;
+    WANT(mod_screen_wanted(MOD_LIST_PARTY) && waited >= 38 && waited < 45 && !heard("was busy"), "busy for a while: waited %d", waited);
+    busy = 1 << 30, waited = 0;
+    WANT(!mod_screen_wanted(MOD_LIST_PARTY) && waited == 2000 && heard("was busy"), "busy for good: waited %d", waited);
+    busy = 0;
     mod_screen_rows_update(), mod_screen_watch();
     WANT(mod_screen_rows(MOD_LIST_INTEL) == 2 && mod_screen_rows(MOD_LIST_PARTY) == 1 && no_row == 1 && !strcmp(mod_screen_label(MOD_LIST_PARTY, 0), "Ours"), "Party's row");
     WANT(mod_screen_answer(MOD_LIST_PARTY, 0, 0) && !mod_screen_answer(MOD_LIST_PARTY, 1, 0), "Party's answers");

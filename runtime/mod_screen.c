@@ -69,7 +69,12 @@ static int read_row(const char *folder, const Row *all, int n, Row *r, const cha
 int mod_screen_wanted(int list) {
     char (*on)[65] = malloc(ROMFS_MODS_MAX * sizeof *on), path[1300];
     int wanted = 0;
-    romfs_mods_settled();   // a look at the mods from before the capabilities were known left out every mod that requires one
+    // A look at the mods from before the capabilities were known left out every mod that requires one. Another thread may be at such a
+    // look (a library just made, a script that waits for its own): the answer is for the whole run, so it is waited for, 2 s at most.
+    const uint64_t until = plat_now_ns() + 2000000000u;
+    int there;
+    while (!(there = romfs_mods_settled()) && plat_now_ns() < until) plat_sleep_ms(1);
+    if (!there) rt_log("mod pages: the list of mods was busy for 2 s: a row of a mod may be missing until the game starts again");
     const int n = on ? romfs_mods_numbered(on, ROMFS_MODS_MAX) : 0;
     for (int i = 0; i < n && !wanted; i++) {
         uint64_t size = 0;

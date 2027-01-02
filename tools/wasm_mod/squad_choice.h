@@ -11,7 +11,7 @@ enum { SQUAD_MATES = 4, SQUAD_FOES = 16, SQUAD_SLOTS = 8, SQUAD_RECENT = 8, SQUA
 enum { MATE_HERE = 1, MATE_DOWN = 2, MATE_OVERDRIVE = 4, MATE_SKELL = 8, MATE_LEADER = 16, MATE_AIR = 32 };
 typedef struct {
     uint32_t status;
-    uint16_t row;            // DEF_PcList row, 0 the avatar, SQUAD_HIRED and up a hired avatar, SQUAD_OTHER anyone another player brought (a Skell's: its frame)
+    uint16_t row;            // DEF_PcList row, 0 the avatar, SQUAD_HIRED to + 2 a hired avatar, SQUAD_OTHER each one another player brought (a Skell's: its frame)
     int16_t hp, tp, level;   // HP in percent; -1 unknown
     uint16_t aura;           // the aura on it (buff table row), 0 none
     uint8_t flags, cue;      // cue: the kind of art its Soul Voice call asks for now, 0 none

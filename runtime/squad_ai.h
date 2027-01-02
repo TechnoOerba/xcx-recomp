@@ -17,8 +17,8 @@ struct Cpu;
 
 enum { SQUAD_ON_FOOT = 2, SQUAD_SKELL = 4 };   // the actor's kind byte (+0xb4); 5 is a foe
 
-// A party member's AI as the hooks see it: the AI object, its actor, the character (DEF_PcList row, the avatar 0, SQUAD_HIRED and up
-// the hired, SQUAD_OTHER who came with another player; a Skell's actor holds its frame row there instead, so check kind), the party position (0 the leader), and whether it
+// A party member's AI as the hooks see it: the AI object, its actor, the character (DEF_PcList row, the avatar 0, SQUAD_HIRED to
+// + 2 the hired, SQUAD_OTHER who came with another player; a Skell's actor holds its frame row there instead, so check kind), the party position (0 the leader), and whether it
 // is the character the player controls (its AI is held; the player's input wins).
 typedef struct {
     uint64_t ai, actor;

@@ -220,6 +220,7 @@ TESTS = [
     (['tests/mod_notes_test.py', '-v'], BOTH, [], "notes for a mod's author: what is wrong in mod.json, mod.ini or the script, "
      'where, and what the game does; against the readers of the card and the settings page'),
     (['tests/mod_rules_table_test.py', '-v'], BOTH, [], "the rules of a mod's files: the game's table is current, and the numbers and names are the readers'"),
+    (['tests/mod_capabilities_test.py', '-v'], BOTH, [], "what mods can ask of the game: the rules for the life of a name, the table for authors, features and install ways"),
     (['tests/mod_check_test.py', '-v'], BOTH, [r'links to files need a privilege on Windows'], "example mods: what the game and Setup do with each, and that the author's notes tell of every loss"),
     (['tests/wasm2c_test.py', '-v'], BOTH, [], "tools/build_wasm2c.py: WABT's files against their pins, and that the built wasm2c needs nothing beside it"),
     (['tests/kill_chain_test.py', '-v'], BOTH, [r'no zig'], "Kill Chain: main.wasm is the one made of its main.c, the game takes it, what it needs"),

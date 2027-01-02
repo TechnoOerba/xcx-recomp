@@ -58,14 +58,23 @@ uint64_t squad_ai_controlled(void) {
 
 int squad_ai_fighting(uint64_t actor) { return actor && ((rd16(actor + 0xb6) >> 5) & 1); }
 
+// The record of the place a member on foot has, 0 without one; mode: bit 5 for who came with another player.
+static uint64_t record_of(uint64_t actor, uint8_t *mode) {
+    enum { MODE = 0x3a, MODE_SIZE = 0xb0, FIRST = 0x510, SIZE = 0x748 };
+    const uint64_t all = actor && rd8(actor + 0xb4) == SQUAD_ON_FOOT ? rd64(MAIN + RECORDS) : 0, pos = all ? rd16(actor + 0x28e) : SQUAD_MATES;
+    return pos < SQUAD_MATES ? *mode = rd8(all + MODE + pos * MODE_SIZE), all + FIRST + pos * SIZE : 0;
+}
+
 uint64_t squad_ai_hired(uint64_t actor) {
-    enum { FIRST = 0x510, SIZE = 0x748, KIND = 0x78, KIND_HIRED = 3 };
-    const uint64_t all = actor && rd8(actor + 0xb4) == SQUAD_ON_FOOT ? rd64(MAIN + RECORDS) : 0;
-    const uint64_t pos = all ? rd16(actor + 0x28e) : SQUAD_MATES, r = pos < SQUAD_MATES ? all + FIRST + pos * SIZE : 0;
-    return rd8(r ? r + KIND : 0) == KIND_HIRED ? r : 0;
+    enum { KIND = 0x78, KIND_HIRED = 3 };
+    uint8_t mode = 0;
+    const uint64_t r = record_of(actor, &mode);
+    return r && !(mode & 0x20) && rd8(r + KIND) == KIND_HIRED ? r : 0;
 }
 
 uint16_t squad_ai_row(uint64_t actor) {
+    uint8_t mode = 0;
+    if (record_of(actor, &mode) && mode & 0x20) return SQUAD_OTHER;
     const uint64_t r = squad_ai_hired(actor);
     return r ? (uint16_t)(SQUAD_HIRED + rd8(r + 0x79)) : rd16(actor + 0x28c);   // (+0x79: which of the hired)
 }

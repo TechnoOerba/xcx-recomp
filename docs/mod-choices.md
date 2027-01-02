@@ -55,7 +55,7 @@ It runs in the middle of the game's frame, on the game's thread, so an answer is
 ## `choose_squad`
 
 Asked for each squad member on foot who fights, about six times a second, and before the game's own AI uses its first art, revive or Overdrive in a fight.
-A hired avatar is asked for too: their `row` is `SQUAD_HIRED` and up, as the game's tables have none for them, and the facts about a character (`fact(PC_LEVEL, row, 0)` and the like) are 0 there.
+A hired avatar is asked for too: their `row` is `SQUAD_HIRED` and up, as the game's tables have none for them, and the facts about a character (`fact(PC_LEVEL, row, 0)` and the like) are 0 there. In co-op, who came with another player is in the fight as `SQUAD_OTHER`.
 `tools/wasm_mod/squad_choice.h` has the blocks: 0 is the fight (`SquadFight`: the party and up to 16 foes), 1 the member asked (`SquadSelf`: their arts and what stands in each one's
 way, their last orders and how those ended). The key is the member's place in the party, 1 to 3. The character the player controls is a question of its own, [`choose_player`](#choose_player).
 

@@ -1,5 +1,6 @@
 // Pages mods open from the game's menu (docs/mod-screens.md). A mod whose mod.json has
-//     "menu": {"list": "intel" or "party", "label": "{title}", "screen": "main.wasm"}      (and "requires": ["mod-screens"])
+//     "menu": {"list": "intel" or "party", "label": "{title}", "screen": "main.wasm"}      (and "requires": ["mod-screens"],
+// with "party-list" as well for the Party list)
 // has a row in that list of the main menu; choosing it opens a full page the mod draws and the pad steers.
 //
 // Two threads. The game's asks once a frame while the menu waits (mod_screen_tick): it reads the pad, makes presses and key repeats of

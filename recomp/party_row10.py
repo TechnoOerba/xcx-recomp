@@ -16,8 +16,8 @@ SITES = {
     0x66ba60: (0xa9be7bfd, ['STEP']),             # every row's animation, once a frame
     0x66be9c: (0xd10143ff, ['COUNT']),            # plays lay%02d for the number of rows
     0x66bee8: (0xa9bd7bfd, ['ROW']),              # a row's label; mod_menu.py hooks it too, before this
-    0x66bf80: (0x7100043f, ['ROW']),              # greys a row
-    0x66c0e8: (0x7100043f, ['ROW']),              # is it greyed
+    0x66bf80: (0x7100043f, ['ROW']),              # grays a row
+    0x66c0e8: (0x7100043f, ['ROW']),              # is it grayed
     0x66c134: (0x7100043f, ['SET_DOT', 'ROW']),   # shows or hides its red dot
     0x66c27c: (0xa9bc7bfd, ['SELECTED']),         # plays the chosen animation
     0x66c380: (0xb94d1008, ['SELECTED']),         # highlights the selected row again
@@ -26,6 +26,7 @@ SITES = {
     0x66c16c: (0xa9bd7bfd, ['SELECT']),
     0x83bbc0: (0xa9bc7bfd, ['DOT']),              # (menu, level, child): has this row the red dot
 }
+WORDS = {off: word for off, (word, _) in SITES.items()}
 HOOKS = {off: ' '.join(f'if (rt_party_row10(c, {KINDS.index(k)})) return;' for k in kinds) for off, (_, kinds) in SITES.items()}
 
 
@@ -35,7 +36,7 @@ def verified(mod):
         return False
     if mod.nso.source_sha256 != SHA256 or mod.base != 0x7000000000:
         raise ValueError('Tenth menu row: build identity mismatch')
-    for offset, (word, _) in SITES.items():
+    for offset, word in WORDS.items():
         if mod.word(mod.base + offset) != word:
             raise ValueError(f'Tenth menu row: instruction mismatch at main+{offset:#x}')
     return True

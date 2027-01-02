@@ -70,7 +70,7 @@ wants the row and is on. The layout is made when that is so at the start of the 
 row bound and hidden:
 
 **The layout.** `ui/image/03010_mainmenu.wilay` is served with an edited copy, made from the game's own file at its first
-load in a run, as for the creator's list (creator-layout.md has the format). It is kept in `<profile>/party-layout/`
+load in a run, as for the creator's list ([creator-layout.md](creator-layout.md) has the format). It is kept in `<profile>/party-layout/`
 (about 120 KB) and compared with a fresh one each run. An enabled mod's copy of the file wins.
 
 - `mc_SubMenuTitle` gets a tenth child, `mc_SubMenuTitle10`: the 09 row's symbol once more, 0.025 (one row) further down.
@@ -89,13 +89,13 @@ hooks then send the game's functions there:
 | `0x66ab00`, `0x669c50` | last step of the view's set-up; the view's end | the row is bound, released |
 | `0x66ba60` | every row's animation, once a frame | steps ours too |
 | `0x66be9c` | plays `lay%02d` for the number of rows | hides the row when there are fewer than ten |
-| `0x66bee8`, `0x66bf80`, `0x66c0e8`, `0x66c134` | a row's label, grey, "is it grey", red dot | row 9 becomes row 0 of our view |
+| `0x66bee8`, `0x66bf80`, `0x66c0e8`, `0x66c134` | a row's label, gray, "is it gray", red dot | row 9 becomes row 0 of our view |
 | `0x66c27c`, `0x66c380`, `0x66c3d4` | chosen animation, highlight again, "is it running" | on our view while the tenth row is selected |
 | `0x66c16c`, `0x66c208` | select a row, select none | split between the two views |
 
-The menu also keeps each child's red dot and grey state in room for nine per main row (12 bytes each from `+0x11ac`, 0x78
+The menu also keeps each child's red dot and gray state in room for nine per main row (12 bytes each from `+0x11ac`, 0x78
 per main row), so a tenth child shares the next main row's. Return to Skell, the tenth child here, never has a dot;
-`0x83bbc0` and `0x66c134` are answered so. Its grey state is worked out anew each frame and is right.
+`0x83bbc0` and `0x66c134` are answered so. Its gray state is worked out anew each frame and is right.
 
 When the layout has no tenth row (a mod's copy, or the mod was turned on after the start), the mod's row hides itself while the nine game
 rows are shown, and the log says so.

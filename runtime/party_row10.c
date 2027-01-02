@@ -6,7 +6,7 @@
 // tenth row lives in a small view of our own, as its row 0, and is bound to the pane mc_SubMenuTitle10 the layout copy has
 // (party_layout.c) with the game's own code. The game's functions that take a row number get our view and row 0 when
 // they are asked for sub row 9; those that work on the selected row get our view while the tenth row is selected. In both
-// the game's code does the work, so the row looks, moves and greys as the others.
+// the game's code does the work, so the row looks, moves and grays as the others.
 //
 // When the layout has no tenth pane (a mod's copy of the file, another version) nothing is bound and the list stays as
 // it was: the mod's row hides itself while the nine are shown (mod_menu_adapter.c).

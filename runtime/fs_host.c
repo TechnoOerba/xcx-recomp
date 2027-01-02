@@ -1087,7 +1087,8 @@ static uint32_t open_file(uint64_t *out, const char *path, int mode) {
         // panel layout while mod regions exist is served with a row for each (runtime/region_layout.c), the minimap's
         // or map screen's grid and the mods' tiles while a mod has tiles (runtime/minimap_tiles.c), and the creator's
         // list layout, when no mod has it, with room for 8 rows once that copy was made this run (claimed while the
-        // 8-row list was wanted: runtime/creator_layout.c); the Collectopedia's banner sheet while mod regions exist,
+        // 8-row list was wanted: runtime/creator_layout.c); the main menu's layout with a tenth row
+        // (runtime/party_layout.c); the Collectopedia's banner sheet while mod regions exist,
         // and the collectibles' picture sheet while an enabled mod has pictures for it, are served grown with them
         // (runtime/collect_sheets.c), built on a mod's own copy when there is one; the creator's Mustache and Beard
         // icon sheets, when no mod has them, grown with the style pictures (runtime/avatar_beard_icons.c)
@@ -1285,7 +1286,8 @@ static uint32_t entry_type(int *out, const char *path) {
     if (romfs_owns(path)) {
         // a served map file (runtime/map_overlay.c), a loose mod's file (runtime/romfs_mods.c), a panel layout
         // served with rows for mod regions, the minimap's or map screen's grid and tiles for mods' tiles, or the
-        // creator's 8-row list layout, or a Collectopedia picture sheet grown with mods' pictures
+        // creator's 8-row list layout, or the main menu's with a tenth row (runtime/party_layout.c), or a
+        // Collectopedia picture sheet grown with mods' pictures
         // (runtime/collect_sheets.c), or a tutorial's picture (runtime/tutorials.c), or a creator icon sheet grown with
         // the facial hair pictures (runtime/avatar_beard_icons.c)
         if (out && (map_overlay_serves(path) || romfs_mod_file(path, NULL, 0) || region_layout_file(path, NULL, 0) ||

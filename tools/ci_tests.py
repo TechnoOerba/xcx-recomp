@@ -169,6 +169,7 @@ TESTS = [
     (['tests/plan_cond_test.py', '-v'], BOTH, [], "the test plan's conditions on made-up game values (needs clang)"),
     (['tests/clipboard_text_test.py', '-v'], BOTH, [], "the menu's clipboard text: cut at the size and after a whole character, kept until the next call"),
     (['tests/pad_choice_test.py', '-v'], BOTH, [], "which controller each of two games on one computer uses"),
+    (['tests/cursor_idle_test.py', '-v'], BOTH, [], "when the mouse cursor hides for a player on a controller (needs clang), and on Windows the window's messages"),
     (['tests/start_copy_test.py', '-v'], BOTH, [], "the environment a restarted game gets, and on Linux the same process again"),
     (['tests/coop_wire_test.py', '-v'], BOTH, [], "the co-op datagram's header, and splitting and joining messages"),
     (['tests/coop_hub_test.py', '-v'], BOTH, [], "the co-op hub: a room's members and the forwarding between them"),

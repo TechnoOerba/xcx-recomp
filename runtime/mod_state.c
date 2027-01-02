@@ -55,6 +55,7 @@
 #include "mod_state.h"
 #include "mod_variants.h"
 #include "mod_ids.h"
+#include "mod_features.h"
 #include "mod_in_play.h"
 #include "mod_safestart.h"
 #include "mod_settings.h"
@@ -1165,8 +1166,11 @@ static void read_manifest(const char *folder) {
         mod_manifest_free(&mf);
         return;
     }
-    for (int i = 0; i < mf.nfeatures && m.nfeatures < MAX_FEATURES; i++)
+    for (int i = 0; i < mf.nfeatures && m.nfeatures < MAX_FEATURES; i++) {
+        if (mod_feature_live(mf.features[i], strlen(mf.features[i])) < 0)
+            rt_log("mods: %s/mod.json: this version of the game has no feature %s", folder, mf.features[i]);
         snprintf(m.features[m.nfeatures++], sizeof m.features[0], "%s", mf.features[i]);
+    }
     for (int i = 0; i < mf.noptions; i++) {
         int named = 0;
         for (int k = 0; k < m.nfeatures && !named; k++) named = !strcmp(m.features[k], mf.options[i].feature);
@@ -3395,7 +3399,7 @@ int mod_capability_state(const char *name) {
         if (!strcmp(caps[i], name)) state = caps_on[i] ? MOD_CAP_ON : MOD_CAP_OFF;
     plat_mutex_unlock(&caps_lock);
     // what runs with the game's own code: no setting turns it on
-    if (state != MOD_CAP_ON && (!strcmp(name, "wasm-mods") || !strcmp(name, "mod-rules") || !strcmp(name, "game-events") || !strcmp(name, "chest-events") || !strcmp(name, "minus-held") || !strcmp(name, "mod-tutorials") || !strcmp(name, "mod-screens") || !strcmp(name, "page-closed") || !strcmp(name, "mod-choices") || !strncmp(name, "answer-", 7)))
+    if (state != MOD_CAP_ON && (!strcmp(name, "wasm-mods") || !strcmp(name, "mod-rules") || !strcmp(name, "game-events") || !strcmp(name, "chest-events") || !strcmp(name, "minus-held") || !strcmp(name, "mod-tutorials") || !strcmp(name, "mod-screens") || !strcmp(name, "page-closed") || !strcmp(name, "mod-choices") || !strcmp(name, "game-facts") || !strncmp(name, "answer-", 7)))
         state = MOD_CAP_LACKS;
     return state;
 }
@@ -3471,15 +3475,17 @@ static const Mod *feature_mod(const char *feature) {
     return NULL;
 }
 
-int mod_state_feature(const char *feature, char *owner, size_t cap) {
+static int ask_feature(const char *feature, char *owner, size_t cap, int folder) {
     if (!enabled() || !feature) return 0;
     plat_mutex_lock(&lock);
     init_once();
     const Mod *m = feature_mod(feature);
-    if (m && owner && cap) snprintf(owner, cap, "%s", m->id);
+    if (m && owner && cap) snprintf(owner, cap, "%s", folder ? m->folder : m->id);
     plat_mutex_unlock(&lock);
     return m != NULL;
 }
+int mod_state_feature(const char *feature, char *owner, size_t cap) { return ask_feature(feature, owner, cap, 0); }
+int mod_state_feature_folder(const char *feature, char *folder, size_t cap) { return ask_feature(feature, folder, cap, 1); }
 
 // An option naming a setting ("@setting:<field>[=<option>]"): its value now. A field alone gives a bool's 0 or 1, an
 // integer's value or an enum's option index; "=<option>" gives 1 when the field holds that option (true or false for a

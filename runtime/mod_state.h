@@ -101,6 +101,8 @@ int mod_state_on(void);   // 0 with XCX_MOD_STATE=0: then nothing below keeps an
 void mod_state_owner(const char *id);
 // 1 when an enabled mod names this feature (the top one by priority), its id into owner.
 int mod_state_feature(const char *feature, char *owner, size_t cap);
+// The same mod's folder, where its settings page is.
+int mod_state_feature_folder(const char *feature, char *folder, size_t cap);
 // Changes each time the enabled mods' manifests were read again: an answer of mod_state_feature kept with this number
 // (read before asking) holds while the number stays. One atomic load.
 uint32_t mod_state_features_version(void);

@@ -94,6 +94,12 @@ int main(void){
  CHECK(glyph_decide(GLYPH_ORIGINAL,GLYPH_SOURCE_KEYBOARD,GLYPH_PAD_PS,-1,&m).style==GLYPH_ORIGINAL);
  CHECK(glyph_decide(GLYPH_ORIGINAL,GLYPH_SOURCE_PAD,GLYPH_PAD_SWITCH,1,&m).art[0]==-1);
  CHECK(glyph_decide(GLYPH_ORIGINAL,GLYPH_SOURCE_PAD,GLYPH_PAD_PS,1,&m).art[0]==-1);
+ // A Nintendo controller: Automatic keeps the game's own icons, a style picked by hand gives its tiles.
+ { int16_t sym[GLYPH_SYMBOLS]; const int plain[]={SYM_A,SYM_B,SYM_X,SYM_Y,SYM_L,SYM_R,SYM_PLS,SYM_MNS};
+   for(int style=GLYPH_AUTO;style<=GLYPH_STEAM;style++) {
+    glyph_decide_symbol_set(style,GLYPH_SOURCE_PAD,GLYPH_PAD_SWITCH,PAD_LAYOUT_NINTENDO,&original,GLYPH_STANDARD,sym);
+    for(unsigned i=0;i<sizeof plain/sizeof *plain;i++) CHECK((sym[plain[i]]>=0)==(style!=GLYPH_AUTO));
+   } }
  CHECK(glyph_appearance_parse("colored")==GLYPH_COLORED);CHECK(glyph_appearance_parse("unknown")==GLYPH_STANDARD);
  for(int style=GLYPH_PLAYSTATION;style<=GLYPH_STEAM;style++) {
   for(int physical=PAD_SOUTH;physical<=PAD_NORTH;physical++) {

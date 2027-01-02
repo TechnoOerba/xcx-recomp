@@ -3,3 +3,6 @@
 // has none of the folders that are read at the start. dir: the mod's folder. The mod catalog asks what to say (mod_catalog_source.c), the script host
 // what to do (mods.c), and the maker of libraries whether a mod whose library came late may come in at once (wasm_make.c).
 int mod_in_play(const char *dir);
+// The same for a mod whose files the game makes ("build", mod_make.h), but for those files: they are read at a start, and whoever asks for
+// them (romfs_mods_making) says so. For any other mod it is mod_in_play.
+int mod_in_play_but_made(const char *dir);

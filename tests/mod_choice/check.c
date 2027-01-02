@@ -2,7 +2,9 @@
 // of a question is left for the next, and the answers of the examples.
 #include "../../runtime/mod_choice.c"
 #include "../../runtime/squad_question.c"
+#include "../../runtime/game_facts.h"
 #include <stdarg.h>
+uint32_t game_fact(uint32_t what, uint32_t row, uint32_t i) { return (void)what, (void)row, (void)i, 0; }   // its test: tests/game_facts_test.py
 static int fails;
 #define WANT(ok, ...) do { if (!(ok)) { fails++; printf("line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 static char said[1 << 16], root[1000];

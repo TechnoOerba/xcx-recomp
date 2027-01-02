@@ -143,7 +143,7 @@ game version 2.0.0.
 - The icons follow your own key and button choices. With several keys on one button, the first is shown.
 - A button the icons have no picture for, or one with several controller buttons on it, shows the game's own Switch icon.
 - With a Nintendo controller, Automatic keeps the game's own icons.
-- The button hints of the F1 menu (Menu style *Xenoblade X*) and the mod catalog show your icons too while you use a controller; with Keyboard/Mouse chosen they pick them as Automatic does. On the keyboard they name the menu's own keys.
+- The button hints of the F1 menu (Menu style *Xenoblade X*) and the mod catalog show your icons too while you use a controller; with Keyboard/Mouse chosen they pick them as Automatic does. On the keyboard they name the menu's own keys. The buttons on a mod's page in the game's menu follow these settings as the game's prompts do.
 - After a long time in one run some guides can go back to the Switch icons. A restart brings yours back.
 - The icons only change the picture. Which button confirms is the *Confirm button* row above.
 

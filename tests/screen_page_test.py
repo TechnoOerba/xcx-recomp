@@ -23,7 +23,7 @@ class ScreenPage(unittest.TestCase):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             exe = Path(tmp) / 'screen_page_check.exe'
             (Path(tmp) / 'vulkan').mkdir()   # ui/game_font.h names these
-            (Path(tmp) / 'vulkan' / 'vulkan.h').write_text('typedef void *VkPhysicalDevice, *VkDevice, *VkQueue;\n')
+            (Path(tmp) / 'vulkan/vulkan.h').write_text('#pragma once\ntypedef void *VkPhysicalDevice, *VkDevice, *VkQueue, *VkCommandBuffer; typedef int VkFormat;\n', encoding='utf-8')
             for part in ('wasm_draw', 'wasm_page'):
                 c = subprocess.run([clangxx(), '-x', 'c', '-std=gnu11', '-O0', '-c', ROOT / 'runtime' / f'{part}.c', '-o', Path(tmp) / f'{part}.o'], capture_output=True, text=True)
                 self.assertEqual(c.returncode, 0, c.stderr)

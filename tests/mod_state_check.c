@@ -792,6 +792,10 @@ int main(int argc, char **argv) {
             char o[64] = "-";
             int ok = mod_state_feature(a, o, sizeof o);
             printf("feature %d %s\n", ok, o);
+        } else if (!strcmp(cmd, "featurefolder") && sscanf(line, "%*s %127s", a) == 1) {
+            char o[65] = "-";
+            int ok = mod_state_feature_folder(a, o, sizeof o);
+            printf("featurefolder %d %s\n", ok, o);
         } else if (!strcmp(cmd, "places")) {   // the regions' places in the lists (mod_ids_regions)
             ModIdRegion r[64];
             int n = mod_ids_regions(r, 64);

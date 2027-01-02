@@ -18,6 +18,7 @@ static int pages_read;
 int cfg_from_env(const char *key) { return !strcmp(key, "XCX_STACK_SIZE") && env_word; }
 const char *cfg_get(const char *key) { return cfg_from_env(key) ? env_word : NULL; }
 int mod_state_feature(const char *feature, char *owner, size_t cap) { return (void)owner, (void)cap, !strcmp(feature, "stack-size") && on; }
+int mod_state_feature_folder(const char *feature, char *folder, size_t cap) { return (void)feature, (void)folder, (void)cap, 0; }
 uint32_t mod_state_features_version(void) { return version; }
 uint32_t mod_data_pages_version(void) { return version; }
 int mod_data_page_value(const char *folder, const char *field, int *type, int *val, char *option, size_t cap) {

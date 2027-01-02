@@ -151,7 +151,7 @@ switch on a page, says which mod refused and why. If a mod it clashes with could
 
 Mods that change the game's files or data tables wait for the next start of the game, and so do some that run a script;
 the others with a script switch at once ([Lua mods](lua-mods.md) says which), and so do mods without a script that draw a box,
-have a page in the game's menu or have rules. The cards of those that wait say **Next start** until then, and putting the change back takes that off again.
+make a choice of the game's ([Mods that decide](mod-choices.md)), have a page in the game's menu, have rules or turn on a feature of the game's own code. The cards of those that wait say **Next start** until then, and putting the change back takes that off again.
 
 Some mods have a part that the game first makes ready for your PC, after an install and after some updates of the game. Their cards say
 **On, being made ready for this PC** meanwhile, with a gray dot. It takes a few seconds and there is nothing for you to do. For some,

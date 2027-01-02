@@ -27,8 +27,11 @@ int mod_switch_choice(const ModSwitch *s, const char *field, const char *env, co
     const char *v = env && cfg_from_env(env) ? cfg_get(env) : NULL;
     if (!v || (options && !mod_carry_one_of(options, v))) {
         int type = 0, value = 0;
+        char folder[65];
         v = NULL;
-        if (mod_data_page_value(s->feature, field, &type, &value, option, sizeof option)) {
+        // the page of the mod that has the feature on, which may be somebody else's; with none on, our own folder's
+        if (!mod_state_feature_folder(s->feature, folder, sizeof folder)) snprintf(folder, sizeof folder, "%s", s->feature);
+        if (mod_data_page_value(folder, field, &type, &value, option, sizeof option)) {
             if (type != MOD_ENUM) snprintf(option, sizeof option, "%d", value);
             v = option;
         }
@@ -38,4 +41,5 @@ int mod_switch_choice(const ModSwitch *s, const char *field, const char *env, co
     return ok;
 }
 
-uint32_t mod_switch_choices_version(void) { return mod_data_pages_version(); }
+// Either number only grows, so the sum changes with each: another mod may have the feature now, with a page of its own.
+uint32_t mod_switch_choices_version(void) { return mod_data_pages_version() + mod_state_features_version(); }

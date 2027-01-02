@@ -919,9 +919,10 @@ class ModState(unittest.TestCase):
 
     def test_what_a_player_can_do_about_a_capability(self):
         OFF, ON, LACKS, UNKNOWN = 0, 1, 2, 3
-        out = self.run_script('capstate globe', 'cap globe 0', 'capstate globe', 'cap globe 1', 'capstate globe', 'cap mod-rules 0', 'cap mod-screens 0', 'cap mod-choices 0', 'cap page-closed 0', 'cap game-facts 0',
-                              'capstate mod-rules', 'capstate wasm-mods', 'capstate answer-later', 'capstate mod-screens', 'capstate mod-choices', 'capstate page-closed', 'capstate game-facts')
-        self.assertEqual([int(a[1]) for a in self.answers(out, 'capstate')], [UNKNOWN, OFF, ON, LACKS, LACKS, LACKS, LACKS, LACKS, LACKS, LACKS])
+        out = self.run_script('capstate globe', 'cap globe 0', 'capstate globe', 'cap globe 1', 'capstate globe', 'cap mod-rules 0', 'cap mod-screens 0', 'cap mod-choices 0', 'cap page-closed 0', 'cap game-facts 0', 'cap chest-events 0', 'cap minus-held 0',
+                              'capstate mod-rules', 'capstate wasm-mods', 'capstate answer-later', 'capstate mod-screens', 'capstate mod-choices', 'capstate page-closed', 'capstate game-facts',
+                              'capstate chest-events', 'capstate minus-held')
+        self.assertEqual([int(a[1]) for a in self.answers(out, 'capstate')], [UNKNOWN, OFF, ON] + [LACKS] * 9)
 
     def test_a_capability_with_an_invalid_name_is_refused(self):
         out = self.run_script('cap Globe 1', 'cap globe! 1', 'cap 9lives 1')

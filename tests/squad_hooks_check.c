@@ -107,6 +107,9 @@ int main(void) {
     CHECK(squad_ai_row(me) == SQUAD_HIRED + 1 && squad_ai_hired(me) == (uint64_t)(uintptr_t)records + 0x510 + 2 * 0x748, "the second of the hired");
     regs(1, a, 3), rt_squad_ai_tick(&cpu);
     CHECK(seen_row == SQUAD_HIRED + 1, "and so the followers are told: %d", seen_row);
+    PUT(uint8_t, records, 0x3a + 2 * 0xb0, 0x22);
+    CHECK(squad_ai_row(me) == SQUAD_OTHER && !squad_ai_hired(me), "who came with another player, whatever their own number");
+    PUT(uint8_t, records, 0x3a + 2 * 0xb0, 2);
     PUT(uint16_t, actor, 0x28e, 1);
     CHECK(!squad_ai_row(me) && !squad_ai_hired(me), "another place than the hired one's");
     PUT(uint16_t, actor, 0x28e, 5), PUT(uint8_t, records, 0x510 + 5 * 0x748 + 0x78, 3);

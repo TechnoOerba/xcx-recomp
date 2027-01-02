@@ -33,8 +33,9 @@ uint32_t mod_rules_version(void) { return rules_v; }
 int mod_rules_values(const char *owner, ModRulesValues *out) { (void)owner; memset(out, 0, sizeof *out), strcpy(out->name[0], "chain"), out->v[0] = 7; return 1; }
 uint32_t mod_data_pages_version(void) { return pages_v; }
 int mod_data_page(const char *folder, ModView *out) { (void)folder; out->field_count = 1, strcpy(out->fields[0].id, "big"), out->fields[0].value = 3, out->fields[0].next_start = 0; return 1; }
+const char *game_fact_name(const char *name) { return !strcmp(name, "art.9") ? "Nine" : !strcmp(name, "art.9.range") ? "" : NULL; }   // tests/game_facts_check.c
 int mod_texts_load(const char *folder) { (void)folder; return 1; }
-const char *mod_texts_get(const char *folder, const char *name) { return !strcmp(folder, "a") && !strcmp(name, "row") ? "A row" : NULL; }
+const char *mod_texts_get(const char *folder, const char *name) { return strcmp(folder, "a") ? NULL : !strcmp(name, "row") ? "A row" : !strncmp(name, "art.", 4) ? "the folder's" : NULL; }
 uint8_t *plat_file_read(const char *path, uint64_t *size) {
     FILE *f = fopen(path, "rb");
     reads++;
@@ -55,6 +56,9 @@ static uint64_t pad;
 static int32_t stick[2];
 static int blocked;
 void input_block(int b) { blocked = b; }
+static int told;                // how often a script heard that its page closed
+static char told_id[65];
+void mod_game_page_closed(const char *owner) { WANT(!held_lock && !blocked && !mod_screen_up(), "told too early"); told++, snprintf(told_id, sizeof told_id, "%s", owner); }
 void input_poll_ui(uint64_t *b, int32_t *lx, int32_t *ly, int32_t *rx, int32_t *ry) { *b = pad, *lx = stick[0], *ly = stick[1], *rx = *ry = 0; }
 
 // What it keeps (mod_store.c): one store, for the page that is up
@@ -110,7 +114,7 @@ static ModScreenFrame f;
 static int frame(void) { return mod_screen_frame(measure, &f); }
 static int tick(uint64_t buttons, int ms) { pad = buttons, clock_ns += (uint64_t)ms * 1000000ull; return mod_screen_tick(); }
 static void open_a(void) {
-    memset(&fake, 0, sizeof fake), said[0] = toast[0] = 0;
+    memset(&fake, 0, sizeof fake), said[0] = toast[0] = 0, told = 0;
     pad = 1;
     WANT(mod_screen_answer(MOD_LIST_INTEL, 0, 6) && mod_screen_up() && blocked, "not open");
     WANT(tick(1, 16) && !npress, "the A that chose the row");
@@ -172,6 +176,9 @@ int main(int argc, char **argv) {
     // it closes itself: the pad is the game's again, the menu goes on, its library is let go
     fake.close_at = WASM_SCREEN_INPUT + 1, tick(2, 16);
     WANT(!frame() && !mod_screen_up() && !blocked && !fake.open && !store_users && fake.ends == 1 && !mod_screen_live() && !tick(0, 16) && mod_screen_answer(MOD_LIST_INTEL, 0, 4) && !stopped_lines, "closed");
+    WANT(told == 1 && !strcmp(told_id, "a"), "its script heard it %d times, for %s", told, told_id);
+    mod_screen_close(), frame();
+    WANT(told == 1, "closed when nothing was up");
     // each kind of fault, said, and the page opens anew after it
     for (int k = 0; k < 3; k++) {
         open_a();
@@ -179,41 +186,42 @@ int main(int argc, char **argv) {
         if (!k) { mod_screen_close(), frame(), fake.code_at = 0, pad = 1; mod_screen_open(MOD_LIST_INTEL, 0), fake.code_at = 1, fake.starts = 0; }
         else tick(1, 16);
         WANT(!frame() && !mod_screen_up() && !blocked && !fake.open && stopped_lines == 1 && !strcmp(toast, "a stopped") && heard("stopped with 3"), "fault %d", k);
+        WANT(told == (k ? 1 : 2), "fault %d: heard %d times", k, told);
     }
     // one that fails at its start: its store is closed too
-    fake.start_code = 3, stopped_lines = 0, pad = 1, mod_screen_open(MOD_LIST_INTEL, 0);
-    WANT(!frame() && !mod_screen_up() && stopped_lines == 1 && !fake.open && !store_users && heard("its start stopped with 3"), "a start that fails");
+    fake.start_code = 3, stopped_lines = 0, told = 0, pad = 1, mod_screen_open(MOD_LIST_INTEL, 0);
+    WANT(!frame() && !mod_screen_up() && told == 1 && stopped_lines == 1 && !fake.open && !store_users && heard("its start stopped with 3"), "a start that fails");
     WANT(!frame() && !frame() && !store_users, "nothing up");
     fake.start_code = 0;
     // a library that can't be had, a module without a page, no file
     mod_screen_open(MOD_LIST_INTEL, 1);   // b: "x"
-    WANT(!frame() && !mod_screen_up() && heard("it was not made") && !fake.open, "no library");
+    WANT(!frame() && !mod_screen_up() && heard("it was not made") && told == 2 && !strcmp(told_id, "b") && !fake.open, "no library");
     on[2] = NULL, on[1] = "no-page", gen++, mod_screen_rows_update();
     WANT(!strcmp(mod_screen_label(MOD_LIST_INTEL, 1), "Plain"), "a label as it stands");
     mod_screen_open(MOD_LIST_INTEL, 1);
-    WANT(!frame() && !mod_screen_up() && heard("its module has no page") && !fake.open && !store_users, "no page");
+    WANT(!frame() && !mod_screen_up() && heard("its module has no page") && told == 3 && !fake.open && !store_users, "no page");
     on[1] = NULL;
     on[0] = "no-file", on[2] = on[3] = NULL, gen++, mod_screen_rows_update();
     mod_screen_open(MOD_LIST_INTEL, 0);
-    WANT(!frame() && !mod_screen_up() && heard("its .wasm file is not there"), "no file");
+    WANT(!frame() && !mod_screen_up() && heard("its .wasm file is not there") && told == 4, "no file");
     on[0] = "a", gen++, mod_screen_rows_update();
     // the menu goes away under it; a hitch is not that
     open_a();
     clock_ns += 3000000000ull;
     WANT(frame() && mod_screen_up(), "a hitch");
     for (int i = 0; i < STALE_FRAMES; i++) frame();
-    WANT(!mod_screen_up() && !blocked && !fake.open && heard("the menu stopped asking"), "the menu went away");
+    WANT(!mod_screen_up() && !blocked && !fake.open && heard("the menu stopped asking") && told == 1, "the menu went away");
     // B held leaves a page that does not answer to it
     open_a();
     for (int i = 0; i < 140; i++) tick(2, 10), frame();
     WANT(mod_screen_up(), "left too early");
     for (int i = 0; i < 20; i++) tick(2, 10);
-    WANT(!mod_screen_up() && !blocked && heard("B was held"), "not left");
+    WANT(!mod_screen_up() && !blocked && heard("B was held") && told == 1, "not left");
     WANT(mod_screen_live() && !frame() && !fake.open && !mod_screen_live(), "its library");
     // closed and opened again between two frames: a new start, not the old memory
     open_a();
     mod_screen_close(), mod_screen_open(MOD_LIST_INTEL, 0);
-    WANT(frame() && fake.starts == 2 && fake.ends == 1 && fake.open == 1 && fake.opens == 2 && store_users == 1, "opened again");
+    WANT(frame() && fake.starts == 2 && fake.ends == 1 && fake.open == 1 && fake.opens == 2 && store_users == 1 && told == 1, "opened again");
     // F1 over the page: what closes it is not the page's, nor is a B held since
     tick(0, 16), frame(), fake.inputs = 0;
     f1 = 1, tick(0, 16), tick(2, 16), f1 = 0, tick(2, 16), tick(2, 16), frame();
@@ -227,10 +235,10 @@ int main(int argc, char **argv) {
     on[1] = "c", gen++, tick(0, 16);
     WANT(frame() && mod_screen_up(), "another mod came");
     on[0] = NULL, gen++;
-    WANT(!frame() && !mod_screen_up() && !blocked && !fake.open && heard("the mod was turned off"), "its mod is off");
+    WANT(!frame() && !mod_screen_up() && !blocked && !fake.open && heard("the mod was turned off") && told == 1, "its mod is off: heard %d times", told);
     on[0] = "a", on[1] = NULL, gen++, mod_screen_rows_update(), on[0] = NULL, gen++;   // the menu still shows its row
     mod_screen_open(MOD_LIST_INTEL, 0);
-    WANT(!frame() && !mod_screen_up() && !fake.open, "a row of a mod that is off");
+    WANT(!frame() && !mod_screen_up() && !fake.open && told == 1, "a row of a mod that is off");
     on[0] = "a", gen++, mod_screen_rows_update();
     // a stick that never rests does not take the way out
     memset(&fake, 0, sizeof fake), pad = 1, stick[0] = 20000, mod_screen_open(MOD_LIST_INTEL, 0), said[0] = 0;
@@ -239,12 +247,14 @@ int main(int argc, char **argv) {
     stick[0] = 0, open_a();
     // names and what was left out
     WANT(!strcmp(mod_screen_text("row", NULL), "A row") && !mod_screen_text("no", NULL), "names");
+    WANT(!strcmp(mod_screen_text("art.9", NULL), "Nine") && !strcmp(mod_screen_text("art.9.range", NULL), ""), "the game's names come first, an empty one too");
+    WANT(!strcmp(mod_screen_text("art.8", NULL), "the folder's"), "a name the game has not is the folder's");
     static const char *const why = "a reason";
     said[0] = 0, mod_screen_left_out(why), mod_screen_left_out(why);
     WANT(strstr(said, why) && !strstr(strstr(said, why) + 1, why), "said twice");
     // no overlay: the page goes, and neither rows nor pages come again
     mod_screen_no_overlay();
-    WANT(!mod_screen_up() && !blocked && !fake.open && !mod_screen_rows(MOD_LIST_INTEL), "no overlay");
+    WANT(!mod_screen_up() && !blocked && !fake.open && !mod_screen_rows(MOD_LIST_INTEL) && told == 1, "no overlay");
     mod_screen_open(MOD_LIST_INTEL, 0);
     WANT(!mod_screen_up() && !blocked, "opened without an overlay");
     printf("%s %d\n", fails ? "FAIL" : "ok", fails);

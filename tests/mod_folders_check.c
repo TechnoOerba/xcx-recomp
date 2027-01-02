@@ -14,9 +14,14 @@ int mod_state_feature(const char *feature, char *owner, size_t cap) {
     asked++;
     return !strcmp(feature, "example") && feature_on;
 }
+static const char *owner_folder;   // NULL: no enabled mod has the feature
+int mod_state_feature_folder(const char *feature, char *folder, size_t cap) {
+    return !strcmp(feature, "example") && owner_folder && snprintf(folder, cap, "%s", owner_folder);
+}
 uint32_t mod_state_features_version(void) { return version; }
 uint32_t mod_data_pages_version(void) { return 7; }
 int mod_data_page_value(const char *folder, const char *field, int *type, int *value, char *option, size_t cap) {
+    if (!strcmp(folder, "copy") && !strcmp(field, "arcs")) return *type = MOD_ENUM, *value = 0, snprintf(option, cap, "on_you"), 1;
     if (strcmp(folder, "example")) return 0;
     if (!strcmp(field, "arcs")) return *type = MOD_ENUM, *value = 1, snprintf(option, cap, "enemies"), 1;
     if (!strcmp(field, "lines")) return *type = MOD_INTEGER, *value = 12, 1;
@@ -53,7 +58,12 @@ int main(void) {
     WANT(CHOICE("arcs", "on_you|enemies|all") && !strcmp(out, "on_you"));     // the environment wins
     env_value = "nonsense";
     WANT(CHOICE("arcs", "on_you|enemies|all") && !strcmp(out, "enemies"));    // unless it is nothing known
-    WANT(mod_switch_choices_version() == 7);
+    env_value = NULL, owner_folder = "copy";
+    WANT(CHOICE("arcs", "on_you|enemies|all") && !strcmp(out, "on_you"));     // somebody else's mod has the feature: its page
+    WANT(!CHOICE("lines", NULL));                                             // and only its page
+    const uint32_t before = mod_switch_choices_version();
+    version++;
+    WANT(mod_switch_choices_version() != before);                             // another mod may have it now
     if (!wrong) puts("ok");
     return wrong != 0;
 }

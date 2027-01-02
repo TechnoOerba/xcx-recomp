@@ -133,7 +133,7 @@ owner and 26 of 53 went between 150 and 250 m. A joiner far from the owner stand
   A run shows from these whether the update runs under the open main menu and whether the menu has closed when the
   return is made.
 
-The row is the mod menu's runtime row (`mod_menu_runtime_row` in `runtime/mod_menu.h`, registered by
+The row is one of the mod menu's runtime rows (`mod_menu_runtime_row` in `runtime/mod_menu.h`, registered by
 `coop_game_register`): `runtime/mod_menu_adapter.c` builds it beside the mod page's row, runs the game's plain parent
 handler main+0x838fcc for it with a `this` one byte off, and answers the handler's ops 0 (shown) and 1 (can be chosen)
 for that `this` in a hook at the handler's entry.

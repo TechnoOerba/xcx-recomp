@@ -225,6 +225,11 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_CHEATS_ALL_OFF_AGAIN] = "press again",
     [UI_NATIVE_JOIN_CODE_PROMPT] = "Join code",
     [UI_NATIVE_IN_SQUAD_LABEL] = "In squad",
+    [UI_NATIVE_DISCONNECT] = "Disconnect",
+    [UI_NATIVE_DISCONNECT_NO] = "Cancel",
+    [UI_NATIVE_DISCONNECT_JOINED] = "Disconnect from the squad?\nYou can join it again with its invite.",
+    [UI_NATIVE_DISCONNECT_ENDS] = "Disconnect from the squad?\nIt is yours, so it ends for everyone.",
+    [UI_NATIVE_DISCONNECT_GOES_ON] = "Disconnect from the squad?\nThe next player takes it over.",
     [UI_COOP_SQUAD_FULL] = "The squad is full.",
     [UI_COOP_KEPT_OUT] = "A mod that isn't for co-op is on. Turn it off; some need a restart too.",
     [UI_COOP_KEPT_OUT_TOAST] = "A mod that isn't for co-op is on.",
@@ -829,8 +834,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                 "older, which applies alpha to coverage while it is set off, on elsewhere.",
     [UI_MENU_VK_DRAW_BARRIER] = "Barrier between draws",
     [UI_MENU_VK_DRAW_BARRIER_DESC] = "In the scene's G-buffer pass, where a grass draw meets a draw with other shaders, a new "
-                                     "pass starts and waits for the draws before it. Stops grass flickering black on AMD "
-                                     "cards, where it is on by default.",
+                                     "pass starts and waits for the draws before it. Stops grass from flickering. On by "
+                                     "default.",
     [UI_MENU_VK_SUBGROUP_PIN] = "Pin subgroup size", [UI_MENU_VK_SUBGROUP_PIN_DESC] = "Fixes the shader subgroup size.",
     [UI_MENU_TRACE] = "Performance log", [UI_MENU_TRACE_DESC] = "Writes frame timings to a file.",
     [UI_MENU_FLIGHT] = "Flight recorder",
@@ -2382,8 +2387,8 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_VK_DYN_A2C] = "动态 Alpha 转覆盖",
     [UI_MENU_VK_DYN_A2C_DESC] = "强制开启动态 Alpha 转覆盖。默认：AMD RDNA 2 及更早架构的驱动上为关（该驱动在关闭时仍会应用），其他平台为开。",
     [UI_MENU_VK_DRAW_BARRIER] = "绘制间屏障",
-    [UI_MENU_VK_DRAW_BARRIER_DESC] = "在场景的 G 缓冲通道中，草地绘制与使用其他着色器的绘制相邻处会开启新的通道，并等待之前的绘制完成。可消除 "
-                                     "AMD 显卡上草地闪黑的问题，这些显卡默认开启。",
+    [UI_MENU_VK_DRAW_BARRIER_DESC] = "在场景的 G 缓冲通道中，草地绘制与使用其他着色器的绘制相邻处会开启新的通道，并等待之前的绘制完成。可消除"
+                                     "草地闪烁的问题。默认开启。",
     [UI_MENU_VK_SUBGROUP_PIN] = "固定子组大小",
     [UI_MENU_VK_SUBGROUP_PIN_DESC] = "固定着色器子组大小。",
     [UI_MENU_TRACE] = "性能日志",
@@ -2635,6 +2640,11 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_CHEATS_ALL_OFF_AGAIN] = "再按一次",
     [UI_NATIVE_JOIN_CODE_PROMPT] = "加入代码",
     [UI_NATIVE_IN_SQUAD_LABEL] = "在队伍中",
+    [UI_NATIVE_DISCONNECT] = "断开连接",
+    [UI_NATIVE_DISCONNECT_NO] = "取消",
+    [UI_NATIVE_DISCONNECT_JOINED] = "要断开与特遣队的连接吗？\n你可以用邀请码再次加入。",
+    [UI_NATIVE_DISCONNECT_ENDS] = "要断开与特遣队的连接吗？\n这是你的特遣队，所有人都会解散。",
+    [UI_NATIVE_DISCONNECT_GOES_ON] = "要断开与特遣队的连接吗？\n将由下一位玩家接手。",
     [UI_COOP_SQUAD_FULL] = "特遣队已满员。",
     [UI_COOP_KEPT_OUT] = "有模组不支持联机：请关闭，或需重启",
     [UI_COOP_KEPT_OUT_TOAST] = "有模组不支持联机。",

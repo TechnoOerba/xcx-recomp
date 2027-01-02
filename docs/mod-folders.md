@@ -50,7 +50,7 @@ other languages; the page puts "Steam Deck:" before it. `"perf"` is the same wit
 was measured on. The catalog shows both for our own mods only; in any other mod's card they are ignored.
 
 `features` names the feature by the mod's id: `"features": ["target-lines"]` in the mod `target-lines`. That is what switches the
-code on (`mod_switch.h`).
+code on (`mod_switch.h`). A new one gets a line in `runtime/mod_features.h`.
 
 ## Texts
 

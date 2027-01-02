@@ -42,16 +42,17 @@ The eight main rows, with the number of children:
 | Party | 9 | 7 shown on a new save; the two Skell rows are hidden until the game's Skell flag (see below) is set |
 | Missions, Map, Active Members | none | open their screen |
 | Intel | 6 | children at `0x2762f00` (span `0x2762d90`), Achievements last; the Feats mod appends a seventh, Feats, and mods' pages ([mod-screens.md](mod-screens.md)) add up to two rows after it |
-| Online | 5 | the mod menu appends a row when it is built in and a page is registered, and one for the runtime's own row (co-op's Return to Squad Leader, [sim-online/world.md](sim-online/world.md) "The range") |
+| Online | 5 | the mod menu appends a row when it is built in and a page is registered, and two for the runtime's own rows: co-op's Return to Squad Leader ([sim-online/world.md](sim-online/world.md) "The range") and Disconnect ([sim-online/addon.md](sim-online/addon.md) "Disconnect") |
 | Save | none (see menu-load-game.md: it becomes the Data row with two children) | opens the Save screen |
 | System | 6 | has the red new-item dot |
 
 The Online and Intel extras (`runtime/mod_menu_adapter.c`) share one copy of the eight parent rows: each menu build
 starts from the game's table, and the copy points the Online row, the Intel row or both at their longer child lists. A
 synthetic row uses its parent's plain handler and its label id; the label hook swaps in our text. The Online row's choose
-hook catches it before the handler runs, so the menu stays open on the sub-list. The Feats row has a mark in its `this`
-adjustment instead, and an entry hook on the handler answers for it (`rt_feats_row`): the menu waits (op 4) until the Feats
-screen has closed, so no button meant for the screen or its tutorial reaches the list.
+hook catches the mod page's row and Return to Squad Leader before the handler runs, so the menu stays open on the sub-list.
+Feats and Disconnect open something of their own instead: the handler's op 6 opens it, and the menu waits (op 4) until it has
+closed, so no button meant for it reaches the list. The runtime's rows and Feats have a mark in their `this` adjustment, by
+which an entry hook on the handler answers for them (`rt_mod_menu_row`, `rt_feats_row`).
 
 Every sub-list shares one layout and has nine slots. The layout has exactly eight main rows and nine sub rows
 (`mc_MenuTitle01..08`, `mc_SubMenuTitle01..09`; probing 09 or higher on the main list finds nothing). There is no way to
@@ -88,6 +89,23 @@ Labels are message ids looked up in message table `0x100`: `table = 0x34bbb0(0x1
 the game has a "Save", a "Load Game" (the title's and the Load screen's title), and a combined "Save and Load" title, but no
 plain "Data" or "Load" (menu-load-game.md says how the two labels are written). `0x917160(widget, {table, id})` sets a label from a table and an id; `0x91720c` sets one from a
 raw UTF-8 string (the mod menu uses it).
+
+## The confirm box
+
+The game's question box is opened with `0x929fdc(manager, box)`, the manager being the word at `0x1dc1410`. The box is
+0x330 bytes and is copied, so it can be let go of right after. `0x5bc920(box)` makes an empty one.
+
+| Offset | Meaning |
+| --- | --- |
+| `+0x08` | up to seven choices of 0x68 bytes: two texts of 0x30 bytes, a byte at `+0x60` (0) and a word at `+0x64` (-1) |
+| `+0x2e0` | the number of choices |
+| `+0x2e8` | the question, a text |
+| `+0x328` | a byte: 1 lets B close the box, 0 makes the player choose |
+
+A text is set from a message with `0x9262a0(text, {table, id})` or from UTF-8 with `0x9262cc(text, string)`, which takes a
+copy; `0x926214(text)` frees it. `0x5bc9a8(box, table, id, 0, -1)` adds a choice from a message. Ask for the answer each
+frame with `0x92a0d4(manager)`: 0 while the box is up, then the choice from 1 on, or -1 for B. Then `0x92a0a4(manager)` ends
+it. `runtime/coop_disconnect.c` uses it with text of its own.
 
 ## Save and Load requests
 

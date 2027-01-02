@@ -101,6 +101,7 @@ int rt_coop_topic_publish(Cpu *c);
 int rt_coop_player_read(Cpu *c);        // coop_players.c, the players in the world
 int rt_coop_skell_read(Cpu *c);         // coop_players.c, the players' Skells
 int rt_coop_skell_set(Cpu *c, unsigned at, unsigned n);
+void rt_coop_order_answer(Cpu *c);      // coop_players.c, a character's spoken answer to an order
 void rt_coop_skell_event(Cpu *c);       // coop_players.c, a Skell's events before it stands
 void rt_coop_skell_ai_event(Cpu *c);    // coop_players.c, an AI-driven Skell's local events (11f)
 int rt_coop_skell_copy_target(Cpu *c);  // coop_players.c, a companion Skell copy's set-target call (11f)
@@ -123,6 +124,8 @@ void rt_coop_enemy_counted(Cpu *c);   // main+0x1f0a30: an actor's battle counte
 void rt_coop_enemy_defeated(Cpu *c);  // after main+0x1a426c's call: a copy this game fought, defeated
 int rt_coop_spoils_hold(Cpu *c);      // main+0x41e638 from the Battle Spoils window: its pause of the enemies
 void rt_coop_record_station(Cpu *c);   // after main+0x45eb50 for a character: the station a record about it goes to (coop_players.c)
+int rt_coop_voice_send(Cpu *c);        // main+0x456b78 from main+0x95b48 and 0x6a274: a soul voice's record (coop_players.c)
+void rt_coop_voice_taken(Cpu *c);      // before main+0x441bb8's and 0x441c84's calls: one that has come
 void rt_coop_spoils_asked(Cpu *c);     // after main+0x6984c's call: a battle's end has asked for that window
 void rt_coop_spoils_closing(Cpu *c);   // before main+0x79f238's call: that window's closing clears the list of spoils
 void rt_coop_spoils_due(Cpu *c);       // main+0x40a58c: a battle's end asks for that window when the list has spoils

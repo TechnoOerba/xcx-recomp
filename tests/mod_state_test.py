@@ -112,7 +112,7 @@ class ModState(unittest.TestCase):
     def test_the_folders_we_ship(self):
         """Each folder of tools/data/builtin-mods, on: its features are, and nothing in its mod.json is refused."""
         # what a build of game version 2.0.0 has (runtime/boot.c); a mod that requires anything else is left out and fails here
-        has = [f'cap {x} 1' for x in ('game-events', 'chest-events', 'mod-tutorials', 'mod-screens', 'mod-choices', 'mod-rules', 'creator-hairstyles', 'creator-facial-hair',
+        has = [f'cap {x} 1' for x in ('game-events', 'chest-events', 'mod-tutorials', 'mod-screens', 'page-closed', 'mod-choices', 'game-facts', 'mod-rules', 'creator-hairstyles', 'creator-facial-hair',
                                          'answer-chest-bonus', 'wasm-draw', 'wasm-mods', 'mod-builds')]
         for f in sorted((ROOT / 'tools/data/builtin-mods').glob('*/mod.json')):
             mod, features = f.parent.name, json.loads(f.read_text(encoding='utf-8')).get('features', [])
@@ -440,6 +440,7 @@ class ModState(unittest.TestCase):
         out = self.run_script('publish', 'time 1000', 'present 5', 'world', 'present 200', 'sget isle n 77', 'sset isle n 0', 'sget isle n 77', 'sset reef n 5',
                               'sset isle zone/1501 4294967295', *self.save(), 'sset isle n 3', *self.save('gamedata02', 2000), 'sset isle n 4', 'sget isle n 77')
         self.assertEqual(self.answers(out, 'sget'), [['77'], ['0'], ['4']])   # a set is there for the next get
+        self.assertEqual(self.answers(self.run_script('sfact 7 3 2'), 'sfact'), [['70302', '70302']])   # a fact of the game: also for a part without a store
         self.assertEqual(self.answers(out, 'sset'), [['1']] * 5)
         self.assertEqual(self.state()['mods']['isle']['values'], {'store/n': 0, 'store/zone/1501': 4294967295})
         ask = ['sget isle n 77', 'sget reef n 77', 'sget isle zone/1501 77']
@@ -918,9 +919,9 @@ class ModState(unittest.TestCase):
 
     def test_what_a_player_can_do_about_a_capability(self):
         OFF, ON, LACKS, UNKNOWN = 0, 1, 2, 3
-        out = self.run_script('capstate globe', 'cap globe 0', 'capstate globe', 'cap globe 1', 'capstate globe', 'cap mod-rules 0', 'cap mod-screens 0', 'cap mod-choices 0',
-                              'capstate mod-rules', 'capstate wasm-mods', 'capstate answer-later', 'capstate mod-screens', 'capstate mod-choices')
-        self.assertEqual([int(a[1]) for a in self.answers(out, 'capstate')], [UNKNOWN, OFF, ON, LACKS, LACKS, LACKS, LACKS, LACKS])
+        out = self.run_script('capstate globe', 'cap globe 0', 'capstate globe', 'cap globe 1', 'capstate globe', 'cap mod-rules 0', 'cap mod-screens 0', 'cap mod-choices 0', 'cap page-closed 0', 'cap game-facts 0',
+                              'capstate mod-rules', 'capstate wasm-mods', 'capstate answer-later', 'capstate mod-screens', 'capstate mod-choices', 'capstate page-closed', 'capstate game-facts')
+        self.assertEqual([int(a[1]) for a in self.answers(out, 'capstate')], [UNKNOWN, OFF, ON, LACKS, LACKS, LACKS, LACKS, LACKS, LACKS, LACKS])
 
     def test_a_capability_with_an_invalid_name_is_refused(self):
         out = self.run_script('cap Globe 1', 'cap globe! 1', 'cap 9lives 1')
@@ -2229,6 +2230,7 @@ class RuntimeValues(ModState):
         self.assertEqual(self.answers(out, 'option'),
                          [['1', '0.5'], ['3', '600', '800', '9999'], ['0'], ['0'], ['-1'], ['-1']])
         self.assertIn('option other.pace left out', '\n'.join(out))
+        self.assertIn('mods: extras/mod.json: this version of the game has no feature example.extra-rules', '\n'.join(out))
         self.enable('isle', 'tuned', 'extras')   # the top mod's options alone, even for keys only the lower one has
         out = self.run_script('option example.extra-rules caps', 'option example.extra-rules pace')
         self.assertEqual(self.answers(out, 'option'), [['1', '1'], ['-1']])
@@ -2316,8 +2318,12 @@ class RuntimeValues(ModState):
         out = self.run_script('feature example.extra-rules', 'feature other')
         self.assertEqual(self.answers(out, 'feature'), [['1', 'extras'], ['0', '-']])
         self.enable('isle')
-        out = self.run_script('feature example.extra-rules')
-        self.assertEqual(self.answers(out, 'feature'), [['0', '-']])
+        out = self.run_script('feature example.extra-rules', 'featurefolder example.extra-rules')
+        self.assertEqual((self.answers(out, 'feature'), self.answers(out, 'featurefolder')), ([['0', '-']],) * 2)
+        self.enable('extras')
+        self.mod('extras', {'id': 'renamed', 'version': '1', 'features': ['example.extra-rules']})   # its page goes by its folder
+        out = self.run_script('feature example.extra-rules', 'featurefolder example.extra-rules')
+        self.assertEqual((self.answers(out, 'feature'), self.answers(out, 'featurefolder')), ([['1', 'renamed']], [['1', 'extras']]))
 
     def test_values_are_kept_per_save_under_their_owner(self):
         self.run_script('owner core-feature', 'vset core-feature score/4 9500', 'vset extras tier/4 3',

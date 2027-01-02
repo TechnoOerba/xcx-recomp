@@ -198,10 +198,11 @@ the file when the game asks for one that is not there. The packaging copies that
 ## Profile-guided build
 
 The Windows release compiles the game with an execution profile, as TotK Recomp does: `tools/data/pgo/pgo-upd.profdata.xz`
-and its training record `pgo-upd.json`. On a Ryzen 7 9800X3D it gave 4% more frames standing in NLA (a trained scene)
-and 9% walking a city of a 60-hour save it was not trained on. The profile holds run counts of the lifted functions,
-named by guest address, and no code or data of the game. It is the one game-derived file the repository and the
-packages carry, and `tools/check_content.py` lets it through only as an xz stream holding an LLVM indexed profile.
+and its training record `pgo-upd.json`. On a Ryzen 9 9950X3D, when the processor sets the frame rate, a build with it
+gives 6 to 7% more frames than one without in NLA and the field (trained scenes), and 7% in Oblivia (not trained on).
+The profile holds run counts of the lifted functions, named by guest address, and no code or data of the game. It is the
+one game-derived file the repository and the packages carry, and `tools/check_content.py` lets it through only as an xz
+stream holding an LLVM indexed profile.
 
 Retrain when `recomp/` or the headers the generated C includes change (`make_release.py` warns when the profile's recomp
 tree differs; functions whose generated C changed compile without a profile):
@@ -220,9 +221,9 @@ tree differs; functions whose generated C changed compile without a profile):
 - The functions the training ran, with everything they call in the same chunk, compile at -O2 with the profile. The
   callees stay because clang inlines small ones before it matches a function with the profile; without them the callers
   compile to different code.
-- The rest, about 80% of the C, compiles at -O1 without the profile, as in a build without `--pgo`. With the profile's
-  zero counts LLVM's register allocator took minutes on a few functions with thousands of labels, and the whole build
-  waited for the last one.
+- The rest, about three quarters of the C, compiles at -O1 without the profile, as in a build without `--pgo`. With
+  the profile's zero counts LLVM's register allocator took minutes on a few functions with thousands of labels, and the
+  whole build waited for the last one.
 
 ## Linux (in progress)
 

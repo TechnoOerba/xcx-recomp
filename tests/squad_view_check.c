@@ -1,7 +1,7 @@
 // runtime/squad_view.c without the game: which foes a chooser is shown when there are more than fit, and which part of one is nearest to breaking. Built and run by tests/squad_exec_test.py.
 #include <stdio.h>
 #include <stdint.h>
-static uint8_t img[0x1e00000] __attribute__((aligned(16)));   // the game's program and data
+static uint8_t img[0x1e10000] __attribute__((aligned(16)));   // the game's program and data
 #define MAIN ((uint64_t)(uintptr_t)img)
 #include "../runtime/squad_view.c"
 
@@ -17,9 +17,10 @@ int squad_position_side(int art) { (void)art; return 0; }
 uint64_t squad_ai_controlled(void) { return 0; }
 static uint64_t hired;
 uint64_t squad_ai_hired(uint64_t a) { return a == 5 ? hired : 0; }
-uint16_t squad_ai_row(uint64_t a) { (void)a; return 0; }
-int squad_ai_fighting(uint64_t a) { (void)a; return 0; }
-void squad_ai_palette(Cpu *c, uint64_t a, int art[SQUAD_SLOTS], uint32_t no[SQUAD_SLOTS]) { (void)c, (void)a, (void)art, (void)no; }
+uint16_t squad_ai_row(uint64_t a) { return a ? SQUAD_HIRED + 1 : 0; }
+static int fighting;
+int squad_ai_fighting(uint64_t a) { (void)a; return fighting; }
+void squad_ai_palette(Cpu *c, uint64_t a, int art[SQUAD_SLOTS], uint32_t no[SQUAD_SLOTS]) { (void)c, (void)a, memset(art, 0, SQUAD_SLOTS * sizeof *art), memset(no, 0, SQUAD_SLOTS * sizeof *no); }
 int squad_ai_recast(uint64_t a, int art) { (void)a, (void)art; return 0; }
 int squad_ai_art_info(int art, SquadArtInfo *out) { (void)art, (void)out; return 0; }
 void squad_ai_weapon_types(const int row[2], int cls, int out[2]) { out[0] = row[0] + cls, out[1] = row[1]; }
@@ -65,6 +66,17 @@ int main(void) {
         squad_view_weapons(&(SquadMember){.actor = worn[k].actor, .row = worn[k].row}, type);
         CHECK(!memcmp(type, worn[k].type, 2), "character %d wears %d and %d", worn[k].row, type[0], type[1]);
     }
+    // who is in the fight: a member by the number squad_ai_row gives, not by the actor's own
+    static uint8_t reg[0x200] __attribute__((aligned(16))), group[0x100] __attribute__((aligned(16))), head[16] __attribute__((aligned(16))),
+                   node[32] __attribute__((aligned(16))), methods[0x300] __attribute__((aligned(16)));
+    #define PTR(x) ((uint64_t)(uintptr_t)(x))
+    PUT(uint64_t, img, REGISTRY_GOT, PTR(reg)), PUT(uint64_t, reg, 0x70, PTR(group)), PUT(uint32_t, group, 0x84, GROUP_PARTY), PUT(uint64_t, group, 0x20, PTR(head));
+    PUT(uint64_t, head, 0, PTR(node)), PUT(uint64_t, node, 0, PTR(head)), PUT(uint32_t, node, 0x10, 1), PUT(uint64_t, other_, 0, PTR(methods));
+    PUT(uint8_t, foe_, 0xb4, SQUAD_ON_FOOT), PUT(uint16_t, foe_, 0x28c, 0), PUT(uint16_t, foe_, 0x28e, 1), fighting = 1;
+    static SquadFight fight;
+    static SquadSelf self;
+    CHECK(squad_view(NULL, &(SquadMember){.ai = PTR(other_), .actor = PTR(foe_), .row = SQUAD_HIRED + 1, .pos = 1, .kind = SQUAD_ON_FOOT}, (uint8_t[2]){1, 2}, &fight, &self), "the member is seen");
+    CHECK(fight.mate[1].flags & MATE_HERE && fight.mate[1].row == SQUAD_HIRED + 1 && !fight.mate[0].flags, "the hired one is number %d", fight.mate[1].row);
     printf("squad_view_check: %d checks, %d failures\n", checks, failures);
     return failures != 0;
 }

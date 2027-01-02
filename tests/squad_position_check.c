@@ -40,6 +40,7 @@ int mod_state_feature(const char *f, char *o, size_t n) { (void)o, (void)n, aske
 static int elsewhere, drives;
 int squad_choice_drives(uint64_t ai) { (void)ai; return drives; }
 int coop_players_elsewhere(uint64_t actor) { (void)actor; return elsewhere; }
+uint16_t squad_ai_row(uint64_t actor) { (void)actor; return 11; }
 int mod_state_on(void) { return 1; }
 int romfs_mods_priority(char (*ids)[65], int cap) {   // the mod that wins first
     if (alone) return strcpy(ids[0], "positioning"), 1;

@@ -29,7 +29,7 @@ typedef struct {
 enum { SQUAD_ACT_ART = 213, SQUAD_ACT_OVERDRIVE = 184, SQUAD_ACT_REVIVE = 188 /* the ally SQUAD_AI_RESCUE names; 3000 TP */ };
 
 // Who an actor of the party is, as SquadMember.row. A hired avatar's own number is the avatar's, 0: the record of its place in the
-// party says that it is one. squad_ai_hired: that record (laid out as the save's characters), 0 for anyone else and in a Skell.
+// party says that it is one. squad_ai_hired: that record (its first 0x348 bytes are laid out as the save's characters), 0 for anyone else and in a Skell.
 uint16_t squad_ai_row(uint64_t actor);
 uint64_t squad_ai_hired(uint64_t actor);
 

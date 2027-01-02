@@ -46,9 +46,9 @@ int rt_world_loaded(void) { return 0; }
 void rt_log(const char *fmt, ...) { (void)fmt; }
 const char *cfg_get(const char *k) { (void)k; return NULL; }
 
-static int says, seen_act, seen_arg, seen_pos;
+static int says, seen_act, seen_arg, seen_pos, seen_row;
 static void mess(Cpu *c) { for (int i = 0; i < 31; i++) c->x[i] = 0xdead; memset(c->v, 0xee, sizeof c->v[0] * 8); }
-static void tick(Cpu *c, const SquadMember *m) { seen_pos = m ? m->pos : -1, mess(c); }
+static void tick(Cpu *c, const SquadMember *m) { seen_pos = m ? m->pos : -1, seen_row = m ? m->row : -1, mess(c); }
 static int reserve(Cpu *c, const SquadMember *m, int act, uint32_t arg) { seen_pos = m ? m->pos : -1, seen_act = act, seen_arg = (int)arg, mess(c); return says; }
 static int retarget(Cpu *c, const SquadMember *m) { seen_pos = m->pos, mess(c); return says; }
 static uint32_t part(uint64_t a, uint32_t p) { return a == (uint64_t)(uintptr_t)actor ? p + 2 : p; }
@@ -98,16 +98,18 @@ int main(void) {
     CHECK(cpu.x[0] == me && cpu.x[1] == 7 && cpu.x[2] == 3 && kept(3), "the part is the follower's, and nothing else changes");
 
     // who a member is: a hired avatar has the number of the player's own, and the record of its place tells them apart
-    static uint8_t records[0x510 + 4 * 0x748];
+    static uint8_t records[0x510 + 6 * 0x748];
     PUT(uint16_t, actor, 0x28c, 11);
     CHECK(squad_ai_row(me) == 11 && !squad_ai_hired(me), "no records yet: the actor's own");
     PUT(uint64_t, img, RECORDS, (uint64_t)(uintptr_t)records), PUT(uint8_t, records, 0x510 + 2 * 0x748 + 0x78, 2), PUT(uint8_t, records, 0x510 + 2 * 0x748 + 0x79, 1);
     CHECK(squad_ai_row(me) == 11 && !squad_ai_hired(me), "a character of the story");
     PUT(uint16_t, actor, 0x28c, 0), PUT(uint8_t, records, 0x510 + 2 * 0x748 + 0x78, 3);
     CHECK(squad_ai_row(me) == SQUAD_HIRED + 1 && squad_ai_hired(me) == (uint64_t)(uintptr_t)records + 0x510 + 2 * 0x748, "the second of the hired");
+    regs(1, a, 3), rt_squad_ai_tick(&cpu);
+    CHECK(seen_row == SQUAD_HIRED + 1, "and so the followers are told: %d", seen_row);
     PUT(uint16_t, actor, 0x28e, 1);
     CHECK(!squad_ai_row(me) && !squad_ai_hired(me), "another place than the hired one's");
-    PUT(uint16_t, actor, 0x28e, 5);
+    PUT(uint16_t, actor, 0x28e, 5), PUT(uint8_t, records, 0x510 + 5 * 0x748 + 0x78, 3);
     CHECK(!squad_ai_hired(me) && !squad_ai_hired(0), "no place of the party, nobody");
     PUT(uint16_t, actor, 0x28e, 2), PUT(uint16_t, actor, 0x28c, 40), PUT(uint8_t, actor, 0xb4, SQUAD_SKELL);
     CHECK(squad_ai_row(me) == 40 && !squad_ai_hired(me), "in a Skell it is the frame, whoever sits in it");

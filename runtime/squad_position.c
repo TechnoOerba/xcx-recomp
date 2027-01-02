@@ -338,7 +338,7 @@ static uint64_t foe_of(uint64_t me) {
     uint64_t foe = actor_of(rd32(me + 0x138));
     return foe && foe != me ? foe : 0;
 }
-static int pc_of(uint64_t me) { return rd16(me + 0x28c); }
+static int pc_of(uint64_t me) { return squad_ai_row(me); }
 
 // ---- Asked by whoever picks the arts (squad_position.h)
 void squad_position_round(uint64_t ai, int all) {

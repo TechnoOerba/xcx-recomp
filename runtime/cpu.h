@@ -147,6 +147,7 @@ void rt_render_list_open(Cpu *c);
 void rt_render_list_close(Cpu *c);
 int rt_render_list_flip(Cpu *c);
 int rt_render_list_free(Cpu *c);       // render_lists.c: a free from another thread waits while a list is open
+int rt_model_message(Cpu *c);          // model_messages.c: a full message queue of a character's model part
 int rt_map_objects_frame(Cpu *c);       // render_lists.c: the map objects' frame step waits for their manager
 void rt_layout_files_setup(Cpu *c);     // layout_files.c: a layout node keeps its layout file until it is destroyed
 void rt_layout_files_destroy(Cpu *c);
